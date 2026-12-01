@@ -1,11 +1,12 @@
 //! Postman collections: import of the v2.0 and v2.1 formats, export as v2.1.
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use rustman_core::domain::{
     collection::{Collection, SavedRequest},
     group::{ImportedCollection, ImportedGroup},
+    passthrough::Passthrough,
     request::{
         ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
         reconcile_url_params,
@@ -23,11 +24,40 @@ struct PostmanCollection {
     item: Vec<PostmanItem>,
     /// Inherited by every folder and request that doesn't set its own.
     auth: Option<PostmanAuth>,
+    #[serde(default)]
+    variable: Vec<PostmanVariable>,
+    /// Everything else (`event`, `description`, ...), kept for export.
+    #[serde(flatten)]
+    extra: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
 struct PostmanInfo {
     name: String,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+/// A collection variable. Its `type` and `description` are not kept yet.
+#[derive(Deserialize)]
+struct PostmanVariable {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    value: Value,
+    #[serde(default)]
+    disabled: bool,
+}
+
+impl PostmanVariable {
+    fn into_row(self) -> KeyValue {
+        let value = match self.value {
+            Value::Null => String::new(),
+            Value::String(text) => text,
+            other => other.to_string(),
+        };
+        key_value(&self.key, &value, self.disabled)
+    }
 }
 
 /// One entry of an `item` list. Postman tells a folder from a request only
@@ -53,17 +83,21 @@ struct RawItem {
     request: Option<Value>,
     /// A folder's auth. A request's auth lives inside `request`.
     auth: Option<Value>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
 }
 
 struct PostmanFolder {
     name: String,
     item: Vec<PostmanItem>,
     auth: Option<PostmanAuth>,
+    extra: Map<String, Value>,
 }
 
 struct PostmanRequestItem {
     name: String,
     request: PostmanRequest,
+    extra: Map<String, Value>,
 }
 
 /// Why an entry of an `item` list can't be imported. `serde_json` appends the
@@ -106,6 +140,7 @@ impl TryFrom<RawItem> for PostmanItem {
             item,
             request,
             auth,
+            extra,
         } = raw;
         if let Some(item) = item {
             let auth = auth
@@ -115,7 +150,12 @@ impl TryFrom<RawItem> for PostmanItem {
                     name: name.clone(),
                     reason,
                 })?;
-            return Ok(Self::Folder(Box::new(PostmanFolder { name, item, auth })));
+            return Ok(Self::Folder(Box::new(PostmanFolder {
+                name,
+                item,
+                auth,
+                extra,
+            })));
         }
         let request = match request {
             // Both schema versions allow the short form `"request": "<url>"`.
@@ -129,6 +169,7 @@ impl TryFrom<RawItem> for PostmanItem {
         Ok(Self::Request(Box::new(PostmanRequestItem {
             name,
             request,
+            extra,
         })))
     }
 }
@@ -140,6 +181,9 @@ struct PostmanRequest {
     header: Option<Vec<PostmanHeader>>,
     body: Option<PostmanBody>,
     auth: Option<PostmanAuth>,
+    /// Everything else (`description`, `proxy`, ...), kept for export.
+    #[serde(flatten)]
+    extra: Map<String, Value>,
 }
 
 impl PostmanRequest {
@@ -347,10 +391,16 @@ pub fn import(json: &str) -> Result<ImportOutcome, String> {
 /// The collection a parsed file describes, plus warnings about what it
 /// held that Rustman can't represent.
 fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
-    let collection = Collection::new(file.info.name);
+    let mut collection = Collection::new(file.info.name);
+    collection.variables = file
+        .variable
+        .into_iter()
+        .map(PostmanVariable::into_row)
+        .collect();
     let mut importer = Importer {
         collection_id: collection.id.clone(),
         warnings: Vec::new(),
+        passthrough: Passthrough::default(),
     };
     let root_auth = importer.auth(file.auth.as_ref(), &Auth::None, &collection.name);
     // Folders become groups, so the imported tree matches what the user sees
@@ -360,12 +410,47 @@ fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
         auth: &root_auth,
     };
     let (requests, groups) = importer.items(root, &file.item);
+    let mut passthrough = importer.passthrough;
+    passthrough.info = file.info.extra;
+    passthrough.info.remove("_postman_id");
+    passthrough.info.remove("schema");
+    passthrough.root = file.extra;
+    let mut warnings = importer.warnings;
+    warnings.extend(kept_but_unused(&passthrough));
+    collection.passthrough = passthrough;
     let converted = ImportedCollection {
         collection,
         requests,
         groups,
     };
-    (converted, importer.warnings)
+    (converted, warnings)
+}
+
+/// A warning for what the file holds that is kept for export but that
+/// Rustman does not act on: Postman's JavaScript scripts, and variables set
+/// on a folder or request.
+fn kept_but_unused(passthrough: &Passthrough) -> Option<String> {
+    let scripts = usize::from(passthrough.root.contains_key("event"))
+        + passthrough
+            .items
+            .values()
+            .filter(|entry| entry.contains_key("event"))
+            .count();
+    let scoped_variables = passthrough
+        .items
+        .values()
+        .filter(|entry| entry.contains_key("variable"))
+        .count();
+    let mut parts = Vec::new();
+    if scripts > 0 {
+        parts.push(format!("scripts on {scripts} item(s), which are not run"));
+    }
+    if scoped_variables > 0 {
+        parts.push(format!(
+            "variables on {scoped_variables} folder(s) or request(s), which are not applied"
+        ));
+    }
+    (!parts.is_empty()).then(|| format!("Kept for export: {}", parts.join("; ")))
 }
 
 /// One import run: the collection every request belongs to, at any depth,
@@ -373,6 +458,7 @@ fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
 struct Importer {
     collection_id: String,
     warnings: Vec<String>,
+    passthrough: Passthrough,
 }
 
 /// Where converted items attach, and the auth they inherit from there.
@@ -409,6 +495,11 @@ impl Importer {
         sort_order: i64,
     ) -> ImportedGroup {
         let id = uuid::Uuid::new_v4().to_string();
+        if !folder.extra.is_empty() {
+            self.passthrough
+                .items
+                .insert(id.clone(), folder.extra.clone());
+        }
         let auth = self.auth(folder.auth.as_ref(), parent.auth, &folder.name);
         let inside = Parent {
             group_id: Some(&id),
@@ -463,6 +554,13 @@ impl Importer {
         ImportedBody::from_postman(r.body.as_ref()).apply_to(&mut req);
         self.auth(r.auth.as_ref(), parent.auth, &item.name)
             .apply_to(&mut req);
+        let mut kept = item.extra.clone();
+        if !r.extra.is_empty() {
+            kept.insert("request".to_owned(), Value::Object(r.extra.clone()));
+        }
+        if !kept.is_empty() {
+            self.passthrough.items.insert(req.id.clone(), kept);
+        }
         req
     }
 
@@ -775,33 +873,107 @@ fn json_object(text: &str) -> Option<serde_json::Map<String, Value>> {
 /// The collection as a Postman v2.1 file.
 pub fn export(imported: &ImportedCollection, options: ExportOptions) -> String {
     let imported = options.apply(imported);
-    let col = json!({
-        "info": {
-            "_postman_id": imported.collection.id,
-            "name": imported.collection.name,
-            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-        },
-        "item": export_items(&imported.groups, &imported.requests),
-    });
+    let collection = &imported.collection;
+    let passthrough = &collection.passthrough;
 
-    serde_json::to_string_pretty(&col).expect("a JSON value always serializes")
+    let mut info = Map::new();
+    info.insert("_postman_id".to_owned(), json!(collection.id));
+    info.insert("name".to_owned(), json!(collection.name));
+    info.insert(
+        "schema".to_owned(),
+        json!("https://schema.getpostman.com/json/collection/v2.1.0/collection.json"),
+    );
+    add_missing(&mut info, &passthrough.info);
+
+    let mut root = Map::new();
+    root.insert("info".to_owned(), Value::Object(info));
+    root.insert(
+        "item".to_owned(),
+        Value::Array(export_items(&imported.groups, &imported.requests, passthrough)),
+    );
+    if !collection.variables.is_empty() {
+        root.insert("variable".to_owned(), Value::Array(export_variables(&collection.variables)));
+    }
+    add_missing(&mut root, &passthrough.root);
+
+    serde_json::to_string_pretty(&Value::Object(root)).expect("a JSON value always serializes")
+}
+
+/// Copies the entries of `extra` that `target` doesn't have, so what
+/// Rustman writes itself is never overridden by what was kept.
+fn add_missing(target: &mut Map<String, Value>, extra: &Map<String, Value>) {
+    for (key, value) in extra {
+        if !target.contains_key(key) {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+fn export_variables(variables: &[KeyValue]) -> Vec<Value> {
+    variables
+        .iter()
+        .map(|row| {
+            let mut variable = Map::new();
+            variable.insert("key".to_owned(), json!(row.key));
+            variable.insert("value".to_owned(), json!(row.value));
+            if !row.enabled {
+                variable.insert("disabled".to_owned(), json!(true));
+            }
+            Value::Object(variable)
+        })
+        .collect()
 }
 
 /// One parent's children as a Postman `item` list: folders first, then
 /// requests, in the order the sidebar shows them.
-fn export_items(groups: &[ImportedGroup], requests: &[SavedRequest]) -> Vec<Value> {
+fn export_items(
+    groups: &[ImportedGroup],
+    requests: &[SavedRequest],
+    passthrough: &Passthrough,
+) -> Vec<Value> {
     groups
         .iter()
-        .map(export_group)
-        .chain(requests.iter().map(export_request))
+        .map(|group| export_group(group, passthrough))
+        .chain(requests.iter().map(|req| export_request(req, passthrough)))
         .collect()
 }
 
-fn export_group(group: &ImportedGroup) -> Value {
-    json!({ "name": group.name, "item": export_items(&group.groups, &group.requests) })
+fn export_group(group: &ImportedGroup, passthrough: &Passthrough) -> Value {
+    let mut item = Map::new();
+    item.insert("name".to_owned(), json!(group.name));
+    item.insert(
+        "item".to_owned(),
+        Value::Array(export_items(&group.groups, &group.requests, passthrough)),
+    );
+    if let Some(kept) = passthrough.item(&group.id) {
+        add_missing(&mut item, kept);
+    }
+    Value::Object(item)
 }
 
-fn export_request(req: &SavedRequest) -> Value {
+fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
+    let kept = passthrough.item(&req.id);
+    let mut item = Map::new();
+    item.insert("name".to_owned(), json!(req.name));
+    let mut request = match request_object(req) {
+        Value::Object(request) => request,
+        _ => Map::new(),
+    };
+    if let Some(Value::Object(kept_request)) = kept.and_then(|k| k.get("request")) {
+        add_missing(&mut request, kept_request);
+    }
+    item.insert("request".to_owned(), Value::Object(request));
+    if let Some(kept) = kept {
+        for (key, value) in kept.iter().filter(|(key, _)| key.as_str() != "request") {
+            if !item.contains_key(key) {
+                item.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Value::Object(item)
+}
+
+fn request_object(req: &SavedRequest) -> Value {
     let mut headers: Vec<Value> = req
         .headers
         .iter()
@@ -814,14 +986,11 @@ fn export_request(req: &SavedRequest) -> Value {
     }
 
     json!({
-        "name": req.name,
-        "request": {
-            "auth": export_auth(req),
-            "method": req.method.as_str(),
-            "header": headers,
-            "url": export_url(req),
-            "body": export_body(req),
-        }
+        "auth": export_auth(req),
+        "method": req.method.as_str(),
+        "header": headers,
+        "url": export_url(req),
+        "body": export_body(req),
     })
 }
 
@@ -1867,5 +2036,136 @@ mod import_export_tests {
             outcome.warnings,
             ["\"Find\" uses PROPFIND, which Rustman can't send, so it was imported as GET"]
         );
+    }
+
+    fn find_item<'a>(items: &'a Value, name: &str) -> Option<&'a Value> {
+        items.as_array()?.iter().find_map(|item| {
+            if item["name"] == name {
+                return Some(item);
+            }
+            find_item(&item["item"], name)
+        })
+    }
+
+    fn scripted() -> (String, ImportOutcome) {
+        let text = fixture("postman-v2.1-scripted.json");
+        let outcome = import(&text).expect("imports");
+        (text, outcome)
+    }
+
+    #[test]
+    fn collection_variables_import_with_their_enabled_state() {
+        let (_, outcome) = scripted();
+        let variables = &outcome.collections[0].collection.variables;
+        assert_eq!(
+            kvs(variables),
+            [
+                ("base_url", "https://orders.example.com", true),
+                ("page_size", "25", true),
+                ("legacy_flag", "on", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn scripts_and_unmodelled_fields_are_kept_and_the_user_is_told() {
+        let (_, outcome) = scripted();
+        let ic = &outcome.collections[0];
+        let kept = &ic.collection.passthrough;
+        assert!(kept.root.contains_key("event"));
+        assert_eq!(kept.info["description"], "Orders service, staging and production.");
+        assert!(!kept.info.contains_key("schema") && !kept.info.contains_key("_postman_id"));
+
+        let folder = &ic.groups[0];
+        let folder_kept = kept.item(&folder.id).expect("the folder keeps its fields");
+        assert!(folder_kept.contains_key("event") && folder_kept.contains_key("variable"));
+
+        let get = folder.requests.iter().find(|r| r.name == "Get order").unwrap();
+        let get_kept = kept.item(&get.id).expect("the request keeps its fields");
+        for key in ["event", "protocolProfileBehavior", "response", "id"] {
+            assert!(get_kept.contains_key(key), "{key}");
+        }
+        assert_eq!(get_kept["request"]["description"], "Fetch one order");
+
+        let create = folder.requests.iter().find(|r| r.name == "Create order").unwrap();
+        assert!(kept.item(&create.id).is_none(), "a request with nothing extra keeps nothing");
+
+        assert_eq!(
+            outcome.warnings,
+            ["Kept for export: scripts on 3 item(s), which are not run; variables on 1 folder(s) or request(s), which are not applied"]
+        );
+    }
+
+    #[test]
+    fn exporting_an_import_writes_back_what_was_kept() {
+        let (text, outcome) = scripted();
+        let original: Value = serde_json::from_str(&text).unwrap();
+        let exported: Value = serde_json::from_str(&export(&outcome.collections[0], WITH_SECRETS)).unwrap();
+
+        assert_eq!(exported["info"]["name"], "Orders API");
+        assert_eq!(exported["info"]["description"], original["info"]["description"]);
+        assert_eq!(exported["info"]["version"], original["info"]["version"]);
+        assert_eq!(exported["event"], original["event"]);
+        assert_eq!(
+            exported["variable"],
+            json!([
+                {"key": "base_url", "value": "https://orders.example.com"},
+                {"key": "page_size", "value": "25"},
+                {"key": "legacy_flag", "value": "on", "disabled": true},
+            ])
+        );
+
+        let (before, after) = (&original["item"], &exported["item"]);
+        let (orders_before, orders_after) = (find_item(before, "Orders").unwrap(), find_item(after, "Orders").unwrap());
+        for key in ["description", "event", "variable"] {
+            assert_eq!(orders_after[key], orders_before[key], "folder {key}");
+        }
+        let (get_before, get_after) = (find_item(before, "Get order").unwrap(), find_item(after, "Get order").unwrap());
+        for key in ["id", "event", "protocolProfileBehavior", "response"] {
+            assert_eq!(get_after[key], get_before[key], "request {key}");
+        }
+        assert_eq!(get_after["request"]["description"], "Fetch one order");
+        assert_eq!(get_after["request"]["method"], "GET");
+        assert!(find_item(after, "Health").is_some());
+    }
+
+    #[test]
+    fn a_second_round_trip_changes_nothing() {
+        let (_, outcome) = scripted();
+        let once = export(&outcome.collections[0], WITH_SECRETS);
+        let again = import(&once).expect("the export imports");
+        let twice = export(&again.collections[0], WITH_SECRETS);
+        let (once, twice): (Value, Value) = (serde_json::from_str(&once).unwrap(), serde_json::from_str(&twice).unwrap());
+        assert_eq!(strip_ids(once), strip_ids(twice));
+    }
+
+    fn strip_ids(mut value: Value) -> Value {
+        match &mut value {
+            Value::Object(map) => {
+                map.remove("_postman_id");
+                map.values_mut().for_each(|v| *v = strip_ids(v.take()));
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| *v = strip_ids(v.take())),
+            _ => {}
+        }
+        value
+    }
+
+    #[test]
+    fn what_was_kept_for_a_deleted_request_is_not_written_back() {
+        let (_, outcome) = scripted();
+        let mut ic = outcome.collections.into_iter().next().unwrap();
+        ic.groups[0].requests.retain(|r| r.name != "Get order");
+        let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
+        assert!(find_item(&exported["item"], "Get order").is_none());
+        assert!(!exported.to_string().contains("Found"), "its saved example went with it");
+    }
+
+    #[test]
+    fn a_collection_with_nothing_extra_exports_as_before() {
+        let ic = import_one(r#"{"info": {"name": "c"}, "item": []}"#);
+        assert!(ic.collection.passthrough.is_empty());
+        let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
+        assert!(exported.get("variable").is_none() && exported.get("event").is_none());
     }
 }

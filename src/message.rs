@@ -556,6 +556,10 @@ pub enum ImportMsg {
     ExportCollectionJson(String),
     ExportAllCollections,
     CollectionsImported(crate::services::import::ImportOutcome),
+    /// A Postman environment file was picked.
+    EnvironmentImported(crate::services::import::postman_environment::ImportedEnvironment),
+    /// Save the environment with this id as a Postman environment file.
+    ExportEnvironment(String),
     /// The answer to an imported collection whose ids are taken.
     ClashResolved(ClashChoice),
     ExportDone(String),

@@ -92,6 +92,8 @@ pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
     if exists {
         if let Some(existing) = state.collections.iter_mut().find(|c| c.id == col.id) {
             existing.name = col.name.clone();
+            existing.variables.clone_from(&col.variables);
+            existing.passthrough.clone_from(&col.passthrough);
         }
     } else {
         state.collections.push(col.clone());
@@ -442,6 +444,7 @@ mod drop_tests {
             name: id.to_owned(),
             created_at: 0,
             variables: Vec::new(),
+            passthrough: Default::default(),
         }
     }
 

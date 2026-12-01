@@ -67,12 +67,14 @@ fn collections_round_trip_in_creation_order() {
         name: "Newer".into(),
         created_at: 20,
         variables: Vec::new(),
+        passthrough: Default::default(),
     };
     let older = Collection {
         id: "a".into(),
         name: "Older".into(),
         created_at: 10,
         variables: Vec::new(),
+        passthrough: Default::default(),
     };
     create_collection(&conn, &newer).unwrap();
     create_collection(&conn, &older).unwrap();
@@ -107,7 +109,7 @@ fn a_database_from_before_collection_variables_still_opens_with_none() {
     {
         let conn = open(dir.path()).expect("open db");
         create_collection(&conn, &Collection::new("Old".into())).unwrap();
-        conn.execute_batch("ALTER TABLE collections DROP COLUMN variables_json; PRAGMA user_version = 3;")
+        conn.execute_batch("ALTER TABLE collections DROP COLUMN variables_json; ALTER TABLE collections DROP COLUMN passthrough_json; PRAGMA user_version = 3;")
             .unwrap();
     }
     let conn = open(dir.path()).expect("reopen migrates");

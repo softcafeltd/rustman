@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::passthrough::Passthrough;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
 
 fn default_jwt_algo() -> String {
@@ -17,6 +18,10 @@ pub struct Collection {
     /// active environment's value for the same name wins over these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variables: Vec<KeyValue>,
+    /// What the file this collection was imported from held beyond what
+    /// Rustman models, written back on export.
+    #[serde(default, skip_serializing_if = "Passthrough::is_empty")]
+    pub passthrough: Passthrough,
 }
 
 /// Whether `id` may identify a collection. Ids name files in git
@@ -38,6 +43,7 @@ impl Collection {
             name,
             created_at: crate::time::now_millis(),
             variables: Vec::new(),
+            passthrough: Passthrough::default(),
         }
     }
 }

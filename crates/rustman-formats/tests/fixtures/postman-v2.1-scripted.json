@@ -1,0 +1,93 @@
+{
+  "info": {
+    "_postman_id": "c1f0a2b4-7d1e-4c0a-9a53-0b6d5f1e2a10",
+    "name": "Orders API",
+    "description": "Orders service, staging and production.",
+    "version": "1.4.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]
+  },
+  "variable": [
+    {"key": "base_url", "value": "https://orders.example.com", "type": "string"},
+    {"key": "page_size", "value": 25, "type": "number"},
+    {"key": "legacy_flag", "value": "on", "type": "string", "disabled": true}
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {"type": "text/javascript", "exec": ["pm.variables.set('started', Date.now());"]}
+    },
+    {
+      "listen": "test",
+      "script": {"type": "text/javascript", "exec": ["pm.test('fast', () => pm.expect(pm.response.responseTime).to.be.below(2000));"]}
+    }
+  ],
+  "item": [
+    {
+      "name": "Orders",
+      "description": "Everything about orders",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {"type": "text/javascript", "exec": ["pm.request.headers.add({key: 'X-Trace', value: pm.variables.replaceIn('{{$guid}}')});"]}
+        }
+      ],
+      "variable": [{"key": "order_id", "value": "42"}],
+      "item": [
+        {
+          "id": "9b6f5f64-0f58-4e0e-8d3a-6b0e8f3a7c11",
+          "name": "Get order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {"type": "text/javascript", "exec": ["const body = pm.response.json();", "pm.environment.set('last_order', body.id);"]}
+            }
+          ],
+          "protocolProfileBehavior": {"disableBodyPruning": true},
+          "request": {
+            "method": "GET",
+            "description": "Fetch one order",
+            "header": [{"key": "Accept", "value": "application/json", "description": "wire format"}],
+            "url": {
+              "raw": "{{base_url}}/orders/:order_id?expand=items",
+              "host": ["{{base_url}}"],
+              "path": ["orders", ":order_id"],
+              "query": [{"key": "expand", "value": "items"}],
+              "variable": [{"key": "order_id", "value": "42"}]
+            }
+          },
+          "response": [
+            {
+              "name": "Found",
+              "originalRequest": {"method": "GET", "header": [], "url": {"raw": "{{base_url}}/orders/42"}},
+              "status": "OK",
+              "code": 200,
+              "header": [{"key": "Content-Type", "value": "application/json"}],
+              "body": "{\"id\": 42}"
+            }
+          ]
+        },
+        {
+          "name": "Create order",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"sku\": \"A-1\", \"qty\": 2}", "options": {"raw": {"language": "json"}}},
+            "url": {"raw": "{{base_url}}/orders", "host": ["{{base_url}}"], "path": ["orders"]}
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "request": {
+        "auth": {"type": "noauth"},
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      }
+    }
+  ]
+}

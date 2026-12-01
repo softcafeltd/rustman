@@ -194,6 +194,7 @@ mod tests {
             name: "c".into(),
             created_at: 0,
             variables: Vec::new(),
+            passthrough: Default::default(),
         };
         let tree = ImportedCollection::from_parts(collection, &groups, &requests);
 

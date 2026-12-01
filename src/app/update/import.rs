@@ -57,6 +57,24 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             Task::none()
         }
 
+        ImportMsg::EnvironmentImported(imported) => {
+            import_environment(state, imported);
+            Task::none()
+        }
+
+        ImportMsg::ExportEnvironment(id) => {
+            state.sidebar.context_menu = None;
+            let Some(environment) = state.environments.iter().find(|e| e.id == id) else {
+                return Task::none();
+            };
+            let json = crate::services::import::postman_environment::export(environment);
+            save_json(
+                format!("{}.postman_environment.json", environment.name),
+                "Export Postman Environment",
+                json,
+            )
+        }
+
         ImportMsg::ClashResolved(choice) => {
             clash::resolve(state, choice);
             Task::none()
@@ -96,6 +114,41 @@ fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task
     }
 }
 
+/// Adds an imported environment, active only when it is the first.
+fn import_environment(
+    state: &mut AppState,
+    imported: crate::services::import::postman_environment::ImportedEnvironment,
+) {
+    let mut environment = imported.environment;
+    environment.is_active = state.environments.is_empty();
+    state.write(vec![rustman_core::store::Change::PutEnvironment(environment.clone())]);
+    let mut summary = format!(
+        "Imported environment \"{}\" with {} variable{}",
+        environment.name,
+        environment.variables.len(),
+        if environment.variables.len() == 1 { "" } else { "s" }
+    );
+    for warning in &imported.warnings {
+        let _ = write!(summary, " · {warning}");
+    }
+    state.environments.push(environment);
+    state.status_message = Some(summary);
+}
+
+/// What a picked file turned out to be.
+enum Picked {
+    Collections(crate::services::import::ImportOutcome),
+    Environment(crate::services::import::postman_environment::ImportedEnvironment),
+}
+
+fn read_picked(text: &str) -> Result<Picked, String> {
+    use crate::services::import::postman_environment as environment;
+    if environment::looks_like_environment(text) {
+        return environment::import(text).map(Picked::Environment);
+    }
+    crate::services::import::import_collection(text).map(Picked::Collections)
+}
+
 /// The collection's name and its export as JSON.
 fn exported(state: &AppState, col_id: &str, format: Format) -> Option<(String, String)> {
     let collection = state.collections.iter().find(|c| c.id == col_id)?;
@@ -115,17 +168,18 @@ fn pick_collection_file() -> Task<Message> {
         async {
             let file = rfd::AsyncFileDialog::new()
                 .add_filter("JSON | YAML", &["json", "yml", "yaml"])
-                .set_title("Import a collection (Postman, OpenAPI, HTTPie or Rustman)")
+                .set_title("Import a collection or environment (Postman, OpenAPI, HTTPie or Rustman)")
                 .pick_file()
                 .await?;
             let limit = crate::consts::IMPORT_FILE_LIMIT;
             Some(match crate::services::files::read_capped(file.path(), limit).await {
-                Ok(bytes) => crate::services::import::import_collection(&String::from_utf8_lossy(&bytes)),
+                Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes)),
                 Err(e) => Err(e.describe(&file.file_name(), limit)),
             })
         },
         |outcome| match outcome {
-            Some(Ok(outcome)) => Message::Import(ImportMsg::CollectionsImported(outcome)),
+            Some(Ok(Picked::Collections(outcome))) => Message::Import(ImportMsg::CollectionsImported(outcome)),
+            Some(Ok(Picked::Environment(imported))) => Message::Import(ImportMsg::EnvironmentImported(imported)),
             Some(Err(e)) => Message::Import(ImportMsg::Error(e)),
             None => Message::App(AppMsg::Noop),
         },
@@ -239,6 +293,32 @@ mod tests {
         }
         send(&mut state, super::ImportMsg::OpenExportDialog(id));
         assert!(!state.sidebar.export_include_secrets, "every export starts with secrets left out");
+    }
+
+    #[test]
+    fn a_picked_environment_file_is_added_and_the_first_one_is_active() {
+        let dir = TempDir::new("env-import");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let file = r#"{"name": "Staging", "values": [{"key": "base_url", "value": "https://s.test", "enabled": true}]}"#;
+        for _ in 0..2 {
+            let picked = super::read_picked(file).expect("reads");
+            let super::Picked::Environment(imported) = picked else { panic!("an environment file is not a collection") };
+            let _ = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::EnvironmentImported(imported)));
+        }
+        assert_eq!(state.environments.len(), 2);
+        assert!(state.environments[0].is_active && !state.environments[1].is_active);
+        assert_ne!(state.environments[0].id, state.environments[1].id);
+        assert_eq!(state.environments[0].variables["base_url"], "https://s.test");
+        assert_eq!(state.status_message.as_deref(), Some("Imported environment \"Staging\" with 1 variable"));
+
+        let reloaded = crate::app::boot::load(dir.path().to_path_buf());
+        assert_eq!(reloaded.environments.len(), 2, "saved to the database");
+    }
+
+    #[test]
+    fn a_collection_file_is_still_read_as_a_collection() {
+        let file = r#"{"info": {"name": "c"}, "item": []}"#;
+        assert!(matches!(super::read_picked(file), Ok(super::Picked::Collections(_))));
     }
 
     #[test]

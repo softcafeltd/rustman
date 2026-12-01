@@ -15,6 +15,7 @@ const MIGRATIONS: &[Migration] = &[
     request_placement,
     history_by_time,
     collection_variables,
+    collection_passthrough,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -129,6 +130,12 @@ fn history_by_time(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 /// A collection's own `{{variables}}`, kept as a JSON list of rows.
 fn collection_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     add_column(tx, "collections", "variables_json", "TEXT NOT NULL DEFAULT '[]'")
+}
+
+/// What an imported collection file held that Rustman has no field for, as
+/// JSON, so it can be exported again.
+fn collection_passthrough(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "collections", "passthrough_json", "TEXT NOT NULL DEFAULT '{}'")
 }
 
 /// Adds a column unless it is already there, which it is in databases that

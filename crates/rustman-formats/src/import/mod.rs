@@ -4,6 +4,7 @@
 pub mod httpie;
 pub mod httpie_export;
 pub mod postman;
+pub mod postman_environment;
 mod registry;
 pub mod swagger;
 mod yaml;

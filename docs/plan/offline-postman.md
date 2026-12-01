@@ -10,7 +10,7 @@ Last updated: 2026-12-01 · **0 / 7 phases done**
 |-------|------|--------|--------|------------|
 | S1 | Security and network audit, lockdown | IN REVIEW | all | none |
 | V2 | Collection variables and resolution order | IN REVIEW | S4, S5 | S1 |
-| P3 | Postman v2.1 lossless import/export (variables, events, auth) | NOT STARTED | S4, S5 | V2 |
+| P3 | Postman v2.1 lossless import/export (variables, events, auth) | IN PROGRESS | S4, S5 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | none | S1 |
 | J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | S6 | P3, V2 |
 | C6 | cURL generation parity | NOT STARTED | none | V2 |
@@ -57,6 +57,7 @@ Network and data-collection audit (static, so far):
 | D4 | Remove self-update and browser-opening at compile level, not just by default | Hard guarantee of no outbound calls | AGREED |
 | D5 | Vendor `rustman-engine` and `iced-code-editor` fork into repo (`vendor/`) | Offline builds, supply chain control | NOT YET DISCUSSED |
 | D7 | Collection variables stored as a JSON column, not a table; only environment > collection layering now; scripts read environment values only until J5 adds `pm.collectionVariables` | Matches how requests are stored; scope kept small | AGREED |
+| D8 | Postman fields Rustman has no model for are kept in `Collection.passthrough`, keyed by request/folder id, not as fields on requests and folders | Keeps the request, tab, session and git shapes unchanged, so no tab or golden file changes | AGREED |
 | D6 | Schema changes as numbered rusqlite migrations in `crates/rustman-store/src/schema.rs` (`MIGRATIONS`) | Repo convention overrides Flyway rule; no Flyway in this stack | NOT YET DISCUSSED |
 
 ---
@@ -119,26 +120,27 @@ Status: IN REVIEW · Blocks: S4, S5 · Depends on: S1 · Est: 3-4 days
 ---
 
 # Phase P3: Postman v2.1 lossless import/export
-Status: NOT STARTED · Blocks: S4, S5 · Depends on: V2 · Est: 4-5 days
+Status: IN PROGRESS · Blocks: S4, S5 · Depends on: V2 · Est: 4-5 days
 
-- [ ] P3.1 Import collection `variable[]` into collection variables
-- [ ] P3.2 Import `event[]` (`prerequest`, `test`) at collection, folder and request level, keeping source text verbatim
-- [ ] P3.3 Folder-level and collection-level `auth` inheritance incl. `noauth`
-- [ ] P3.4 Preserve unknown fields (`description`, `protocolProfileBehavior`, `response[]` examples) for lossless export
-- [ ] P3.5 Export v2.1 with variables, events, auth, folders (`postman.rs` export path ~line 852)
-- [ ] P3.6 Postman environment file import/export (`*.postman_environment.json`)
-- [ ] P3.7 Fixture round-trip tests using real Postman exports in `crates/rustman-formats/tests/fixtures/`
+- [x] P3.1 Import collection `variable[]` into collection variables (value as text, `disabled` kept)
+- [x] P3.2 Import `event[]` at collection, folder and request level, kept verbatim in the collection's passthrough and written back on export. Not run until J5; the import summary says so (D8)
+- [x] P3.3 Folder-level and collection-level `auth` inheritance incl. `noauth`: already applied at import (flattened into each request), so sending is unchanged; export writes each request's effective auth, which Postman treats the same
+- [x] P3.4 Preserve unknown fields (`description`, `protocolProfileBehavior`, `response[]` examples, `info` extras, request extras like `proxy`) for export. Not kept: see P3.9
+- [x] P3.5 Export v2.1 with variables, kept events and fields, auth, folders; kept entries of a deleted request or folder are not written
+- [x] P3.6 Postman environment file import/export: the file picker detects an environment file, and an environment's menu has "Export…". Disabled values are left out with a warning
+- [x] P3.7 Fixture round-trip tests: `postman-v2.1-scripted.json` (variables, scripts at every level, saved examples), plus import through the database and export, and copies re-keying their entries
 - [ ] P3.8 Variable `type` (default, secret) and separate initial and current values, carried through import and export
+- [ ] P3.9 Row-level `description` on headers, params and form fields, and URL path variable values (`:id` with `url.variable`), which import drops today and which Postman applies when sending
 
 ## 1. Backend Architecture
-- Extend `ImportedCollection`/`ImportedGroup` (`crates/rustman-core/src/domain/group.rs:39,65`) with variables and scripts.
-- Scripts model: replace single `Scripts` (`model.rs:42`) with per-level `{prerequest, test}` and hierarchy execution order: collection > folder > request.
+- `Collection` gains `passthrough` (`crates/rustman-core/src/domain/passthrough.rs`): unknown `info` and root fields, plus a map of unknown folder and request fields keyed by id. Requests, folders and tabs are untouched (D8).
+- Per-level script models and execution order move to J5, which reads the kept `event` entries.
 
 ## 2. Database Schema & Flyway Migrations
-- Migration: `scripts` columns on collections and groups; `extra_json` column to hold preserved unknown Postman fields.
+- Migration 5 adds `collections.passthrough_json TEXT NOT NULL DEFAULT '{}'`. Files written before it, and collections with nothing kept, serialize exactly as before.
 
 ## 3. Frontend Integration Requirements
-- Import dialog warnings list anything not mapped; scripts tab at collection and folder level.
+- Import summary lists what was kept but not applied. Environment menu gains "Export…"; the import file picker also accepts environment files.
 
 ### Exit criteria
 - [ ] G2 met

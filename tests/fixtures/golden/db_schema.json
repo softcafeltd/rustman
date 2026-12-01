@@ -27,6 +27,13 @@
       "not_null": true,
       "default": "'[]'",
       "primary_key": false
+    },
+    {
+      "name": "passthrough_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
     }
   ],
   "environments": [

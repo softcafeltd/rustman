@@ -18,6 +18,7 @@ fn app() -> (AppState, TempDir) {
             name: cid.into(),
             created_at: 0,
             variables: Vec::new(),
+            passthrough: Default::default(),
         };
         storage::create_collection(&state.db(), &collection).unwrap();
         state.collections.push(collection);
@@ -367,6 +368,7 @@ fn bench_tree_view() {
             name: format!("Collection {c}"),
             created_at: 0,
             variables: Vec::new(),
+            passthrough: Default::default(),
         });
         state.sidebar.expanded.insert(cid.clone());
         for g in 0..5 {

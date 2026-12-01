@@ -3,6 +3,8 @@
 //! collections only ever come in as a copy, so nothing here is overwritten
 //! unasked.
 
+use std::collections::HashMap;
+
 use crate::app::AppState;
 use crate::app::tree::{insert_collection, root_collection_of};
 use crate::domain::group::{ImportedCollection, ImportedGroup};
@@ -80,29 +82,37 @@ fn as_copy(state: &AppState, mut imported: ImportedCollection) -> ImportedCollec
         imported.collection.name.push_str(" copy");
     }
     imported.collection.id.clone_from(&id);
+    let mut renames = HashMap::new();
     for request in &mut imported.requests {
-        request.id = fresh();
+        renames.insert(std::mem::replace(&mut request.id, fresh()), request.id.clone());
         request.collection_id.clone_from(&id);
         request.group_id = None;
     }
     for group in &mut imported.groups {
-        remint(group, &id, true, &id);
+        remint(group, &id, true, &id, &mut renames);
     }
+    imported.collection.passthrough.rekey(&renames);
     imported
 }
 
-fn remint(group: &mut ImportedGroup, parent_id: &str, parent_is_collection: bool, collection_id: &str) {
-    group.id = fresh();
+fn remint(
+    group: &mut ImportedGroup,
+    parent_id: &str,
+    parent_is_collection: bool,
+    collection_id: &str,
+    renames: &mut HashMap<String, String>,
+) {
+    renames.insert(std::mem::replace(&mut group.id, fresh()), group.id.clone());
     parent_id.clone_into(&mut group.parent_id);
     group.parent_is_collection = parent_is_collection;
     for request in &mut group.requests {
-        request.id = fresh();
+        renames.insert(std::mem::replace(&mut request.id, fresh()), request.id.clone());
         collection_id.clone_into(&mut request.collection_id);
         request.group_id = Some(group.id.clone());
     }
     let id = group.id.clone();
     for child in &mut group.groups {
-        remint(child, &id, false, collection_id);
+        remint(child, &id, false, collection_id, renames);
     }
 }
 
@@ -151,6 +161,48 @@ mod tests {
         answer(&mut state, ClashChoice::Replace);
         assert_eq!(state.requests[&id].len(), 1);
         assert!(state.sidebar.import_clash.is_none());
+    }
+
+    #[test]
+    fn an_imported_collection_exports_with_its_variables_and_scripts() {
+        let (mut state, dir) = app();
+        let text = include_str!("../../../../crates/rustman-formats/tests/fixtures/postman-v2.1-scripted.json");
+        let original = crate::services::import::import_collection(text).unwrap().collections.remove(0);
+        import(&mut state, vec![original.clone()]);
+
+        let reloaded = crate::app::boot::load(dir.path().to_path_buf());
+        let stored = reloaded.collections.iter().find(|c| c.id == original.collection.id).expect("saved");
+        assert_eq!(stored.variables, original.collection.variables);
+        assert_eq!(stored.passthrough, original.collection.passthrough);
+
+        let rebuilt = crate::app::tree::collection_from_state(&reloaded, stored);
+        let exported = crate::services::import::postman::export(&rebuilt, crate::services::import::ExportOptions { include_secrets: true });
+        let exported: serde_json::Value = serde_json::from_str(&exported).unwrap();
+        assert_eq!(exported["variable"][0]["key"], "base_url");
+        assert_eq!(exported["event"][0]["listen"], "prerequest");
+        assert!(exported.to_string().contains("pm.environment.set('last_order', body.id);"));
+    }
+
+    #[test]
+    fn a_copy_keeps_what_the_file_held_under_the_new_ids() {
+        let (mut state, _dir) = app();
+        let text = include_str!("../../../../crates/rustman-formats/tests/fixtures/postman-v2.1-scripted.json");
+        let original = crate::services::import::import_collection(text).unwrap().collections.remove(0);
+        let original_kept = original.collection.passthrough.items.len();
+        assert!(original_kept >= 2);
+        import(&mut state, vec![original.clone()]);
+        import(&mut state, vec![original.clone()]);
+        answer(&mut state, ClashChoice::Copy);
+
+        let copy = state.collections.iter().find(|c| c.id != original.collection.id).expect("a copy");
+        assert_eq!(copy.passthrough.items.len(), original_kept);
+        let live: Vec<&str> = state.requests[&copy.id]
+            .iter()
+            .map(|r| r.id.as_str())
+            .chain(state.groups.iter().map(|g| g.id.as_str()))
+            .collect();
+        assert!(copy.passthrough.items.keys().all(|id| live.contains(&id.as_str())), "every kept entry points at something in the copy");
+        assert_eq!(copy.passthrough.root, original.collection.passthrough.root);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use rusqlite::{Connection, params};
 use rustman_core::domain::collection::Collection;
+use rustman_core::domain::passthrough::Passthrough;
 use rustman_core::domain::request::KeyValue;
 
 use crate::error::{DbError, atomically};
@@ -7,15 +8,17 @@ use crate::groups;
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<Collection>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, created_at, variables_json FROM collections ORDER BY created_at ASC",
+        "SELECT id, name, created_at, variables_json, passthrough_json FROM collections ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([], |r| {
         let variables_json: String = r.get(3)?;
+        let passthrough_json: String = r.get(4)?;
         Ok(Collection {
             id: r.get(0)?,
             name: r.get(1)?,
             created_at: r.get(2)?,
             variables: serde_json::from_str(&variables_json).unwrap_or_default(),
+            passthrough: serde_json::from_str(&passthrough_json).unwrap_or_default(),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -25,10 +28,21 @@ fn variables_json(variables: &[KeyValue]) -> Result<String, DbError> {
     Ok(serde_json::to_string(variables)?)
 }
 
+fn passthrough_json(passthrough: &Passthrough) -> Result<String, DbError> {
+    Ok(serde_json::to_string(passthrough)?)
+}
+
 pub(crate) fn insert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at, variables_json) VALUES (?1, ?2, ?3, ?4)",
-        params![c.id, c.name, c.created_at, variables_json(&c.variables)?],
+        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            c.id,
+            c.name,
+            c.created_at,
+            variables_json(&c.variables)?,
+            passthrough_json(&c.passthrough)?
+        ],
     )?;
     Ok(())
 }
@@ -37,9 +51,17 @@ pub(crate) fn insert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
 /// variables.
 pub(crate) fn upsert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at, variables_json) VALUES (?1, ?2, ?3, ?4) \
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, variables_json = excluded.variables_json",
-        params![c.id, c.name, c.created_at, variables_json(&c.variables)?],
+        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, \
+         variables_json = excluded.variables_json, passthrough_json = excluded.passthrough_json",
+        params![
+            c.id,
+            c.name,
+            c.created_at,
+            variables_json(&c.variables)?,
+            passthrough_json(&c.passthrough)?
+        ],
     )?;
     Ok(())
 }

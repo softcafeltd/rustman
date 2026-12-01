@@ -80,6 +80,7 @@ fn collection() -> (Collection, Vec<SavedRequest>) {
         name: "Shop".into(),
         created_at: 0,
         variables: Vec::new(),
+        passthrough: Default::default(),
     };
     let requests = vec![
         request(&collection, "Healthy", "/ok", 0),

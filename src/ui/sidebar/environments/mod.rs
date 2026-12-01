@@ -6,7 +6,7 @@ use iced::{Alignment, Background, Element, Length, Padding};
 
 use crate::app::AppState;
 use crate::domain::environment::AppEnvironment;
-use crate::message::{Message, SidebarMsg};
+use crate::message::{ImportMsg, Message, SidebarMsg};
 use crate::state::sidebar::{RenameTarget, rename_input_id, shadowed};
 use crate::ui::components::button::{self, Size, Variant, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button, icon_button_toggled};
@@ -144,6 +144,11 @@ fn environment_menu(t: &'static Tokens, env: &AppEnvironment) -> Vec<Entry<'stat
     entries.push(
         Item::new("Rename", side(SidebarMsg::RenameStarted(RenameTarget::Environment { id: env.id.clone() })))
             .icon(icons::edit())
+            .into(),
+    );
+    entries.push(
+        Item::new("Export…", Message::Import(ImportMsg::ExportEnvironment(env.id.clone())))
+            .icon(icons::export())
             .into(),
     );
     entries.push(Entry::Separator);
