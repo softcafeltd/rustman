@@ -152,6 +152,8 @@ pub struct KeyValue {
     pub key: String,
     pub value: String,
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 impl KeyValue {
@@ -162,6 +164,7 @@ impl KeyValue {
             key: String::new(),
             value: String::new(),
             enabled: true,
+            description: String::new(),
         }
     }
 
@@ -170,6 +173,48 @@ impl KeyValue {
     pub fn is_blank(&self) -> bool {
         self.key.is_empty() && self.value.is_empty()
     }
+}
+
+/// One row per `:name` path segment of `url`, in URL order. A name that
+/// `existing` already has keeps its row, so editing the URL doesn't lose the
+/// values typed for the other segments.
+pub fn sync_path_variables(url: &str, existing: &[KeyValue]) -> Vec<KeyValue> {
+    crate::url::path_variable_names(url)
+        .into_iter()
+        .map(|name| {
+            existing
+                .iter()
+                .find(|row| row.key == name)
+                .cloned()
+                .unwrap_or_else(|| KeyValue {
+                    key: name,
+                    ..KeyValue::new_empty()
+                })
+        })
+        .collect()
+}
+
+/// `stored` plus an empty row for every `:name` in `url` it has none for.
+/// Rows for names the URL doesn't hold stay, so a file opens as it was saved.
+pub fn with_declared_path_variables(url: &str, stored: &[KeyValue]) -> Vec<KeyValue> {
+    let mut rows = stored.to_vec();
+    for name in crate::url::path_variable_names(url) {
+        if !rows.iter().any(|row| row.key == name) {
+            rows.push(KeyValue {
+                key: name,
+                ..KeyValue::new_empty()
+            });
+        }
+    }
+    rows
+}
+
+/// The description of the first row in `rows` that has `key`, if it has one.
+fn description_for(rows: &[KeyValue], key: &str) -> String {
+    rows.iter()
+        .find(|row| row.key == key && !row.description.is_empty())
+        .map(|row| row.description.clone())
+        .unwrap_or_default()
 }
 
 /// The params table for `url`'s query string, plus the *disabled* rows of
@@ -188,6 +233,7 @@ pub fn sync_params_from_url(url: &str, existing: &[KeyValue]) -> Vec<KeyValue> {
                 key: decode_query_component(k),
                 value: decode_query_component(val),
                 enabled: true,
+                description: description_for(existing, &decode_query_component(k)),
             }
         })
         .collect();
@@ -256,6 +302,9 @@ pub fn sync_url_from_params(url: &str, params: &[KeyValue]) -> String {
 /// bar can't drop saved params.
 pub fn reconcile_url_params(url: &str, stored: &[KeyValue]) -> (String, Vec<KeyValue>) {
     let mut params = sync_params_from_url(url, &[]);
+    for param in &mut params {
+        param.description = description_for(stored, &param.key);
+    }
     let kept = not_in_query(&params, stored.iter().filter(|p| !p.is_blank()));
     params.extend(kept);
     let new_url = sync_url_from_params(url, &params);
@@ -273,6 +322,8 @@ pub struct FormField {
     pub file_name: Option<String>,
     pub file_data: Option<String>,
     pub mime_type: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 /// Whether a form field holds text or a file.
@@ -355,7 +406,35 @@ mod query_sync_tests {
             key: key.into(),
             value: value.into(),
             enabled,
+            description: String::new(),
         }
+    }
+
+    #[test]
+    fn path_variable_rows_follow_the_url() {
+        let mut id = kv("id", "42", true);
+        id.description = "Product".into();
+        let rows = sync_path_variables("https://x.com/p/:id/:name", &[id.clone(), kv("gone", "x", true)]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], id);
+        assert_eq!((rows[1].key.as_str(), rows[1].value.as_str()), ("name", ""));
+    }
+
+    #[test]
+    fn declared_path_variables_keep_rows_the_url_lacks() {
+        let rows = with_declared_path_variables("https://x.com/:id", &[kv("old", "1", true)]);
+        let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["old", "id"]);
+    }
+
+    #[test]
+    fn a_description_follows_its_key_through_a_reconcile() {
+        let mut stored = kv("page", "1", true);
+        stored.description = "Page number".into();
+        let (_, params) = reconcile_url_params("https://x.com/a?page=2", &[stored]);
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].value, "2");
+        assert_eq!(params[0].description, "Page number");
     }
 
     #[test]

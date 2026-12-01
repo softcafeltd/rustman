@@ -305,6 +305,7 @@ mod tests {
             key: "X-Token".into(),
             value: "{{token}}".into(),
             enabled: true,
+            description: String::new(),
         }];
         tab.pre_request_editor = make_code_editor("set_env(\"token\", \"new\")\nset_body(\"sent\")", "txt");
         tab.test_editor = make_code_editor("test(\"saw the sent body\", body() == \"sent\")", "txt");
@@ -328,7 +329,12 @@ mod tests {
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
         let mut collection = crate::domain::collection::Collection::new("API".into());
         collection.variables = ["from_collection", "shared"]
-            .map(|key| KeyValue { id: key.into(), key: key.into(), value: format!("collection-{key}"), enabled: true })
+            .map(|key| crate::domain::variable::Variable {
+                id: key.into(),
+                key: key.into(),
+                value: format!("collection-{key}"),
+                ..crate::domain::variable::Variable::new_empty()
+            })
             .to_vec();
         let collection_id = collection.id.clone();
         state.collections.push(collection);
@@ -343,7 +349,7 @@ mod tests {
         tab.saved_as = Some((collection_id, "request".into()));
         tab.url = url;
         tab.headers = ["from_collection", "shared"]
-            .map(|key| KeyValue { id: key.into(), key: format!("X-{key}"), value: format!("{{{{{key}}}}}"), enabled: true })
+            .map(|key| KeyValue { id: key.into(), key: format!("X-{key}"), value: format!("{{{{{key}}}}}"), enabled: true, description: String::new() })
             .to_vec();
 
         let task = send_request(&mut state);

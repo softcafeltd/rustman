@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::passthrough::Passthrough;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
+use super::variable::Variable;
 
 fn default_jwt_algo() -> String {
     "HS256".to_owned()
@@ -17,7 +18,7 @@ pub struct Collection {
     /// Values every request in the collection can use as `{{name}}`. An
     /// active environment's value for the same name wins over these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub variables: Vec<KeyValue>,
+    pub variables: Vec<Variable>,
     /// What the file this collection was imported from held beyond what
     /// Rustman models, written back on export.
     #[serde(default, skip_serializing_if = "Passthrough::is_empty")]
@@ -64,6 +65,9 @@ pub struct SavedRequest {
     pub url: String,
     pub headers: Vec<KeyValue>,
     pub params: Vec<KeyValue>,
+    /// Values for the `:name` segments of the URL path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_variables: Vec<KeyValue>,
     pub body: String,
     pub body_type: BodyType,
     /// GraphQL variables as typed (JSON text); the query itself is `body`.
@@ -123,6 +127,7 @@ impl SavedRequest {
             url: String::new(),
             headers: Vec::new(),
             params: Vec::new(),
+            path_variables: Vec::new(),
             body: String::new(),
             body_type: BodyType::None,
             graphql_variables: String::new(),

@@ -88,6 +88,83 @@ fn push_decoded(out: &mut String, bytes: &[u8], escapes: &str) {
     }
 }
 
+/// The byte range of the path in `url`: after the host, before any query or
+/// fragment. A URL without a scheme starts with its host, unless it starts
+/// with `/`.
+fn path_range(url: &str) -> std::ops::Range<usize> {
+    let end = url.find(['?', '#']).unwrap_or(url.len());
+    let start = match url.find("://") {
+        Some(i) if i < end => url[i + 3..end].find('/').map_or(end, |slash| i + 3 + slash),
+        _ if url.starts_with('/') => 0,
+        _ => url[..end].find('/').unwrap_or(end),
+    };
+    start..end
+}
+
+/// The name a path segment declares: `:id` is `id`.
+fn path_variable_name(segment: &str) -> Option<&str> {
+    let name = segment.strip_prefix(':')?;
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    valid.then_some(name)
+}
+
+/// The names of the `:name` path segments of `url`, first occurrence only, in
+/// the order they appear.
+pub fn path_variable_names(url: &str) -> Vec<String> {
+    let path = &url[path_range(url)];
+    let mut names: Vec<String> = Vec::new();
+    for name in path.split('/').filter_map(path_variable_name) {
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// `value` with the characters that would end or split a path segment
+/// encoded. Existing `%XX` escapes stay as written.
+fn encode_path_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        let breaks_path = matches!(
+            c,
+            '/' | '?' | '#' | ' ' | '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '}' | '|'
+        );
+        if breaks_path || c.is_ascii_control() || !c.is_ascii() {
+            let mut buf = [0; 4];
+            for byte in c.encode_utf8(&mut buf).bytes() {
+                out.push('%');
+                out.push(char::from(HEX[usize::from(byte >> 4)]));
+                out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `url` with each `:name` path segment replaced by the value `variables`
+/// gives it. A name without a value stays as written.
+pub fn apply_path_variables(url: &str, variables: &[(String, String)]) -> String {
+    if variables.is_empty() {
+        return url.to_owned();
+    }
+    let range = path_range(url);
+    let path: Vec<String> = url[range.clone()]
+        .split('/')
+        .map(|segment| {
+            path_variable_name(segment)
+                .and_then(|name| variables.iter().find(|(key, _)| key == name))
+                .map_or_else(|| segment.to_owned(), |(_, value)| encode_path_segment(value))
+        })
+        .collect();
+    format!("{}{}{}", &url[..range.start], path.join("/"), &url[range.end..])
+}
+
 /// `url` split before its `#fragment`; the second part keeps the `#`.
 pub(crate) fn split_fragment(url: &str) -> (&str, &str) {
     url.split_at(url.find('#').unwrap_or(url.len()))
@@ -110,6 +187,27 @@ mod tests {
     fn percent_encode_keeps_only_unreserved_characters() {
         assert_eq!(percent_encode("a-b.c_d~e"), "a-b.c_d~e");
         assert_eq!(percent_encode("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+    }
+
+    #[test]
+    fn path_variable_names_come_from_the_path_only() {
+        assert_eq!(path_variable_names("https://h.test:8080/a/:id/b/:name?x=:q#:f"), ["id", "name"]);
+        assert_eq!(path_variable_names("localhost:3000/users/:id/:id"), ["id"]);
+        assert_eq!(path_variable_names("{{base}}/users/:id"), ["id"]);
+        assert_eq!(path_variable_names("/users/:id"), ["id"]);
+        assert!(path_variable_names("https://h.test:8080").is_empty());
+        assert!(path_variable_names("https://h.test/a:b/:/x").is_empty());
+    }
+
+    #[test]
+    fn path_variables_replace_whole_segments_and_leave_the_rest() {
+        let vars = vec![("id".to_owned(), "42".to_owned()), ("name".to_owned(), "a b/c".to_owned())];
+        assert_eq!(
+            apply_path_variables("https://h.test:8080/u/:id/n/:name/:none?id=:id#:id", &vars),
+            "https://h.test:8080/u/42/n/a%20b%2Fc/:none?id=:id#:id"
+        );
+        assert_eq!(apply_path_variables("https://h.test:8080", &vars), "https://h.test:8080");
+        assert_eq!(apply_path_variables("https://h.test/:id", &[]), "https://h.test/:id");
     }
 
     #[test]

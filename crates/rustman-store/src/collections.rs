@@ -1,7 +1,7 @@
 use rusqlite::{Connection, params};
 use rustman_core::domain::collection::Collection;
 use rustman_core::domain::passthrough::Passthrough;
-use rustman_core::domain::request::KeyValue;
+use rustman_core::domain::variable::Variable;
 
 use crate::error::{DbError, atomically};
 use crate::groups;
@@ -24,7 +24,7 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<Collection>, DbError> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn variables_json(variables: &[KeyValue]) -> Result<String, DbError> {
+fn variables_json(variables: &[Variable]) -> Result<String, DbError> {
     Ok(serde_json::to_string(variables)?)
 }
 

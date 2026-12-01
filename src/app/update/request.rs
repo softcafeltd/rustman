@@ -117,6 +117,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             // would reset the cursor on every keystroke.
             tab.url = v;
             tab.params = sync_params_from_url(&tab.url, &tab.params);
+            tab.path_variables = crate::domain::request::sync_path_variables(&tab.url, &tab.path_variables);
             tab.modified = true;
         }
         RequestMsg::UrlEdited(action) => {
@@ -294,6 +295,37 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 tab.modified = true;
             }
         }
+        RequestMsg::HeaderDescriptionChanged(id, v) => {
+            if let Some(header) = row_mut(&mut tab.headers, &id) {
+                header.description = v;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::ParamDescriptionChanged(id, v) => {
+            if let Some(param) = row_mut(&mut tab.params, &id) {
+                param.description = v;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::PathVariableToggled(id) => {
+            if let Some(variable) = row_mut(&mut tab.path_variables, &id) {
+                variable.enabled = !variable.enabled;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::PathVariableValueChanged(id, v) => {
+            if let Some(variable) = row_mut(&mut tab.path_variables, &id) {
+                variable.value = v;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::PathVariableDescriptionChanged(id, v) => {
+            if let Some(variable) = row_mut(&mut tab.path_variables, &id) {
+                variable.description = v;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::Noop => {}
         RequestMsg::ParamAppended(field, text) => {
             let _ = handle(state, RequestMsg::ParamAdded);
             let row = state.tabs.active_tab().params.last().map(|p| p.id.clone()).unwrap_or_default();
@@ -640,6 +672,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 file_name: None,
                 file_data: None,
                 mime_type: None,
+                description: String::new(),
             });
             tab.modified = true;
         }
@@ -796,6 +829,10 @@ fn edit_class(msg: &RequestMsg) -> EditClass {
         M::HeaderValueChanged(id, _) => EditClass::Coalesce(K::HeaderValue(id.clone())),
         M::ParamKeyChanged(id, _) => EditClass::Coalesce(K::ParamKey(id.clone())),
         M::ParamValueChanged(id, _) => EditClass::Coalesce(K::ParamValue(id.clone())),
+        M::HeaderDescriptionChanged(id, _) => EditClass::Coalesce(K::HeaderDescription(id.clone())),
+        M::ParamDescriptionChanged(id, _) => EditClass::Coalesce(K::ParamDescription(id.clone())),
+        M::PathVariableValueChanged(id, _) => EditClass::Coalesce(K::PathVariableValue(id.clone())),
+        M::PathVariableDescriptionChanged(id, _) => EditClass::Coalesce(K::PathVariableDescription(id.clone())),
         M::HeadersBulkEdited(_) => EditClass::Coalesce(K::HeadersBulk),
         M::ParamsBulkEdited(_) => EditClass::Coalesce(K::ParamsBulk),
         M::BearerTokenChanged(_) => EditClass::Coalesce(K::Bearer),
@@ -813,6 +850,7 @@ fn edit_class(msg: &RequestMsg) -> EditClass {
         | M::ParamAdded
         | M::ParamRemoved(_)
         | M::ParamToggled(_)
+        | M::PathVariableToggled(_)
         | M::HeadersBulkToggle
         | M::ParamsBulkToggle
         | M::MethodChanged(_)
@@ -884,6 +922,7 @@ fn parse_bulk_kv(text: &str, allow_eq: bool) -> Vec<crate::domain::request::KeyV
                 key,
                 value,
                 enabled,
+                description: String::new(),
             })
         })
         .collect()
@@ -1014,6 +1053,67 @@ mod import_guard_tests {
 }
 
 #[cfg(test)]
+mod path_variable_tests {
+    use super::*;
+
+    fn keys(tab: &RequestTabState) -> Vec<&str> {
+        tab.path_variables.iter().map(|v| v.key.as_str()).collect()
+    }
+
+    fn row_id(tab: &RequestTabState, key: &str) -> String {
+        tab.path_variables.iter().find(|v| v.key == key).unwrap().id.clone()
+    }
+
+    #[test]
+    fn typing_a_path_segment_adds_a_row_and_removing_it_drops_the_row() {
+        let dir = crate::test_support::TempDir::new("path-variables");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users/:id".into()));
+        assert_eq!(keys(state.tabs.active_tab()), ["id"]);
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users".into()));
+        assert!(keys(state.tabs.active_tab()).is_empty());
+    }
+
+    #[test]
+    fn a_value_survives_edits_to_the_rest_of_the_url() {
+        let dir = crate::test_support::TempDir::new("path-variables");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id".into()));
+        let id = row_id(state.tabs.active_tab(), "id");
+        let _ = handle(&mut state, RequestMsg::PathVariableValueChanged(id, "42".into()));
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id/items/:item".into()));
+        let tab = state.tabs.active_tab();
+        assert_eq!(keys(tab), ["id", "item"]);
+        assert_eq!(tab.path_variables[0].value, "42");
+        assert!(tab.modified);
+    }
+
+    #[test]
+    fn the_value_goes_into_the_request_that_is_sent_and_exported() {
+        let dir = crate::test_support::TempDir::new("path-variables");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users/:id".into()));
+        let id = row_id(state.tabs.active_tab(), "id");
+        let _ = handle(&mut state, RequestMsg::PathVariableValueChanged(id, "42".into()));
+        let resolved = state.tabs.active_tab().to_request();
+        assert_eq!(resolved.resolve(None).url, "https://x.io/users/42");
+        assert!(curl::export(&resolved.resolve(None)).unwrap().contains("https://x.io/users/42"));
+    }
+
+    #[test]
+    fn undo_restores_the_rows_with_the_url() {
+        let dir = crate::test_support::TempDir::new("path-variables");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id".into()));
+        let _ = handle(&mut state, RequestMsg::MethodChanged(crate::domain::request::HttpMethod::Post));
+        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io".into()));
+        assert!(keys(state.tabs.active_tab()).is_empty());
+        let _ = handle(&mut state, RequestMsg::Undo);
+        assert_eq!(keys(state.tabs.active_tab()), ["id"]);
+    }
+}
+
+#[cfg(test)]
 mod curl_export_tests {
     use super::*;
     use crate::domain::environment::AppEnvironment;
@@ -1104,6 +1204,7 @@ mod curl_export_tests {
             key: "content-type".into(),
             value: "application/vnd.api+json".into(),
             enabled: true,
+            description: String::new(),
         });
         let cmd = export(&tab);
         assert_eq!(cmd.to_ascii_lowercase().matches("content-type").count(), 1, "{cmd}");
@@ -1791,6 +1892,7 @@ fn apply_parsed_command(
                 key,
                 value,
                 enabled: true,
+                description: String::new(),
             })
             .collect();
     }
@@ -1922,6 +2024,7 @@ fn form_field_from_command(
         file_name: None,
         file_data: None,
         mime_type: f.content_type,
+        description: String::new(),
     };
     if !f.is_file {
         field.value = f.value;

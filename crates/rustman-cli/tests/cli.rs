@@ -12,6 +12,7 @@ use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::ImportedCollection;
 use rustman_core::domain::request::{HttpMethod, KeyValue};
+use rustman_core::domain::variable::Variable;
 use rustman_core::store::{Change, SessionStore, WorkspaceStore};
 use rustman_formats::import::{ExportOptions, native_export};
 use rustman_store::SqliteStore;
@@ -70,6 +71,7 @@ fn request(collection: &Collection, name: &str, path: &str, order: i64) -> Saved
         key: "X-Token".into(),
         value: "{{token}}".into(),
         enabled: true,
+        description: String::new(),
     }];
     request
 }
@@ -119,7 +121,7 @@ fn stderr(output: &Output) -> String {
 fn collection_file_with_variables(dir: &TempDir, base: &str) -> String {
     let (mut collection, requests) = collection();
     collection.variables = [("base", base), ("token", "from-collection")]
-        .map(|(key, value)| KeyValue { id: key.into(), key: key.into(), value: value.into(), enabled: true })
+        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
         .to_vec();
     let path = dir.path().join("shop-with-variables.json");
     let file = ImportedCollection { collection, requests, groups: Vec::new() };

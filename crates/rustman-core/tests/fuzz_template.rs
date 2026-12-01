@@ -372,6 +372,7 @@ fn row(key: String, value: String, enabled: bool) -> KeyValue {
         key,
         value,
         enabled,
+        description: String::new(),
     }
 }
 

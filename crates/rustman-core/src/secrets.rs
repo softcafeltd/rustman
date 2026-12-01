@@ -2,6 +2,7 @@
 
 use crate::domain::collection::SavedRequest;
 use crate::domain::group::{ImportedCollection, ImportedGroup};
+use crate::domain::variable::{Variable, VariableKind};
 use crate::template::is_only_placeholders;
 
 /// Whether `value` is a credential to leave out of a shared file. A value
@@ -51,8 +52,22 @@ pub fn strip_secrets(request: &mut SavedRequest) {
     }
 }
 
-/// [`strip_secrets`] for every request in `collection`, folders included.
+/// Leaves out of `variables` what a shared file must not carry: every
+/// current value, which belongs to this machine, and the initial value of a
+/// secret variable.
+pub fn strip_variable_secrets(variables: &mut [Variable]) {
+    for variable in variables {
+        variable.current = None;
+        if variable.kind == VariableKind::Secret && is_secret_value(&variable.value) {
+            variable.value.clear();
+        }
+    }
+}
+
+/// [`strip_secrets`] for every request in `collection`, folders included, and
+/// [`strip_variable_secrets`] for its variables.
 pub fn strip_collection_secrets(collection: &mut ImportedCollection) {
+    strip_variable_secrets(&mut collection.collection.variables);
     collection.requests.iter_mut().for_each(strip_secrets);
     collection.groups.iter_mut().for_each(strip_group_secrets);
 }
@@ -73,6 +88,7 @@ mod tests {
             key: key.into(),
             value: value.into(),
             enabled,
+            description: String::new(),
         }
     }
 
@@ -80,6 +96,38 @@ mod tests {
         rows.iter()
             .map(|r| (r.key.as_str(), r.value.as_str(), r.enabled))
             .collect()
+    }
+
+    fn variable(key: &str, value: &str, kind: VariableKind, current: Option<&str>) -> Variable {
+        Variable {
+            key: key.into(),
+            value: value.into(),
+            kind,
+            current: current.map(str::to_owned),
+            ..Variable::new_empty()
+        }
+    }
+
+    #[test]
+    fn a_shared_file_loses_current_values_and_secret_initial_values() {
+        let mut variables = vec![
+            variable("plain", "https://a.test", VariableKind::Default, Some("http://localhost")),
+            variable("token", "s3cret", VariableKind::Secret, Some("mine")),
+            variable("ref", "{{vault_token}}", VariableKind::Secret, None),
+        ];
+        strip_variable_secrets(&mut variables);
+        let seen: Vec<(&str, &str, Option<&str>)> = variables
+            .iter()
+            .map(|v| (v.key.as_str(), v.value.as_str(), v.current.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("plain", "https://a.test", None),
+                ("token", "", None),
+                ("ref", "{{vault_token}}", None),
+            ]
+        );
     }
 
     #[test]

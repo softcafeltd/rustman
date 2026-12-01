@@ -425,7 +425,7 @@ fn blank_incoming_secrets_keep_the_local_ones() {
         .collections
         .remove(0);
 
-    keep_local_secrets(&mut pulled, &local_requests);
+    keep_local_secrets(&mut pulled, &local_requests, &[]);
 
     assert_eq!(as_written(&pulled), as_written(&local));
 }
@@ -440,11 +440,11 @@ fn a_legacy_commit_with_secrets_fills_only_empty_local_fields() {
     local.cookie_string = "newer=cookie".into();
 
     let mut into_empty_db = legacy.clone();
-    keep_local_secrets(&mut into_empty_db, &[]);
+    keep_local_secrets(&mut into_empty_db, &[], &[]);
     assert_eq!(into_empty_db.requests[0].bearer_token, "old-token");
 
     let mut incoming = legacy;
-    keep_local_secrets(&mut incoming, std::slice::from_ref(&local));
+    keep_local_secrets(&mut incoming, std::slice::from_ref(&local), &[]);
     assert_eq!(
         incoming.requests[0].bearer_token, "old-token",
         "fills a blank field"
@@ -468,7 +468,7 @@ fn credential_rows_keep_local_values_while_other_row_edits_come_from_git() {
     assert_eq!(pulled.requests[0].headers[0].value, "", "git never sees it");
     pulled.requests[0].headers[1].value = "off".into();
 
-    keep_local_secrets(&mut pulled, &local.requests);
+    keep_local_secrets(&mut pulled, &local.requests, &[]);
 
     let request = &pulled.requests[0];
     assert_eq!(request.headers[0].value, "Bearer s3cret");
@@ -482,11 +482,11 @@ fn a_changed_variable_reference_follows_git() {
     incoming.requests[0].bearer_token = "{{staging_token}}".into();
     let mut local = incoming.requests[0].clone();
     local.bearer_token = "{{token}}".into();
-    keep_local_secrets(&mut incoming, std::slice::from_ref(&local));
+    keep_local_secrets(&mut incoming, std::slice::from_ref(&local), &[]);
     assert_eq!(incoming.requests[0].bearer_token, "{{staging_token}}");
 
     local.bearer_token = "real-local-token".into();
-    keep_local_secrets(&mut incoming, std::slice::from_ref(&local));
+    keep_local_secrets(&mut incoming, std::slice::from_ref(&local), &[]);
     assert_eq!(incoming.requests[0].bearer_token, "real-local-token");
 }
 
@@ -797,6 +797,43 @@ fn the_identity_is_the_one_git_itself_would_commit_with() {
         resolve_identity(plain.path()),
         default_identity(),
         "nothing of its own: the global identity"
+    );
+}
+
+#[test]
+fn a_pull_keeps_the_local_current_and_secret_values_of_variables() {
+    use rustman_core::domain::variable::{Variable, VariableKind};
+    let local = vec![
+        Variable {
+            id: "t".into(),
+            key: "token".into(),
+            value: "s3cret".into(),
+            kind: VariableKind::Secret,
+            current: Some("mine".into()),
+            ..Variable::new_empty()
+        },
+        Variable {
+            id: "p".into(),
+            key: "plain".into(),
+            value: "local initial".into(),
+            current: Some("local current".into()),
+            ..Variable::new_empty()
+        },
+    ];
+    let mut incoming = sample_collection();
+    incoming.collection.variables = vec![
+        Variable { value: String::new(), current: None, ..local[0].clone() },
+        Variable { value: "git initial".into(), current: None, ..local[1].clone() },
+    ];
+
+    keep_local_secrets(&mut incoming, &[], &local);
+
+    let variables = &incoming.collection.variables;
+    assert_eq!((variables[0].value.as_str(), variables[0].current.as_deref()), ("s3cret", Some("mine")));
+    assert_eq!(
+        (variables[1].value.as_str(), variables[1].current.as_deref()),
+        ("git initial", Some("local current")),
+        "a plain initial value follows git; the current value stays local"
     );
 }
 

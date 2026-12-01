@@ -714,7 +714,7 @@ fn legacy_git_collection_with_secrets_keeps_them() {
     .unwrap();
     let mut loaded = vcs::load_collections_from(repo.path()).unwrap().collections;
     assert_eq!(loaded.len(), 1);
-    vcs::keep_local_secrets(&mut loaded[0], &[]);
+    vcs::keep_local_secrets(&mut loaded[0], &[], &[]);
     assert_is_sample_collection(&loaded[0]);
 }
 

@@ -1,22 +1,36 @@
 //! The Params tab: a key-value table kept in sync with the URL's query.
 
+use iced::widget::{column, container, text};
 use iced::Element;
 
 use crate::message::{Message, RequestMsg};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::kv_table::{Actions, Row, kv_table};
 use crate::ui::components::scroll;
-use crate::ui::theme::Tokens;
+use crate::ui::theme::{SPACE_LG, TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
 
+const PATH_HEADING: &str = "Path variables: values for the :name segments of the URL.";
 const HELP: &str = "Query parameters stay in sync with the URL. Type ?key=value there, or add a row here.";
 
 const ACTIONS: Actions<Message> = Actions {
     toggle: |i| Message::Request(RequestMsg::ParamToggled(i)),
     key: |i, s| Message::Request(RequestMsg::ParamKeyChanged(i, s)),
     value: |i, s| Message::Request(RequestMsg::ParamValueChanged(i, s)),
-    remove: |i| Message::Request(RequestMsg::ParamRemoved(i)),
-    append: |field, s| Message::Request(RequestMsg::ParamAppended(field, s)),
+    description: Some(|i, s| Message::Request(RequestMsg::ParamDescriptionChanged(i, s))),
+    description_hint: "Description",
+    remove: Some(|i| Message::Request(RequestMsg::ParamRemoved(i))),
+    append: Some(|field, s| Message::Request(RequestMsg::ParamAppended(field, s))),
+};
+
+const PATH_ACTIONS: Actions<Message> = Actions {
+    toggle: |i| Message::Request(RequestMsg::PathVariableToggled(i)),
+    key: |_, _| Message::Request(RequestMsg::Noop),
+    value: |i, s| Message::Request(RequestMsg::PathVariableValueChanged(i, s)),
+    description: Some(|i, s| Message::Request(RequestMsg::PathVariableDescriptionChanged(i, s))),
+    description_hint: "Description",
+    remove: None,
+    append: None,
 };
 
 pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
@@ -35,8 +49,31 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
             enabled: p.enabled,
             key: p.key.as_str(),
             value: p.value.as_str(),
+            description: p.description.as_str(),
+            key_locked: false,
+            masked: false,
             suffix: None,
         })
         .collect();
-    scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add parameter", Some(HELP))).into()
+    let query = kv_table(t, rows, ACTIONS, "Add parameter", Some(HELP));
+    if tab.path_variables.is_empty() {
+        return scroll::vertical(t, query).into();
+    }
+    let path_rows = tab
+        .path_variables
+        .iter()
+        .map(|p| Row {
+            id: p.id.as_str(),
+            enabled: p.enabled,
+            key: p.key.as_str(),
+            value: p.value.as_str(),
+            description: p.description.as_str(),
+            key_locked: true,
+            masked: false,
+            suffix: None,
+        })
+        .collect();
+    let path = kv_table(t, path_rows, PATH_ACTIONS, "", None);
+    let heading = container(text(PATH_HEADING).size(TEXT_SM).color(t.text_muted)).padding(SPACE_LG);
+    scroll::vertical(t, column![query, heading, path]).into()
 }

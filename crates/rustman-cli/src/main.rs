@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::environment::layered;
-use rustman_core::domain::request::KeyValue;
+use rustman_core::domain::variable::Variable;
 use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
@@ -64,7 +64,7 @@ impl ScriptHost for Scripting {
 /// how many failed.
 fn run(options: &RunOptions) -> Result<usize, String> {
     let loaded = source::load(options)?;
-    let requests: Vec<(&SavedRequest, &[KeyValue])> = loaded
+    let requests: Vec<(&SavedRequest, &[Variable])> = loaded
         .collections
         .iter()
         .flat_map(|ic| {

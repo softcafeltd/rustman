@@ -53,8 +53,10 @@ const ACTIONS: Actions<Message> = Actions {
     toggle: |i| Message::Request(RequestMsg::HeaderToggled(i)),
     key: |i, s| Message::Request(RequestMsg::HeaderKeyChanged(i, s)),
     value: |i, s| Message::Request(RequestMsg::HeaderValueChanged(i, s)),
-    remove: |i| Message::Request(RequestMsg::HeaderRemoved(i)),
-    append: |field, s| Message::Request(RequestMsg::HeaderAppended(field, s)),
+    description: Some(|i, s| Message::Request(RequestMsg::HeaderDescriptionChanged(i, s))),
+    description_hint: "Description",
+    remove: Some(|i| Message::Request(RequestMsg::HeaderRemoved(i))),
+    append: Some(|field, s| Message::Request(RequestMsg::HeaderAppended(field, s))),
 };
 
 pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, t: &'a Tokens) -> Element<'a, Message> {
@@ -74,6 +76,9 @@ pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, t: &'a Toke
             enabled: h.enabled,
             key: h.key.as_str(),
             value: h.value.as_str(),
+            description: h.description.as_str(),
+            key_locked: false,
+            masked: false,
             suffix: h
                 .key
                 .eq_ignore_ascii_case("content-type")

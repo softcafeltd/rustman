@@ -117,6 +117,7 @@ fn set_header(rows: &mut Vec<KeyValue>, name: &str, value: &str) {
             key: name.to_owned(),
             value: value.to_owned(),
             enabled: true,
+            description: String::new(),
         });
         return;
     };
@@ -382,6 +383,7 @@ pub(crate) mod tests {
             key: key.into(),
             value: value.into(),
             enabled,
+            description: String::new(),
         }
     }
 
@@ -631,6 +633,7 @@ pub(crate) mod tests {
             key: "session".into(),
             value: "abc".into(),
             enabled: true,
+            description: String::new(),
         }];
         request.auth.cookie.cookies = "a=1; =skip; b = 2 ;junk".into();
         assert_eq!(

@@ -7,6 +7,7 @@ use rustman_core::domain::{
     collection::{Collection, SavedRequest},
     group::{ImportedCollection, ImportedGroup},
     passthrough::Passthrough,
+    variable::{Variable, VariableKind},
     request::{
         ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
         reconcile_url_params,
@@ -38,7 +39,7 @@ struct PostmanInfo {
     extra: Map<String, Value>,
 }
 
-/// A collection variable. Its `type` and `description` are not kept yet.
+/// A collection variable.
 #[derive(Deserialize)]
 struct PostmanVariable {
     #[serde(default)]
@@ -47,16 +48,26 @@ struct PostmanVariable {
     value: Value,
     #[serde(default)]
     disabled: bool,
+    #[serde(rename = "type", default)]
+    kind: String,
+    description: Option<Value>,
 }
 
 impl PostmanVariable {
-    fn into_row(self) -> KeyValue {
+    fn into_row(self) -> Variable {
         let value = match self.value {
             Value::Null => String::new(),
             Value::String(text) => text,
             other => other.to_string(),
         };
-        key_value(&self.key, &value, self.disabled)
+        Variable {
+            key: self.key,
+            value,
+            enabled: !self.disabled,
+            description: description_text(self.description.as_ref()),
+            kind: VariableKind::from_postman(&self.kind),
+            ..Variable::new_empty()
+        }
     }
 }
 
@@ -213,6 +224,30 @@ struct PostmanUrlObject {
     /// Segments, each a string or a `{"value": …}` object, or one string.
     path: Option<Value>,
     query: Option<Vec<PostmanParam>>,
+    /// Values for the `:name` segments of the path.
+    variable: Option<Vec<PostmanPathVariable>>,
+}
+
+#[derive(Deserialize)]
+struct PostmanPathVariable {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    value: Value,
+    #[serde(default)]
+    disabled: bool,
+    description: Option<Value>,
+}
+
+impl PostmanPathVariable {
+    fn to_row(&self) -> KeyValue {
+        let value = match &self.value {
+            Value::Null => String::new(),
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        key_value(&self.key, &value, self.disabled, self.description.as_ref())
+    }
 }
 
 impl PostmanUrlObject {
@@ -263,6 +298,7 @@ struct PostmanHeader {
     value: String,
     #[serde(default)]
     disabled: bool,
+    description: Option<Value>,
 }
 
 /// A query param or an `urlencoded` body field.
@@ -272,6 +308,7 @@ struct PostmanParam {
     value: Option<String>,
     #[serde(default)]
     disabled: bool,
+    description: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -316,6 +353,7 @@ struct PostmanFormField {
     /// A file field's path: one string, or a list when it holds several files.
     src: Option<Value>,
     content_type: Option<String>,
+    description: Option<Value>,
 }
 
 impl PostmanFormField {
@@ -544,12 +582,12 @@ impl Importer {
                 HttpMethod::Get
             }
         };
-        (req.url, req.params) = url_and_params(r.url.as_ref());
+        (req.url, req.params, req.path_variables) = url_and_params(r.url.as_ref());
         req.headers = r
             .header
             .iter()
             .flatten()
-            .map(|h| key_value(&h.key, &h.value, h.disabled))
+            .map(|h| key_value(&h.key, &h.value, h.disabled, h.description.as_ref()))
             .collect();
         ImportedBody::from_postman(r.body.as_ref()).apply_to(&mut req);
         self.auth(r.auth.as_ref(), parent.auth, &item.name)
@@ -581,12 +619,12 @@ impl Importer {
     }
 }
 
-/// The URL and its params table. A query given as `url.query` moves into the
-/// table and out of the URL, so it isn't sent twice.
-fn url_and_params(url: Option<&PostmanUrl>) -> (String, Vec<KeyValue>) {
+/// The URL, its params table and its path variables. A query given as
+/// `url.query` moves into the table and out of the URL, so it isn't sent twice.
+fn url_and_params(url: Option<&PostmanUrl>) -> (String, Vec<KeyValue>, Vec<KeyValue>) {
     let object = match url {
-        None => return (String::new(), Vec::new()),
-        Some(PostmanUrl::Raw(raw)) => return (raw.clone(), Vec::new()),
+        None => return (String::new(), Vec::new(), Vec::new()),
+        Some(PostmanUrl::Raw(raw)) => return (raw.clone(), Vec::new(), Vec::new()),
         Some(PostmanUrl::Object(object)) => object,
     };
     let raw = object.url();
@@ -594,25 +632,58 @@ fn url_and_params(url: Option<&PostmanUrl>) -> (String, Vec<KeyValue>) {
         .query
         .iter()
         .flatten()
-        .map(|p| key_value(&p.key, p.value.as_deref().unwrap_or_default(), p.disabled))
+        .map(|p| {
+            key_value(
+                &p.key,
+                p.value.as_deref().unwrap_or_default(),
+                p.disabled,
+                p.description.as_ref(),
+            )
+        })
         .collect();
     let url = match raw.find('?') {
         Some(i) if !params.is_empty() => raw[..i].to_owned(),
         _ => raw,
     };
-    (url, params)
+    let path_variables = object
+        .variable
+        .iter()
+        .flatten()
+        .filter(|v| !v.key.is_empty())
+        .map(PostmanPathVariable::to_row)
+        .collect();
+    (url, params, path_variables)
 }
 
-fn key_value(key: &str, value: &str, disabled: bool) -> KeyValue {
+/// A row's description: Postman writes it as text or as `{"content": …, "type": …}`.
+fn description_text(description: Option<&Value>) -> String {
+    match description {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Object(object)) => object
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn key_value(key: &str, value: &str, disabled: bool, description: Option<&Value>) -> KeyValue {
     KeyValue {
         id: uuid::Uuid::new_v4().to_string(),
         key: key.to_owned(),
         value: value.to_owned(),
         enabled: !disabled,
+        description: description_text(description),
     }
 }
 
-fn form_field(key: &str, value: Option<&str>, disabled: bool) -> FormField {
+fn form_field(
+    key: &str,
+    value: Option<&str>,
+    disabled: bool,
+    description: Option<&Value>,
+) -> FormField {
     FormField {
         id: uuid::Uuid::new_v4().to_string(),
         key: key.to_owned(),
@@ -622,6 +693,7 @@ fn form_field(key: &str, value: Option<&str>, disabled: bool) -> FormField {
         file_name: None,
         file_data: None,
         mime_type: None,
+        description: description_text(description),
     }
 }
 
@@ -637,7 +709,7 @@ fn formdata_field(f: &PostmanFormField) -> FormField {
         },
         file_name: if file { f.file_name() } else { None },
         mime_type: f.content_type.clone(),
-        ..form_field(&f.key, f.value.as_deref(), f.disabled)
+        ..form_field(&f.key, f.value.as_deref(), f.disabled, f.description.as_ref())
     }
 }
 
@@ -690,7 +762,9 @@ impl ImportedBody {
                 body.urlencoded
                     .iter()
                     .flatten()
-                    .map(|p| form_field(&p.key, p.value.as_deref(), p.disabled))
+                    .map(|p| {
+                        form_field(&p.key, p.value.as_deref(), p.disabled, p.description.as_ref())
+                    })
                     .collect(),
             ),
             _ => Self::new(BodyType::None, String::new()),
@@ -909,16 +983,44 @@ fn add_missing(target: &mut Map<String, Value>, extra: &Map<String, Value>) {
     }
 }
 
-fn export_variables(variables: &[KeyValue]) -> Vec<Value> {
+fn add_description(row: &mut Map<String, Value>, description: &str) {
+    if !description.is_empty() {
+        row.insert("description".to_owned(), json!(description));
+    }
+}
+
+fn key_value_json(row: &KeyValue) -> Map<String, Value> {
+    let mut object = Map::new();
+    object.insert("key".to_owned(), json!(row.key));
+    object.insert("value".to_owned(), json!(row.value));
+    object.insert("disabled".to_owned(), json!(!row.enabled));
+    add_description(&mut object, &row.description);
+    object
+}
+
+fn form_field_json(field: &FormField) -> Map<String, Value> {
+    let mut object = Map::new();
+    object.insert("key".to_owned(), json!(field.key));
+    object.insert("value".to_owned(), json!(field.value));
+    object.insert("disabled".to_owned(), json!(!field.enabled));
+    add_description(&mut object, &field.description);
+    object
+}
+
+fn export_variables(variables: &[Variable]) -> Vec<Value> {
     variables
         .iter()
         .map(|row| {
             let mut variable = Map::new();
             variable.insert("key".to_owned(), json!(row.key));
             variable.insert("value".to_owned(), json!(row.value));
+            if row.kind != VariableKind::Default {
+                variable.insert("type".to_owned(), json!(row.kind.postman_type()));
+            }
             if !row.enabled {
                 variable.insert("disabled".to_owned(), json!(true));
             }
+            add_description(&mut variable, &row.description);
             Value::Object(variable)
         })
         .collect()
@@ -977,7 +1079,7 @@ fn request_object(req: &SavedRequest) -> Value {
     let mut headers: Vec<Value> = req
         .headers
         .iter()
-        .map(|h| json!({ "key": h.key, "value": h.value, "disabled": !h.enabled }))
+        .map(|h| Value::Object(key_value_json(h)))
         .collect();
     if req.auth_type == AuthType::Cookie && !req.cookie_string.is_empty() {
         // Postman has no cookie auth. The header is what Rustman sends for
@@ -1000,13 +1102,31 @@ fn export_url(req: &SavedRequest) -> Value {
     let (raw, params) = reconcile_url_params(&req.url, &req.params);
     let query: Vec<Value> = params
         .iter()
-        .map(|p| json!({ "key": p.key, "value": p.value, "disabled": !p.enabled }))
+        .map(|p| Value::Object(key_value_json(p)))
         .collect();
-    if query.is_empty() {
-        json!({ "raw": raw })
-    } else {
-        json!({ "raw": raw, "query": query })
+    let mut url = Map::new();
+    url.insert("raw".to_owned(), json!(raw));
+    if !query.is_empty() {
+        url.insert("query".to_owned(), Value::Array(query));
     }
+    if !req.path_variables.is_empty() {
+        let variables = req
+            .path_variables
+            .iter()
+            .map(|v| {
+                let mut row = Map::new();
+                row.insert("key".to_owned(), json!(v.key));
+                row.insert("value".to_owned(), json!(v.value));
+                if !v.enabled {
+                    row.insert("disabled".to_owned(), json!(true));
+                }
+                add_description(&mut row, &v.description);
+                Value::Object(row)
+            })
+            .collect();
+        url.insert("variable".to_owned(), Value::Array(variables));
+    }
+    Value::Object(url)
 }
 
 fn export_body(req: &SavedRequest) -> Value {
@@ -1040,7 +1160,7 @@ fn export_form(fields: &[FormField]) -> Value {
     if !fields.iter().any(|f| f.field_type == FormFieldType::File) {
         let rows: Vec<Value> = fields
             .iter()
-            .map(|f| json!({ "key": f.key, "value": f.value, "disabled": !f.enabled }))
+            .map(|f| Value::Object(form_field_json(f)))
             .collect();
         return json!({ "mode": "urlencoded", "urlencoded": rows });
     }
@@ -1051,17 +1171,17 @@ fn export_form(fields: &[FormField]) -> Value {
                 FormFieldType::File => "file",
                 FormFieldType::Text => "text",
             };
-            let mut row =
-                json!({ "key": f.key, "value": f.value, "type": field_type, "disabled": !f.enabled });
+            let mut row = form_field_json(f);
+            row.insert("type".to_owned(), json!(field_type));
             if f.field_type == FormFieldType::File
                 && let Some(name) = &f.file_name
             {
-                row["src"] = json!(name);
+                row.insert("src".to_owned(), json!(name));
             }
             if let Some(mime) = &f.mime_type {
-                row["contentType"] = json!(mime);
+                row.insert("contentType".to_owned(), json!(mime));
             }
-            row
+            Value::Object(row)
         })
         .collect();
     json!({ "mode": "formdata", "formdata": rows })
@@ -2057,8 +2177,12 @@ mod import_export_tests {
     fn collection_variables_import_with_their_enabled_state() {
         let (_, outcome) = scripted();
         let variables = &outcome.collections[0].collection.variables;
+        let rows: Vec<(&str, &str, bool)> = variables
+            .iter()
+            .map(|v| (v.key.as_str(), v.value.as_str(), v.enabled))
+            .collect();
         assert_eq!(
-            kvs(variables),
+            rows,
             [
                 ("base_url", "https://orders.example.com", true),
                 ("page_size", "25", true),
@@ -2137,6 +2261,160 @@ mod import_export_tests {
         let twice = export(&again.collections[0], WITH_SECRETS);
         let (once, twice): (Value, Value) = (serde_json::from_str(&once).unwrap(), serde_json::from_str(&twice).unwrap());
         assert_eq!(strip_ids(once), strip_ids(twice));
+    }
+
+    const DESCRIBED: &str = r#"{
+        "info": {"name": "Described", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+        "variable": [{"key": "host", "value": "h", "description": "Where to send"}],
+        "item": [{
+            "name": "Search",
+            "request": {
+                "method": "POST",
+                "header": [{"key": "X-Trace", "value": "1", "description": {"content": "Trace id", "type": "text/plain"}}],
+                "url": {
+                    "raw": "https://api.test/search?q=rust",
+                    "query": [{"key": "q", "value": "rust", "description": "Search text"}]
+                },
+                "body": {"mode": "urlencoded", "urlencoded": [{"key": "a", "value": "1", "description": "Field a"}]}
+            }
+        }, {
+            "name": "Upload",
+            "request": {
+                "method": "POST",
+                "url": "https://api.test/upload",
+                "body": {"mode": "formdata", "formdata": [
+                    {"key": "note", "value": "x", "type": "text", "description": "Free text"},
+                    {"key": "file", "type": "file", "src": "a.png", "description": "The image"}
+                ]}
+            }
+        }]
+    }"#;
+
+    #[test]
+    fn row_descriptions_import_into_every_table() {
+        let ic = import_one(DESCRIBED);
+        assert_eq!(ic.collection.variables[0].description, "Where to send");
+        let search = request(&ic, "Search");
+        assert_eq!(search.headers[0].description, "Trace id");
+        assert_eq!(search.params[0].description, "Search text");
+        assert_eq!(search.form_data_fields[0].description, "Field a");
+        let upload = request(&ic, "Upload");
+        assert_eq!(upload.form_data_fields[0].description, "Free text");
+        assert_eq!(upload.form_data_fields[1].description, "The image");
+    }
+
+    const PATHED: &str = r#"{
+        "info": {"name": "Pathed", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+        "item": [{
+            "name": "Get image",
+            "request": {
+                "method": "GET",
+                "url": {
+                    "raw": "{{base_url}}/products/:id/images/:image?size=big",
+                    "host": ["{{base_url}}"],
+                    "path": ["products", ":id", "images", ":image"],
+                    "query": [{"key": "size", "value": "big"}],
+                    "variable": [
+                        {"key": "id", "value": "17", "description": "Product id"},
+                        {"key": "image", "value": 3}
+                    ]
+                }
+            }
+        }]
+    }"#;
+
+    #[test]
+    fn url_path_variables_import_with_their_values_and_descriptions() {
+        let ic = import_one(PATHED);
+        let get = request(&ic, "Get image");
+        assert_eq!(kvs(&get.path_variables), [("id", "17", true), ("image", "3", true)]);
+        assert_eq!(get.path_variables[0].description, "Product id");
+        assert_eq!(get.url, "{{base_url}}/products/:id/images/:image");
+    }
+
+    #[test]
+    fn url_path_variables_survive_an_export_and_a_second_import() {
+        let once = export(&import_one(PATHED), WITH_SECRETS);
+        let exported: Value = serde_json::from_str(&once).unwrap();
+        let url = &find_item(&exported["item"], "Get image").unwrap()["request"]["url"];
+        assert_eq!(
+            url["variable"],
+            json!([
+                {"key": "id", "value": "17", "description": "Product id"},
+                {"key": "image", "value": "3"},
+            ])
+        );
+        let again = import_one(&once);
+        assert_eq!(request(&again, "Get image").path_variables.len(), 2);
+    }
+
+    #[test]
+    fn a_request_without_path_variables_exports_no_variable_list() {
+        let exported: Value = serde_json::from_str(&export(&storefront(), WITH_SECRETS)).unwrap();
+        assert!(!exported.to_string().contains("\"variable\":[]"));
+    }
+
+    #[test]
+    fn variable_types_import_and_export() {
+        let text = r#"{
+            "info": {"name": "Typed", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "variable": [
+                {"key": "plain", "value": "a", "type": "default"},
+                {"key": "token", "value": "s3cret", "type": "secret", "description": "API token"},
+                {"key": "loose", "value": "x", "type": "any"}
+            ],
+            "item": []
+        }"#;
+        let ic = import_one(text);
+        let kinds: Vec<_> = ic.collection.variables.iter().map(|v| v.kind).collect();
+        assert_eq!(kinds, [VariableKind::Default, VariableKind::Secret, VariableKind::Default]);
+
+        let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
+        assert_eq!(
+            exported["variable"],
+            json!([
+                {"key": "plain", "value": "a"},
+                {"key": "token", "value": "s3cret", "type": "secret", "description": "API token"},
+                {"key": "loose", "value": "x"},
+            ])
+        );
+    }
+
+    #[test]
+    fn an_export_made_to_share_leaves_a_secret_variable_empty_and_drops_current_values() {
+        let mut ic = import_one(
+            r#"{"info": {"name": "T"}, "variable": [{"key": "token", "value": "s3cret", "type": "secret"}], "item": []}"#,
+        );
+        ic.collection.variables[0].current = Some("mine".into());
+        let exported: Value = serde_json::from_str(&export(&ic, ExportOptions::default())).unwrap();
+        assert_eq!(exported["variable"], json!([{"key": "token", "value": "", "type": "secret"}]));
+        assert!(!exported.to_string().contains("mine"));
+        let with_secrets: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
+        assert!(!with_secrets.to_string().contains("mine"), "Postman has no current value to write");
+    }
+
+    #[test]
+    fn row_descriptions_survive_an_export_and_a_second_import() {
+        let once = export(&import_one(DESCRIBED), WITH_SECRETS);
+        let exported: Value = serde_json::from_str(&once).unwrap();
+        assert_eq!(exported["variable"][0]["description"], "Where to send");
+        let search = &find_item(&exported["item"], "Search").unwrap()["request"];
+        assert_eq!(search["header"][0]["description"], "Trace id");
+        assert_eq!(search["url"]["query"][0]["description"], "Search text");
+        assert_eq!(search["body"]["urlencoded"][0]["description"], "Field a");
+        let upload = &find_item(&exported["item"], "Upload").unwrap()["request"];
+        assert_eq!(upload["body"]["formdata"][1]["description"], "The image");
+
+        let again = import_one(&once);
+        assert_eq!(request(&again, "Search").params[0].description, "Search text");
+        assert_eq!(request(&again, "Upload").form_data_fields[0].description, "Free text");
+    }
+
+    #[test]
+    fn rows_without_a_description_export_without_the_key() {
+        let exported: Value = serde_json::from_str(&export(&storefront(), WITH_SECRETS)).unwrap();
+        let text = exported.to_string();
+        assert!(!text.contains("\"description\":\"\""));
     }
 
     fn strip_ids(mut value: Value) -> Value {

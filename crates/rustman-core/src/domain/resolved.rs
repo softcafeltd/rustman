@@ -9,7 +9,7 @@ use super::request::{
     ApiKeyLocation, FormField, FormFieldType, HttpMethod, KeyValue, graphql_body,
 };
 use crate::template::{resolve_url, substitute};
-use crate::url::{encode_query_component, split_fragment};
+use crate::url::{apply_path_variables, encode_query_component, split_fragment};
 
 /// What a request sends, variables expanded. File content is borrowed from
 /// the request it was resolved from.
@@ -67,6 +67,7 @@ impl Request {
             method: &self.method,
             url: &self.url,
             params: &self.params,
+            path_variables: &self.path_variables,
             headers: &self.headers,
             auth: self.auth.effective(),
             body: self.body.effective(),
@@ -82,6 +83,7 @@ impl SavedRequest {
             method: &self.method,
             url: &self.url,
             params: &self.params,
+            path_variables: &self.path_variables,
             headers: &self.headers,
             auth: self.effective_auth(),
             body: self.effective_body(),
@@ -95,6 +97,7 @@ struct Sendable<'a> {
     method: &'a HttpMethod,
     url: &'a str,
     params: &'a [KeyValue],
+    path_variables: &'a [KeyValue],
     headers: &'a [KeyValue],
     auth: Auth<&'a str>,
     body: Body<'a>,
@@ -112,7 +115,13 @@ impl<'a> Sendable<'a> {
         let auth = self.auth.map(sub);
         let carries_query = !query.is_empty()
             || matches!(&auth, Auth::ApiKey { name, location: ApiKeyLocation::Query, .. } if !name.is_empty());
-        let mut url = resolve_url(self.url, env);
+        let path_values: Vec<(String, String)> = self
+            .path_variables
+            .iter()
+            .filter(|v| v.enabled && !v.key.is_empty() && !v.value.is_empty())
+            .map(|v| (v.key.clone(), sub(&v.value)))
+            .collect();
+        let mut url = apply_path_variables(&resolve_url(self.url, env), &path_values);
         // The query is sent from the params; a URL that still carries one
         // would send every value twice, which servers read as an array.
         if carries_query {
@@ -259,11 +268,37 @@ mod tests {
             key: key.into(),
             value: value.into(),
             enabled,
+            description: String::new(),
         }
     }
 
     fn request() -> Request {
         SavedRequest::new_in("c".into(), "r".into()).into()
+    }
+
+    #[test]
+    fn path_variables_fill_the_url_segments_after_variables_expand() {
+        let mut req = request();
+        req.url = "{{host}}/orders/:order/items/:item/:missing?page=1".into();
+        req.path_variables = vec![
+            row("order", "{{order_id}}", true),
+            row("item", "a b", true),
+            row("missing", "", true),
+            row("off", "x", false),
+        ];
+        let vars = env(&[("host", "api.example.com"), ("order_id", "17")]);
+
+        let resolved = req.resolve(Some(&vars));
+
+        assert_eq!(resolved.url, "https://api.example.com/orders/17/items/a%20b/:missing?page=1");
+    }
+
+    #[test]
+    fn a_disabled_path_variable_is_not_applied() {
+        let mut req = request();
+        req.url = "https://x.test/:id".into();
+        req.path_variables = vec![row("id", "9", false)];
+        assert_eq!(req.resolve(None).url, "https://x.test/:id");
     }
 
     #[test]
@@ -394,6 +429,7 @@ mod tests {
                 file_name: None,
                 file_data: None,
                 mime_type: None,
+                description: String::new(),
             },
             FormField {
                 id: "2".into(),
@@ -404,6 +440,7 @@ mod tests {
                 file_name: None,
                 file_data: None,
                 mime_type: None,
+                description: String::new(),
             },
         ];
         let resolved = req.resolve(Some(&env(&[("k", "name"), ("v", "rustman")])));

@@ -162,6 +162,7 @@ pub fn kv(id: &str, key: &str, value: &str, enabled: bool) -> KeyValue {
         key: key.into(),
         value: value.into(),
         enabled,
+        description: String::new(),
     }
 }
 
@@ -195,6 +196,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         jwt_algo: "HS256".into(),
         pre_request_script: String::new(),
         test_script: String::new(),
+        path_variables: Vec::new(),
     }
 }
 
@@ -209,6 +211,7 @@ pub fn form_fields() -> Vec<FormField> {
             file_name: None,
             file_data: None,
             mime_type: None,
+            description: String::new(),
         },
         FormField {
             id: "ff-file".into(),
@@ -220,6 +223,7 @@ pub fn form_fields() -> Vec<FormField> {
             // base64 of "hello world": file uploads live inside the model.
             file_data: Some("aGVsbG8gd29ybGQ=".into()),
             mime_type: Some("image/png".into()),
+            description: String::new(),
         },
     ]
 }
@@ -265,6 +269,7 @@ pub fn full_saved_request() -> SavedRequest {
         jwt_algo: "HS256".into(),
         pre_request_script: "env.set(\"started\", now())\n".into(),
         test_script: "test(\"ok\", status == 200)\n".into(),
+        path_variables: Vec::new(),
     }
 }
 

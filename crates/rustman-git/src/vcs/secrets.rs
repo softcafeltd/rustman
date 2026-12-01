@@ -7,24 +7,43 @@ use std::collections::HashMap;
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
 use rustman_core::domain::request::KeyValue;
+use rustman_core::domain::variable::{Variable, VariableKind};
 use rustman_core::secrets::{is_secret_value, strip_secrets};
 
 /// Fills the secrets an incoming (pulled, checked out or restored)
 /// collection lacks from `local`, the same collection's requests as stored
-/// now.
+/// now, and from `local_variables`, its variables as stored now: every
+/// current value, and the initial value of a secret variable.
 ///
 /// A blank incoming secret never replaces a local one. A non-blank one, from
 /// a commit made before secrets were stripped, fills only a blank local
 /// field; a changed `{{variable}}` reference follows git. Header and cookie rows are
 /// matched by id and merged only where stripping would have blanked them,
 /// so other edits to them still come from git.
-pub fn keep_local_secrets(incoming: &mut ImportedCollection, local: &[SavedRequest]) {
+pub fn keep_local_secrets(
+    incoming: &mut ImportedCollection,
+    local: &[SavedRequest],
+    local_variables: &[Variable],
+) {
+    keep_local_variables(&mut incoming.collection.variables, local_variables);
     let local: HashMap<&str, &SavedRequest> = local.iter().map(|r| (r.id.as_str(), r)).collect();
     for_each_request(incoming, |theirs| {
         if let Some(mine) = local.get(theirs.id.as_str()) {
             merge(theirs, mine);
         }
     });
+}
+
+fn keep_local_variables(theirs: &mut [Variable], mine: &[Variable]) {
+    for variable in theirs {
+        let Some(local) = mine.iter().find(|m| m.id == variable.id) else {
+            continue;
+        };
+        variable.current.clone_from(&local.current);
+        if variable.kind == VariableKind::Secret {
+            keep(&mut variable.value, &local.value);
+        }
+    }
 }
 
 fn merge(theirs: &mut SavedRequest, mine: &SavedRequest) {

@@ -3,7 +3,7 @@ use rustman_core::store::Change;
 
 use crate::app::AppState;
 use crate::app::update::request::focus_cell;
-use crate::domain::request::KeyValue;
+use crate::domain::variable::{Variable, VariableKind};
 use crate::message::{KvField, Message, VariablesDialogMsg};
 use crate::state::sidebar::VariablesDialog;
 
@@ -28,7 +28,7 @@ fn open(state: &mut AppState, collection_id: String) {
     });
 }
 
-fn row_mut<'a>(rows: &'a mut [KeyValue], id: &str) -> Option<&'a mut KeyValue> {
+fn row_mut<'a>(rows: &'a mut [Variable], id: &str) -> Option<&'a mut Variable> {
     rows.iter_mut().find(|row| row.id == id)
 }
 
@@ -52,9 +52,22 @@ fn edit_rows(state: &mut AppState, msg: VariablesDialogMsg) -> Task<Message> {
                 row.value = value;
             }
         }
+        VariablesDialogMsg::CurrentChanged(id, current) => {
+            if let Some(row) = row_mut(&mut dialog.rows, &id) {
+                row.current = (!current.is_empty()).then_some(current);
+            }
+        }
+        VariablesDialogMsg::KindToggled(id) => {
+            if let Some(row) = row_mut(&mut dialog.rows, &id) {
+                row.kind = match row.kind {
+                    VariableKind::Default => VariableKind::Secret,
+                    VariableKind::Secret => VariableKind::Default,
+                };
+            }
+        }
         VariablesDialogMsg::Removed(id) => dialog.rows.retain(|row| row.id != id),
         VariablesDialogMsg::Appended(field, text) => {
-            let mut row = KeyValue::new_empty();
+            let mut row = Variable::new_empty();
             match field {
                 KvField::Key => row.key = text,
                 KvField::Value => row.value = text,
@@ -117,6 +130,28 @@ mod tests {
         let saved = &state.collections[0].variables;
         assert_eq!(saved.len(), 1, "the row with no key is dropped");
         assert_eq!((saved[0].key.as_str(), saved[0].value.as_str()), ("base_url", "https://a.test"));
+    }
+
+    #[test]
+    fn a_variable_can_be_made_secret_and_given_a_current_value() {
+        let (mut state, _dir, id) = state_with_collection();
+        send(&mut state, VariablesDialogMsg::Opened(id));
+        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "token".into()));
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
+        send(&mut state, VariablesDialogMsg::ValueChanged(row.clone(), "initial".into()));
+        send(&mut state, VariablesDialogMsg::KindToggled(row.clone()));
+        send(&mut state, VariablesDialogMsg::CurrentChanged(row.clone(), "mine".into()));
+        send(&mut state, VariablesDialogMsg::Saved);
+
+        let saved = &state.collections[0].variables[0];
+        assert_eq!(saved.kind, crate::domain::variable::VariableKind::Secret);
+        assert_eq!((saved.value.as_str(), saved.current.as_deref()), ("initial", Some("mine")));
+
+        let collection_id = state.collections[0].id.clone();
+        send(&mut state, VariablesDialogMsg::Opened(collection_id));
+        send(&mut state, VariablesDialogMsg::CurrentChanged(row, String::new()));
+        send(&mut state, VariablesDialogMsg::Saved);
+        assert_eq!(state.collections[0].variables[0].current, None, "an empty current value means use the initial one");
     }
 
     #[test]

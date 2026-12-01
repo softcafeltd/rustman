@@ -12,3 +12,4 @@ pub mod passthrough;
 pub mod request;
 pub mod resolved;
 pub mod response;
+pub mod variable;

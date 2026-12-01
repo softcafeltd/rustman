@@ -198,7 +198,7 @@ pub struct FolderDialog {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariablesDialog {
     pub collection_id: String,
-    pub rows: Vec<crate::domain::request::KeyValue>,
+    pub rows: Vec<crate::domain::variable::Variable>,
 }
 
 #[derive(Debug, Clone)]

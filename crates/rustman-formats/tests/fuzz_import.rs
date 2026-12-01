@@ -890,6 +890,7 @@ fn row(rng: &mut Rng, i: usize) -> KeyValue {
         key: plain(rng),
         value: plain(rng),
         enabled: rng.chance(80),
+        description: String::new(),
     }
 }
 
@@ -929,6 +930,7 @@ fn random_request(rng: &mut Rng, i: usize) -> SavedRequest {
                 file_name: file.then(|| plain(rng)).filter(|n| !n.is_empty()),
                 file_data: None,
                 mime_type: rng.chance(30).then(|| "image/png".to_owned()),
+                description: String::new(),
             }
         })
         .collect();
@@ -1085,6 +1087,7 @@ fn set_credentials(collection: &mut ImportedCollection, value: &str) {
             key: "authorization".into(),
             value: value.to_owned(),
             enabled: true,
+            description: String::new(),
         });
     }
     fn walk(group: &mut ImportedGroup, value: &str) {

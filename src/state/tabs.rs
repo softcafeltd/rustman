@@ -128,6 +128,7 @@ pub struct RequestTabState {
     pub url_editor: text_editor::Content,
     pub headers: Vec<KeyValue>,
     pub params: Vec<KeyValue>,
+    pub path_variables: Vec<KeyValue>,
     pub body_type: BodyType,
     pub body_editor: CodeEditor,
     /// GraphQL variables pane. Holds JSON text; only sent when `body_type` is
@@ -232,6 +233,10 @@ pub enum EditKind {
     HeaderValue(String),
     ParamKey(String),
     ParamValue(String),
+    HeaderDescription(String),
+    ParamDescription(String),
+    PathVariableValue(String),
+    PathVariableDescription(String),
     HeadersBulk,
     ParamsBulk,
     Bearer,
@@ -254,6 +259,7 @@ pub struct EditSnapshot {
     url: String,
     method: HttpMethod,
     params: Vec<KeyValue>,
+    path_variables: Vec<KeyValue>,
     headers: Vec<KeyValue>,
     auth_type: AuthType,
     bearer_token: String,
@@ -293,7 +299,7 @@ impl EditSnapshot {
                 .sum();
             b.text.len() + b.graphql_variables.len() + form
         });
-        fields.iter().map(|f| f.len()).sum::<usize>() + rows(&self.params) + rows(&self.headers) + body
+        fields.iter().map(|f| f.len()).sum::<usize>() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
     }
 }
 
@@ -372,6 +378,7 @@ impl RequestTabState {
                 pre_request: self.pre_request_editor.content(),
                 test: self.test_editor.content(),
             },
+            path_variables: self.path_variables.clone(),
         }
     }
 
@@ -404,6 +411,7 @@ impl RequestTabState {
             url: text.url,
             headers: Vec::new(),
             params: Vec::new(),
+            path_variables: Vec::new(),
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
             graphql_variables_editor: make_code_editor(text.graphql_variables, "json"),
@@ -468,6 +476,7 @@ impl RequestTabState {
     pub fn set_url(&mut self, url: String) {
         self.url = url;
         self.url_editor = text_editor::Content::with_text(&self.url);
+        self.path_variables = crate::domain::request::sync_path_variables(&self.url, &self.path_variables);
     }
 
     /// Capture the text-editable fields for the undo history.
@@ -476,6 +485,7 @@ impl RequestTabState {
             url: self.url.clone(),
             method: self.method.clone(),
             params: self.params.clone(),
+            path_variables: self.path_variables.clone(),
             headers: self.headers.clone(),
             auth_type: self.auth_type.clone(),
             bearer_token: self.bearer_token.clone(),
@@ -501,6 +511,7 @@ impl RequestTabState {
             url: replace(&mut self.url, s.url),
             method: replace(&mut self.method, s.method),
             params: replace(&mut self.params, s.params),
+            path_variables: replace(&mut self.path_variables, s.path_variables),
             headers: replace(&mut self.headers, s.headers),
             auth_type: replace(&mut self.auth_type, s.auth_type),
             bearer_token: replace(&mut self.bearer_token, s.bearer_token),
@@ -766,6 +777,7 @@ impl RequestTabState {
             method: req.method.clone(),
             headers: req.headers.clone(),
             params,
+            path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
             body_type: req.body_type.clone(),
             form_fields: req.form_data_fields.clone(),
             auth_type: req.auth_type.clone(),
@@ -837,6 +849,7 @@ impl RequestTabState {
             id: snap.id,
             title: snap.title,
             method: snap.method,
+            path_variables: crate::domain::request::with_declared_path_variables(&snap.url, &snap.path_variables),
             headers: snap.headers,
             params,
             body_type: snap.body_type,
@@ -1327,6 +1340,8 @@ pub struct TabSnapshot {
     pub url: String,
     pub headers: Vec<KeyValue>,
     pub params: Vec<KeyValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path_variables: Vec<KeyValue>,
     pub body_type: BodyType,
     pub body: String,
     #[serde(default)]
@@ -1370,6 +1385,7 @@ impl From<&RequestTabState> for TabSnapshot {
             url: t.url.clone(),
             headers: t.headers.clone(),
             params: t.params.clone(),
+            path_variables: t.path_variables.clone(),
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),
             graphql_variables: t.graphql_variables_editor.content(),
@@ -1589,6 +1605,7 @@ mod viewer_page_tests {
             file_name: None,
             file_data: None,
             mime_type: None,
+            description: String::new(),
         });
 
         assert!(!tab.form_viewers.contains_key("f1"));

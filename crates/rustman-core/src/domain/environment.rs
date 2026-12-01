@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::request::KeyValue;
+use super::variable::Variable;
 
 /// A named set of `{{variable}}` values.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,7 +19,7 @@ pub struct AppEnvironment {
 /// defines anything to look up, so a request with no variables keeps
 /// resolving exactly as it always did.
 pub fn layered(
-    collection_variables: &[KeyValue],
+    collection_variables: &[Variable],
     environment: Option<&AppEnvironment>,
 ) -> Option<AppEnvironment> {
     let mut variables: HashMap<String, String> = HashMap::new();
@@ -29,7 +29,7 @@ pub fn layered(
     {
         variables
             .entry(row.key.trim().to_owned())
-            .or_insert_with(|| row.value.clone());
+            .or_insert_with(|| row.effective_value().to_owned());
     }
     let Some(environment) = environment else {
         return (!variables.is_empty()).then(|| AppEnvironment {
@@ -50,13 +50,22 @@ pub fn layered(
 mod tests {
     use super::*;
 
-    fn row(key: &str, value: &str, enabled: bool) -> KeyValue {
-        KeyValue {
+    fn row(key: &str, value: &str, enabled: bool) -> Variable {
+        Variable {
             id: key.to_owned(),
             key: key.to_owned(),
             value: value.to_owned(),
             enabled,
+            ..Variable::new_empty()
         }
+    }
+
+    #[test]
+    fn a_current_value_is_what_resolves() {
+        let mut variable = row("token", "initial", true);
+        variable.current = Some("mine".into());
+        let layered = layered(&[variable], None).unwrap();
+        assert_eq!(layered.variables["token"], "mine");
     }
 
     fn environment(pairs: &[(&str, &str)]) -> AppEnvironment {

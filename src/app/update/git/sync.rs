@@ -148,9 +148,13 @@ fn split_claimed(
 /// doesn't carry.
 fn apply(state: &mut AppState, mut collections: Vec<ImportedCollection>) {
     for incoming in &mut collections {
-        if let Some(local) = state.requests.get(&incoming.collection.id) {
-            vcs::keep_local_secrets(incoming, local);
-        }
+        let local_requests = state.requests.get(&incoming.collection.id).map_or(&[][..], |r| r.as_slice());
+        let local_variables = state
+            .collections
+            .iter()
+            .find(|c| c.id == incoming.collection.id)
+            .map_or(&[][..], |c| c.variables.as_slice());
+        vcs::keep_local_secrets(incoming, local_requests, local_variables);
     }
     super::apply_sync(state, collections);
 }

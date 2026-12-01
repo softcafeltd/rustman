@@ -21,6 +21,8 @@ struct EnvironmentValue {
     value: Value,
     #[serde(default = "enabled_by_default")]
     enabled: bool,
+    #[serde(rename = "type", default)]
+    kind: String,
 }
 
 fn enabled_by_default() -> bool {
@@ -53,6 +55,7 @@ pub fn import(text: &str) -> Result<ImportedEnvironment, String> {
         serde_json::from_str(text).map_err(|e| format!("Invalid Postman environment: {e}"))?;
     let mut variables = HashMap::new();
     let mut disabled = 0_usize;
+    let mut secrets = 0_usize;
     for entry in file.values {
         let key = entry.key.trim().to_owned();
         if key.is_empty() {
@@ -62,6 +65,7 @@ pub fn import(text: &str) -> Result<ImportedEnvironment, String> {
             disabled += 1;
             continue;
         }
+        secrets += usize::from(entry.kind == "secret");
         let value = match entry.value {
             Value::Null => String::new(),
             Value::String(text) => text,
@@ -74,10 +78,13 @@ pub fn import(text: &str) -> Result<ImportedEnvironment, String> {
     } else {
         file.name
     };
-    let warnings = (disabled > 0)
-        .then(|| format!("\"{name}\": {disabled} disabled variable(s) were left out"))
-        .into_iter()
-        .collect();
+    let warnings = [
+        (disabled > 0).then(|| format!("\"{name}\": {disabled} disabled variable(s) were left out")),
+        (secrets > 0).then(|| format!("\"{name}\": {secrets} secret variable(s) were imported as plain values")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     Ok(ImportedEnvironment {
         environment: AppEnvironment {
             id: uuid::Uuid::new_v4().to_string(),
@@ -149,6 +156,16 @@ mod tests {
         assert!(!env.variables.contains_key("old"));
         assert_eq!(env.variables.len(), 2);
         assert_eq!(imported.warnings, ["\"Staging\": 1 disabled variable(s) were left out"]);
+    }
+
+    #[test]
+    fn secret_values_are_imported_as_plain_text_and_reported() {
+        let imported = import(
+            r#"{"name": "Prod", "values": [{"key": "token", "value": "s3cret", "type": "secret", "enabled": true}]}"#,
+        )
+        .unwrap();
+        assert_eq!(imported.environment.variables["token"], "s3cret");
+        assert_eq!(imported.warnings, ["\"Prod\": 1 secret variable(s) were imported as plain values"]);
     }
 
     #[test]

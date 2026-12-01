@@ -150,6 +150,7 @@ mod tests {
                 file_name: Some("f.bin".into()),
                 file_data: Some((*data).to_owned()),
                 mime_type: None,
+                description: String::new(),
             })
             .collect();
         HistoryEntry::new(request, 200, 1)

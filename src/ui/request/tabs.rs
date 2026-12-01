@@ -133,6 +133,7 @@ mod tests {
             key: key.to_owned(),
             value: String::new(),
             enabled,
+            description: String::new(),
         };
         tab.params = vec![row("page", true), row("", true), row("off", false)];
         assert_eq!(count(&tab, &RequestTab::Params), 1);

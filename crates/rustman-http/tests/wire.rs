@@ -140,6 +140,7 @@ fn field(key: &str, value: &str) -> FormField {
         file_name: None,
         file_data: None,
         mime_type: None,
+        description: String::new(),
     }
 }
 
@@ -191,6 +192,7 @@ fn credentialed(url: String) -> SavedRequest {
         key: "X-Api-Key".to_owned(),
         value: "k".to_owned(),
         enabled: true,
+        description: String::new(),
     }];
     req
 }
@@ -303,6 +305,7 @@ fn param(key: &str, value: &str) -> KeyValue {
         key: key.to_owned(),
         value: value.to_owned(),
         enabled: true,
+        description: String::new(),
     }
 }
 
@@ -352,6 +355,7 @@ async fn repeated_header_rows_are_all_sent() {
             key: "X-Tag".to_owned(),
             value: (*v).to_owned(),
             enabled: true,
+            description: String::new(),
         })
         .collect();
 
@@ -380,6 +384,7 @@ async fn gzip_responses_are_decoded() {
         key: "Accept-Encoding".to_owned(),
         value: "gzip, deflate, br, zstd".to_owned(),
         enabled: true,
+        description: String::new(),
     }];
 
     let response = send_to_test_server(&req).await;

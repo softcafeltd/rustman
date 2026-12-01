@@ -2,9 +2,9 @@
 
 *Living document: update it as work lands. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published, so commits and PRs can cite them (`S1.4`, `P3.9`). To resume, read the dashboard and take the next unblocked phase.*
 
-Last updated: 2026-12-01 · **0 / 7 phases done** (2 in review, 1 in progress, 4 not started)
+Last updated: 2026-12-01 · **0 / 7 phases done** (3 in review, 0 in progress, 4 not started)
 
-Next unblocked work: finish P3 (P3.9 first, then P3.8), then A4 and C6, which can run in parallel. J5 needs P3 done.
+Next unblocked work: A4 and C6, which can run in parallel. J5 needs P3 accepted (it is in review). P3.8 and P3.9 are coded and tested but not committed yet.
 
 ## Progress dashboard
 
@@ -12,7 +12,7 @@ Next unblocked work: finish P3 (P3.9 first, then P3.8), then A4 and C6, which ca
 |-------|------|--------|--------|------------|
 | S1 | Security and network audit, lockdown | IN REVIEW | all | none |
 | V2 | Collection variables and resolution order | IN REVIEW | P3, J5, C6 | S1 |
-| P3 | Postman v2.1 lossless import/export (variables, events, auth) | IN PROGRESS | J5, Q7 | V2 |
+| P3 | Postman v2.1 lossless import/export (variables, events, auth) | IN REVIEW | J5, Q7 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | Q7 | S1 |
 | J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | Q7 | P3, V2 |
 | C6 | cURL generation parity | NOT STARTED | Q7 | V2 |
@@ -23,7 +23,7 @@ Gates (hard stops before release):
 | Gate | Condition | Met |
 |------|-----------|-----|
 | G1 | App makes zero network connections except to user-entered request URLs | Partly: static guard `tests/offline_guard.rs` passes; runtime capture on an offline machine is Q7.3 |
-| G2 | Real Postman v2.1 export round-trips with no field loss | Partly: scripted fixture round-trips; row descriptions, URL path variables (P3.9) and variable types (P3.8) are still dropped |
+| G2 | Real Postman v2.1 export round-trips with no field loss | Yes for collections, on fixtures: row descriptions, URL path variables and variable types now round-trip. Not yet diffed against a real Postman export (Q7 smoke list). Environment files still lose `type` (reported on import) |
 | G3 | Imported Postman scripts run unchanged | No: scripts are kept and exported but not run until J5 |
 
 Commits so far:
@@ -59,7 +59,7 @@ The full audit with severities is in `docs/SECURITY_AUDIT.md`. This table is the
 | Secrets stored in plaintext in SQLite | `crates/rustman-store` | Accepted, files created 0700/0600 on Unix (D10) |
 | Collection variable values are committed to Git and exported | `Collection.variables` | Accepted, as in Postman (audit F17) |
 | Postman import ignored collection `variable` and `event` | `postman.rs` before `e5549af` | Fixed in P3.1, P3.2 |
-| Import drops URL path variable values and row descriptions | `postman.rs` URL and header structs | Open (P3.9) |
+| Import drops URL path variable values and row descriptions | `postman.rs` URL and header structs | Fixed in P3.9 |
 | Scripts are Rustman's language, not JavaScript | `crates/rustman-script` | Open (J5) |
 
 ## Decisions log
@@ -80,6 +80,11 @@ The full audit with severities is in `docs/SECURITY_AUDIT.md`. This table is the
 | D8 | Postman fields Rustman has no model for are kept in `Collection.passthrough`, keyed by request or folder id, not as fields on requests and folders | Keeps the request, tab, session and git shapes unchanged, so no tab or golden file changes | AGREED |
 | D9 | Git remote operations stay as explicit user actions from Source Control | They only contact a remote the user configured, never at boot | AGREED, revisit if compiling them out is wanted |
 | D10 | No at-rest encryption of secrets for now | A key beside the database adds little; an OS keyring adds platform dependencies; restrictive file permissions already apply | AGREED, revisit for shared machines |
+| D11 | Row descriptions are a `description: String` field on `KeyValue` and `FormField`, skipped on write when empty | Visible and editable in the UI; old files, git JSON and goldens keep their shape | AGREED |
+| D12 | URL path variables are a real `SavedRequest.path_variables` list (also on `Request` and the tab), one row per `:name` segment, applied after `{{variable}}` expansion on send, cURL copy and the CLI | Lossless export, and Postman applies them when sending | AGREED |
+| D13 | Collection variables are a dedicated `Variable` (key, initial `value`, optional local `current`, `kind` default or secret, `enabled`, `description`). The current value wins when set, is never exported or committed; a secret's initial value is also left out of shared files and git | Matches Postman's initial and current values without more fields on `KeyValue` | AGREED |
+| D14 | No migration 6: `variables_json` and request JSON are JSON columns, and the new fields have serde defaults | Old rows open as they were; nothing to rewrite | AGREED |
+| D15 | Environments stay a name-to-value map: no `type`, no current-value split. A secret-typed value in an imported environment file is kept as plain text and reported | Changing the environment model touches the store, git and the environment editor; not needed for collection round-trips | AGREED, revisit if wanted |
 
 ---
 
@@ -119,7 +124,7 @@ Left over from S1: `cargo vendor` for registry crates on a fresh offline machine
 # Phase V2: Collection variables and resolution order
 Status: IN REVIEW · Blocks: P3, J5, C6 · Depends on: S1 · Est: 3-4 days
 
-- [x] V2.1 `variables: Vec<KeyValue>` on `Collection` (`crates/rustman-core/src/domain/collection.rs`)
+- [x] V2.1 `variables` on `Collection` (`crates/rustman-core/src/domain/collection.rs`); a `Vec<KeyValue>` then, a `Vec<Variable>` since P3.8
 - [x] V2.2 Resolution order: environment (script-set values land there) over collection, via `domain::environment::layered`, used by send, cURL copy, URL preview, WebSocket URL and `rustman-cli`. Multi-pass substitution and a global scope are deferred (D7)
 - [x] V2.3 Dynamic variables `{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, generated locally (`crates/rustman-core/src/dynamic.rs`)
 - [x] V2.4 Variable enabled flag. `type` and initial versus current value moved to P3.8
@@ -146,34 +151,38 @@ Not checked by eye: the dialog's layout (a test confirms it builds).
 ---
 
 # Phase P3: Postman v2.1 lossless import/export
-Status: IN PROGRESS · Blocks: J5, Q7 · Depends on: V2 · Est: 4-5 days
+Status: IN REVIEW · Blocks: J5, Q7 · Depends on: V2 · Est: 4-5 days
 
 - [x] P3.1 Import collection `variable[]` into collection variables (value as text, `disabled` kept)
 - [x] P3.2 Import `event[]` at collection, folder and request level, kept verbatim in the collection's passthrough and written back on export. Not run until J5; the import summary says so (D8)
 - [x] P3.3 Folder-level and collection-level `auth` inheritance incl. `noauth`: already applied at import (flattened into each request), so sending is unchanged; export writes each request's effective auth, which Postman treats the same
-- [x] P3.4 Preserve unknown fields (`description`, `protocolProfileBehavior`, `response[]` examples, `info` extras, request extras like `proxy`) for export. Not kept: see P3.9
+- [x] P3.4 Preserve unknown fields (`description`, `protocolProfileBehavior`, `response[]` examples, `info` extras, request extras like `proxy`) for export. Row descriptions and path variables: see P3.9
 - [x] P3.5 Export v2.1 with variables, kept events and fields, auth, folders; kept entries of a deleted request or folder are not written
 - [x] P3.6 Postman environment file import/export: the file picker detects an environment file, and an environment's menu has "Export…". Disabled values are left out with a warning
 - [x] P3.7 Fixture round-trip tests: `postman-v2.1-scripted.json` (variables, scripts at every level, saved examples), plus import through the database and export, and copies re-keying their entries
-- [ ] P3.8 Variable `type` (default, secret) and separate initial and current values, carried through import and export
-- [ ] P3.9 Row-level `description` on headers, params and form fields, and URL path variable values (`:id` with `url.variable`), which import drops today and which Postman applies when sending
+- [x] P3.8 Variable `type` (default, secret) and separate initial and current values. Collection variables are `Variable`s (D13): the Variables dialog has a lock toggle per row (secret values show as dots) and a Current value column; import and export carry `type` and `description`; export and git leave out current values and secret initial values; a pull keeps the local ones. Environment files: see D15
+- [x] P3.9 Row-level `description` on headers, params, form fields and collection variables, and URL path variable values (`:id` with `url.variable`). Descriptions import (text or `{content, type}`), export and survive URL edits; headers, params and path variables have a Description column. Path variables have their own table under Params and fill the `:name` segments on send, cURL copy and the CLI. Form-field descriptions are kept and exported but have no editor yet
 
 ## 1. Backend Architecture
-- `Collection` gains `passthrough` (`crates/rustman-core/src/domain/passthrough.rs`): unknown `info` and root fields, plus a map of unknown folder and request fields keyed by id. Requests, folders and tabs are untouched (D8).
+- `Collection` gains `passthrough` (`crates/rustman-core/src/domain/passthrough.rs`): unknown `info` and root fields, plus a map of unknown folder and request fields keyed by id. Requests, folders and tabs are untouched by it (D8).
+- P3.9: `KeyValue` and `FormField` gain `description`; `SavedRequest`, `Request` and the tab gain `path_variables`, kept in step with the URL by `sync_path_variables` (exact, on URL edits) and `with_declared_path_variables` (additive, when a request opens). `url::apply_path_variables` fills the segments and `url::path_variable_names` finds them. The saved tab snapshot and request JSON skip the new fields when empty, so no golden changed.
+- P3.8: `crates/rustman-core/src/domain/variable.rs`; `secrets::strip_variable_secrets` runs inside `strip_collection_secrets`; `keep_local_secrets` takes the local variables as a third argument.
 - Per-level script models and execution order move to J5, which reads the kept `event` entries.
 - `crates/rustman-formats/src/import/postman_environment.rs` reads and writes Postman environment files.
 
 ## 2. Database Schema & Flyway Migrations
 - Migration 5 adds `collections.passthrough_json TEXT NOT NULL DEFAULT '{}'`. Files written before it, and collections with nothing kept, serialize exactly as before.
+- P3.8 and P3.9 need no migration (D14). A storage test round-trips a secret variable with a current value.
 
 ## 3. Frontend Integration Requirements
 - Import summary lists what was kept but not applied. The environment menu gains "Export…"; the import file picker also accepts environment files.
+- Params tab: a Description column, and a Path variables table (fixed keys, enabled toggle, value, description) when the URL has `:name` segments. Headers tab: a Description column. Variables dialog: lock toggle, masked values, Current value column (empty means use the initial value); descriptions of collection variables are not editable there.
 
 ### Exit criteria
-- [ ] G2 met (blocked on P3.8 and P3.9)
+- [x] G2 met for collections, on fixtures (real-export diff stays in Q7)
 - [x] Fuzz tests over import still deterministic and panic-free
 
-Not checked by eye: the environment "Export…" entry and the file picker.
+Not checked by eye: the environment "Export…" entry, the file picker, the Description columns, the Path variables table, and the Variables dialog's lock toggle and Current value column (tests confirm they build and their messages work).
 
 ---
 
@@ -275,7 +284,7 @@ Status: NOT STARTED · Blocks: release · Depends on: all · Est: 2-3 days
 | Claim | Status |
 |-------|--------|
 | No outbound traffic except user request | Static guard passes; runtime capture not done (Q7.3) |
-| Postman v2.1 round-trip lossless | Passes for variables, scripts, descriptions, examples; not for P3.8 and P3.9 items |
+| Postman v2.1 round-trip lossless | Passes on fixtures for variables (with type), scripts, row descriptions, path variables, examples; not yet diffed against a real Postman export; environment `type` not carried (D15) |
 | Postman scripts run unchanged | Not started (J5) |
 | cURL matches Postman | Not started (C6) |
 | Dependency advisories | `cargo audit` shows 2 ignored build-time-only items; `cargo deny check` passes |

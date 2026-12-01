@@ -42,6 +42,9 @@ pub enum VariablesDialogMsg {
     Toggled(String),
     KeyChanged(String, String),
     ValueChanged(String, String),
+    /// This machine's own value; empty means use the initial one.
+    CurrentChanged(String, String),
+    KindToggled(String),
     Removed(String),
     Appended(KvField, String),
     Saved,
@@ -163,6 +166,7 @@ pub enum RequestMsg {
     HeaderToggled(String),
     HeaderKeyChanged(String, String),
     HeaderValueChanged(String, String),
+    HeaderDescriptionChanged(String, String),
     HeaderAdded,
     HeaderRemoved(String),
     /// Typing into the headers table's placeholder row adds a row.
@@ -173,12 +177,20 @@ pub enum RequestMsg {
     ParamToggled(String),
     ParamKeyChanged(String, String),
     ParamValueChanged(String, String),
+    ParamDescriptionChanged(String, String),
     ParamAdded,
     ParamRemoved(String),
     /// Typing into the params table's placeholder row adds a row.
     ParamAppended(KvField, String),
     ParamsBulkToggle,
     ParamsBulkEdited(iced::widget::text_editor::Action),
+    // Path variables: rows follow the `:name` segments of the URL, so there
+    // is no add or remove.
+    PathVariableToggled(String),
+    PathVariableValueChanged(String, String),
+    PathVariableDescriptionChanged(String, String),
+    /// A cell the user cannot edit.
+    Noop,
     // Body
     BodyTypeChanged(crate::domain::request::BodyType),
     BodyEdited(iced_code_editor::Message),

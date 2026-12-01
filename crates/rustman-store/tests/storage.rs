@@ -4,7 +4,8 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::domain::history::{HISTORY_BODY_LIMIT, OmittedContent, OmittedPart};
-use rustman_core::domain::request::{FormFieldType, KeyValue};
+use rustman_core::domain::request::FormFieldType;
+use rustman_core::domain::variable::{Variable, VariableKind};
 use rustman_core::store::{Change, WorkspaceStore};
 use rustman_store::history_entry as history_entry_by_id;
 use rustman_store::*;
@@ -91,8 +92,17 @@ fn collections_round_trip_in_creation_order() {
 fn collection_variables_are_saved_and_replaced() {
     let mut collection = Collection::new("Vars".into());
     collection.variables = vec![
-        KeyValue { id: "1".into(), key: "base".into(), value: "https://a.test".into(), enabled: true },
-        KeyValue { id: "2".into(), key: "off".into(), value: "x".into(), enabled: false },
+        Variable { id: "1".into(), key: "base".into(), value: "https://a.test".into(), enabled: true, ..Variable::new_empty() },
+        Variable { id: "2".into(), key: "off".into(), value: "x".into(), enabled: false, ..Variable::new_empty() },
+        Variable {
+            id: "3".into(),
+            key: "token".into(),
+            value: "initial".into(),
+            kind: VariableKind::Secret,
+            current: Some("mine".into()),
+            description: "Bearer token".into(),
+            ..Variable::new_empty()
+        },
     ];
     let mut store = SqliteStore::open_in_memory().unwrap();
     store.apply(&[Change::PutCollection(collection.clone())]).unwrap();
