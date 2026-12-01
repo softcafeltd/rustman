@@ -248,6 +248,7 @@ pub struct SidebarState {
     pub variables_dialog: Option<VariablesDialog>,
     pub auth_dialog: Option<AuthDialog>,
     pub scripts_dialog: Option<ScriptsDialog>,
+    pub script_help: Option<crate::message::HelpOrigin>,
     pub confirm_delete: Option<PendingDelete>,
     pub import_clash: Option<ImportClash>,
     /// The Export dialog's "Include secrets", off each time it opens.
@@ -311,6 +312,7 @@ impl Default for SidebarState {
             variables_dialog: None,
             auth_dialog: None,
             scripts_dialog: None,
+            script_help: None,
             confirm_delete: None,
             import_clash: None,
             export_include_secrets: false,

@@ -2,7 +2,7 @@ use iced::widget::{Space, column, text_editor};
 use iced::{Element, Length};
 
 use crate::app::AppState;
-use crate::message::{Message, ScriptsDialogMsg, SidebarMsg};
+use crate::message::{HelpOrigin, Message, ScriptHelpMsg, ScriptsDialogMsg, SidebarMsg};
 use crate::state::sidebar::AuthTarget;
 use crate::ui::settings::script_editor;
 use crate::ui::theme::SPACE_LG;
@@ -51,6 +51,7 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
         subtitle: Some(paragraph(t, name)),
         body: body.into(),
         footer: vec![
+            cancel(t, "Help", Message::Sidebar(SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(HelpOrigin::ScriptsDialog)))),
             cancel(t, "Cancel", send(ScriptsDialogMsg::Closed)),
             confirm(t, "Save", send(ScriptsDialogMsg::Saved)),
         ],

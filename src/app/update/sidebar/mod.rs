@@ -1,4 +1,5 @@
 mod auth_dialog;
+mod script_help;
 mod scripts_dialog;
 mod delete;
 mod environments;
@@ -26,6 +27,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::VariablesDialog(msg) => return variables_dialog::handle(state, msg),
         SidebarMsg::AuthDialog(msg) => return auth_dialog::handle(state, msg),
         SidebarMsg::ScriptsDialog(msg) => return scripts_dialog::handle(state, msg),
+        SidebarMsg::ScriptHelp(msg) => return script_help::handle(state, msg),
         SidebarMsg::ClearHistory => {
             state.history.clear();
             if let Some(store) = &state.store {

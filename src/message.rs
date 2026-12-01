@@ -60,6 +60,19 @@ pub enum ScriptsDialogMsg {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpOrigin {
+    RequestTab,
+    ScriptsDialog,
+}
+
+#[derive(Debug, Clone)]
+pub enum ScriptHelpMsg {
+    Opened(HelpOrigin),
+    Insert { snippet: usize, post_response: bool },
+    Closed,
+}
+
 #[derive(Debug, Clone)]
 pub enum AuthDialogMsg {
     Opened(crate::state::sidebar::AuthTarget),
@@ -142,6 +155,7 @@ pub enum SidebarMsg {
     VariablesDialog(VariablesDialogMsg),
     AuthDialog(AuthDialogMsg),
     ScriptsDialog(ScriptsDialogMsg),
+    ScriptHelp(ScriptHelpMsg),
     EnvironmentSelected(String),
     EnvironmentCreated,
     EnvironmentDeleted(String),
