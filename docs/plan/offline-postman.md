@@ -2,9 +2,9 @@
 
 *Living document: update it as work lands. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published, so commits and PRs can cite them (`S1.4`, `P3.9`). To resume, read the dashboard and take the next unblocked phase.*
 
-Last updated: 2026-12-01 · **3 / 7 phases done** (0 in review, 0 in progress, 4 not started)
+Last updated: 2026-12-01 · **4 / 7 phases done** (0 in review, 2 in progress, 1 not started)
 
-Next unblocked work: A4 and J5 (P3 is done); C6 is in progress and its comparison with Postman's generator (C6.1) waits on permission to run it, see C6. A4.2 waits on the answer to the auth-types question below.
+Next unblocked work: J5 is in progress (J5.0 to J5.6 and J5.8 to J5.14 done; open: J5.7 `require()` waits on the question below, J5.11, J5.15); C6 is in progress and its comparison with Postman's generator (C6.1) waits on permission to run it, see C6. Changes from A4 are not committed yet.
 
 ## Progress dashboard
 
@@ -13,8 +13,8 @@ Next unblocked work: A4 and J5 (P3 is done); C6 is in progress and its compariso
 | S1 | Security and network audit, lockdown | DONE | all | none |
 | V2 | Collection variables and resolution order | DONE | P3, J5, C6 | S1 |
 | P3 | Postman v2.1 lossless import/export (variables, events, auth) | DONE | J5, Q7 | V2 |
-| A4 | Auth parity with Postman | NOT STARTED | Q7 | S1 |
-| J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | Q7 | P3, V2 |
+| A4 | Auth parity with Postman | DONE | Q7 | S1 |
+| J5 | JS engine and `pm.*` shim for pre/post scripts | IN PROGRESS | Q7 | P3, V2 |
 | C6 | cURL generation parity | IN PROGRESS | Q7 | V2 |
 | Q7 | Parity test suite and offline verification | NOT STARTED | release | all |
 
@@ -61,7 +61,7 @@ The full audit with severities is in `docs/SECURITY_AUDIT.md`. This table is the
 | Collection variable values are committed to Git and exported | `Collection.variables` | Accepted, as in Postman (audit F17) |
 | Postman import ignored collection `variable` and `event` | `postman.rs` before `e5549af` | Fixed in P3.1, P3.2 |
 | Import drops URL path variable values and row descriptions | `postman.rs` URL and header structs | Fixed in P3.9 |
-| Scripts are Rustman's language, not JavaScript | `crates/rustman-script` | Open (J5) |
+| Scripts are Rustman's language, not JavaScript | `crates/rustman-script` (deleted) | Fixed in J5.9; imported scripts still not read (J5.13) |
 
 ## Decisions log
 
@@ -85,6 +85,14 @@ The full audit with severities is in `docs/SECURITY_AUDIT.md`. This table is the
 | D12 | URL path variables are a real `SavedRequest.path_variables` list (also on `Request` and the tab), one row per `:name` segment, applied after `{{variable}}` expansion on send, cURL copy and the CLI | Lossless export, and Postman applies them when sending | AGREED |
 | D13 | Collection variables are a dedicated `Variable` (key, initial `value`, optional local `current`, `kind` default or secret, `enabled`, `description`). The current value wins when set, is never exported or committed; a secret's initial value is also left out of shared files and git | Matches Postman's initial and current values without more fields on `KeyValue` | AGREED |
 | D14 | No migration 6: `variables_json` and request JSON are JSON columns, and the new fields have serde defaults | Old rows open as they were; nothing to rewrite | AGREED |
+| D16 | Auth types beyond the existing ones: OAuth 2.0 only (manual access token, client credentials and password grants). Digest, AWS Sigv4, Hawk and NTLM are out of scope; an imported Postman block of those types still imports as no auth with a warning | User choice (A4.2) | AGREED |
+| D17 | Auth inheritance is live. A request has `AuthType::Inherit`; folders and the collection store their own `AuthSettings` (`Group.auth`, `Collection.auth`). A new folder inherits, a collection defaults to no auth. Resolved at send, cURL copy and in the CLI by `inherited_auth` (nearest folder that doesn't inherit, else the collection) | Postman parity, lossless export, editing a parent propagates | AGREED |
+| D18 | OAuth 2.0 settings are one `OAuth2Auth` struct on a request (`SavedRequest.oauth2`, skipped on write when default). Only the access token and header prefix are sent; the grant settings exist to fetch a token on demand ("Get token"), which sends one request to the user-entered token URL with the client secret as HTTP Basic. Nothing is fetched or refreshed automatically | Keeps G1: the only outbound call is one the user asks for | AGREED |
+| D19 | Parent auth lives in `collections.auth_json` and `groups.auth_json` (migration 6, empty means default), is written to git files only when not default, and its secrets are blanked in shared files and restored from local values (`keep_local_auth`) | Same rules as request secrets (D10) | AGREED |
+| D20 | Scripts run on a dedicated worker thread per run with a loop-iteration limit (J5.0: boa has no wall-clock or memory cap); a run that overruns a wall-clock deadline is abandoned and reported as timed out, never awaited on the UI thread | Terminates runaway scripts without freezing the UI | AGREED |
+| D21 | The `pm` object and `expect` are a small first-party JavaScript prelude (`crates/rustman-js/src/prelude.js`) run in each context, over plain JSON in and an effects list out, instead of native Rust objects as D2a said. No third-party library is bundled | Far less glue, chai-style chaining reads naturally in JS, and the J5.0 budget leaves room (a fresh context plus prelude and script ran in about 2 ms in debug) | AGREED, supersedes the "native Rust" part of D2a |
+| D22 | Scripts are JavaScript only. Rustman's own script language is removed, not kept behind a toggle; scripts saved in it stop working | User choice (J5.9) | AGREED |
+| D23 | No per-collection parsed-script cache | A fresh context plus prelude and script measured about 2 ms against a 20 ms budget (J5.0), so a cache adds state for no visible gain | AGREED |
 | D15 | Environments stay a name-to-value map: no `type`, no current-value split. A secret-typed value in an imported environment file is kept as plain text and reported | Changing the environment model touches the store, git and the environment editor; not needed for collection round-trips | AGREED, revisit if wanted |
 
 ---
@@ -156,7 +164,7 @@ Status: DONE · Blocks: J5, Q7 · Depends on: V2 · Est: 4-5 days
 
 - [x] P3.1 Import collection `variable[]` into collection variables (value as text, `disabled` kept)
 - [x] P3.2 Import `event[]` at collection, folder and request level, kept verbatim in the collection's passthrough and written back on export. Not run until J5; the import summary says so (D8)
-- [x] P3.3 Folder-level and collection-level `auth` inheritance incl. `noauth`: already applied at import (flattened into each request), so sending is unchanged; export writes each request's effective auth, which Postman treats the same
+- [x] P3.3 Folder-level and collection-level `auth` inheritance incl. `noauth`: flattened into each request at import. Superseded by A4.3, which keeps inheritance live
 - [x] P3.4 Preserve unknown fields (`description`, `protocolProfileBehavior`, `response[]` examples, `info` extras, request extras like `proxy`) for export. Row descriptions and path variables: see P3.9
 - [x] P3.5 Export v2.1 with variables, kept events and fields, auth, folders; kept entries of a deleted request or folder are not written
 - [x] P3.6 Postman environment file import/export: the file picker detects an environment file, and an environment's menu has "Export…". Disabled values are left out with a warning
@@ -188,44 +196,58 @@ Not checked by eye: the environment "Export…" entry, the file picker, the Desc
 ---
 
 # Phase A4: Auth parity with Postman
-Status: NOT STARTED · Blocks: Q7 · Depends on: S1 · Est: 3 days
+Status: DONE · Blocks: Q7 · Depends on: S1 · Est: 3 days
 
-- [ ] A4.1 Map Postman auth types: noauth, bearer, basic, apikey, jwt (exist)
-- [ ] A4.2 Add digest auth, OAuth 2.0 token in header (manual token, plus client-credentials and password grants against a user-supplied token URL), AWS Sigv4 (hmac and sha2 already in deps); Hawk and NTLM only if wanted (open question)
-- [ ] A4.3 Auth inheritance from folder and collection ("Inherit auth from parent") as a live setting instead of flattening at import
-- [ ] A4.4 `{{variables}}` supported in every auth field
+- [x] A4.1 Map Postman auth types: noauth, bearer, basic, apikey, jwt (existing) and oauth2 (new) import and export; `inherit` or a missing block means inherit
+- [x] A4.2 OAuth 2.0 (D16, D18): access token sent under a configurable header prefix, plus "Get token" for the client credentials and password grants against a user-entered token URL. A Postman grant needing a browser imports as its access token only, with a warning; a token sent in the query is not representable and imports as no auth, with a warning. Digest, AWS Sigv4, Hawk and NTLM are out of scope
+- [x] A4.3 Live inheritance (D17): "Inherit from parent" on requests and folders, folder and collection auth edited from "Auth…" in their menu, import and export keep it (an inheriting request has no `auth` block; folder and collection `auth` blocks are written)
+- [x] A4.4 `{{variables}}` work in every auth field, including OAuth 2.0 and inherited auth, since both go through `ResolvedRequest`
+- [x] A4.5 Parent auth in the store, git files and secret handling (D19)
 
 ## 1. Backend Architecture
-- New variants in `AuthKind`/`Auth<S>` (`model.rs:106,163`); signing in `crates/rustman-http/src/auth.rs`.
+- `crates/rustman-core/src/domain/oauth2.rs`: `OAuth2Auth`, `OAuth2Grant`, `OAuth2Field`, `token_request` (builds the token call as a `ResolvedRequest`) and `parse_token_response`. `Auth::OAuth2 { prefix, token }` in `model.rs`; `AuthKind` and `AuthType` gain `OAuth2` and `Inherit`.
+- `AuthSettings` is serializable and now also the stored shape of `Collection.auth` and `Group.auth`; `domain::group::inherited_auth` walks up the folders. `SavedRequest::auth_settings` and `apply_auth` convert between it and the flat request fields.
+- `crates/rustman-http/src/auth.rs` writes `Authorization: <prefix> <token>`; the app sends the token call through the same `Runner` (`request_ops::TokenCall`).
+- `rustman-cli` resolves inherited auth per request.
 
 ## 2. Database Schema & Flyway Migrations
-- Auth is serialized in request JSON; add fields with serde defaults, no table change. Golden tests updated.
+- Migration 6 (`inherited_auth` in `crates/rustman-store/src/schema.rs`): `collections.auth_json` and `groups.auth_json`, `TEXT NOT NULL DEFAULT ''`. New `Change::SetGroupAuth`; `PutCollection` also writes the collection's auth. Request auth stays in the request JSON (`oauth2` has a serde default).
+- Goldens blessed deliberately: `oauth2` in the full request, two new request variants (OAuth 2.0 and inherit), `auth_json` columns. The format change is additive, so the existing `legacy/` fixtures still load; the legacy-secrets test now expects no OAuth 2.0 settings in that old file.
 
 ## 3. Frontend Integration Requirements
-- Auth tab selector gains the new types plus "Inherit"; fields per type.
+- Request Auth tab: "Inherit from parent" and "OAuth 2.0" in the type list; OAuth 2.0 shows grant, token URL, client ID and secret, scope, username and password as the grant needs, access token, header prefix, "Get token" and its status.
+- Collection and folder menus: "Auth…" opens a dialog with the same types (a collection can't inherit; Cookie is not offered, Postman has no cookie auth) and its own "Get token".
 
 ### Exit criteria
-- [ ] Wire tests assert exact `Authorization` header bytes per type against known vectors
+- [x] Wire tests assert exact `Authorization` header bytes per type against known vectors (Bearer, Basic `Ym9iOnB3`, OAuth 2.0 under each prefix, Cookie, API key; JWT is time-based and covered by its own tests)
+- [x] Postman round trip keeps request, folder and collection auth; fuzz tests still deterministic and panic-free
+- [x] CLI and app send the inherited auth
+
+Not checked by eye: the Auth tab's OAuth 2.0 and Inherit views and the Auth dialog's layout (tests confirm they build and their messages work). Not tested against a real token endpoint: the token call is covered by unit tests of the request and the response parser, and by the shared send path.
 
 ---
 
 # Phase J5: JS engine and `pm.*` shim
-Status: NOT STARTED · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (largest)
+Status: IN PROGRESS · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (largest)
 
-- [ ] J5.0 Spike: embed boa, run a typical Postman script, measure binary size delta, cold start and CPU time against budget D2d
-- [ ] J5.1 New crate `rustman-js` implementing `ScriptHost` over `boa_engine` (pure Rust, no network)
-- [ ] J5.2 Extend `ScriptInput`/`Effect` (`crates/rustman-core/src/script.rs`) for collection, local and global variables, request mutation (url, method, headers, body), and response (code, status, headers, body, responseTime, size, cookies)
-- [ ] J5.3 `pm.environment`, `pm.collectionVariables`, `pm.variables`, `pm.globals` get/set/unset/has/replaceIn/toObject
-- [ ] J5.4 `pm.request` (headers add/upsert/remove, url, body, method), `pm.response` (`json()`, `text()`, `to.have.status`, `code`, `headers`)
-- [ ] J5.5 `pm.test(name, fn)`, `pm.expect` (chai-style subset: equal, eql, include, property, a/an, below/above, exist, ok, true/false, null, empty, length), console.log/info/warn/error
-- [ ] J5.6 `pm.info`, `pm.cookies` (read); `pm.sendRequest` stays unsupported and warns (scripted network would break G1)
+- [x] J5.0 Spike: embed boa, run a typical Postman script, measure binary size delta, cold start and CPU time against budget D2d. Result (scratch crate, `boa_engine` 0.22, release with LTO, `panic = "abort"`, strip, like the app profile): a whole binary of 5.1 MB at `opt-level = "s"` (7.7 MB at 3), so the growth is under the 8 MB budget at the app's `opt-level = 'z'`. A fresh context plus a script that parses JSON, maps, filters, reduces and calls a native function takes 1.5 ms median (3.4 ms worst of 50), against the 20 ms budget. A `while (true)` loop stops with an error at the 1,000,000-iteration limit after about 110 ms. Limits found: boa has loop-iteration and recursion limits but no wall-clock or memory cap, and a `Context` is not `Send`, so each run needs a thread of its own (D20)
+- [x] J5.1 New crate `rustman-js` implementing `ScriptHost` over `boa_engine` 0.22 (pure Rust, no network). `JsHost::new(Phase)`; one worker thread and one fresh boa context per script run
+- [x] J5.2 Extend `ScriptInput`/`Effect` (`crates/rustman-core/src/script.rs`) for collection, local and global variables, request mutation (url, method, headers, body), and response (code, status, headers, body, responseTime, size, cookies)
+- [x] J5.3 `pm.environment`, `pm.collectionVariables`, `pm.variables`, `pm.globals` get/set/unset/has/replaceIn/toObject
+- [x] J5.4 `pm.request` (headers add/upsert/remove, url, body, method), `pm.response` (`json()`, `text()`, `to.have.status`, `code`, `headers`)
+- [x] J5.5 `pm.test(name, fn)`, `pm.expect` (chai-style subset: equal, eql, include, property, a/an, below/above, exist, ok, true/false, null, empty, length), console.log/info/warn/error
+- [x] J5.6 `pm.info`, `pm.cookies` (read); `pm.sendRequest` stays unsupported and warns (scripted network would break G1)
 - [ ] J5.7 `require()` for a small offline allowlist (base64, SHA/HMAC, MD5, uuid; others only if wanted, open question)
-- [ ] J5.8 Sandbox: instruction and time limit, memory cap, no fs, no network
-- [ ] J5.9 Replace `rustman-script` wiring in app and CLI; keep `rustman-engine` behind a language toggle or remove it
-- [ ] J5.10 Run hierarchy: collection, then folder, then request pre-script; test scripts in the same order after the response; `pm.execution.setNextRequest` ignored with a warning
+- [x] J5.8 Sandbox: loop-iteration limit (5,000,000), recursion limit (256), 15 s wall-clock deadline with the worker abandoned, no fs and no network (no host functions are registered). No memory cap: boa has none (D20)
+- [x] J5.9 Replace `rustman-script` wiring in app and CLI (D22): the app and `rustman-cli` use `JsHost`; `crates/rustman-script` and `vendor/rustman-engine` are deleted; `cargo deny check` passes with boa in the tree. Tests that used the old language are converted to `pm.*`
+- [x] J5.10 Run hierarchy: global, then collection, then folders outermost first, then the request's pre-request script; test scripts in the same order after the response (`ScriptChain`, `script_chain::build_chain`); each script runs on its own, errors name it ("Folder \"X\" pre-request script error: ..."); `pm.execution.setNextRequest` is ignored with a warning
+- [ ] J5.15 Run scripts off the UI thread: `prepare` and `run_tests` still run in the reducer, so a heavy script holds the window for as long as it runs (up to the iteration limit, well under a second for a plain loop)
 - [ ] J5.11 Cargo feature `js-scripts` gating `rustman-js` (D2c)
-- [ ] J5.12 Lazy init and per-collection parsed-script cache (D2b)
-- [ ] J5.13 Read scripts from the `event` entries kept in `Collection.passthrough` (P3.2), keep them in sync when a script is edited, and remove the "scripts are not run" import warning
+- [x] J5.12 Lazy init (D2b): a boa context exists only while a non-blank script runs. No parsed-script cache (D23)
+- [x] J5.14 Give scripts the collection's variables (`ScriptInput.collection_vars`) and apply `ScriptsOutcome.collection_vars` to the collection's current values (D13), so `pm.collectionVariables` works in the app and the CLI
+- [x] J5.13 A request's `event` scripts move into its own pre-request and test script fields on import (edited in the existing Script tabs) and are written back as `event` blocks on export; events of other kinds and disabled ones stay in the kept fields. Collection and folder scripts stay in `Collection.passthrough` and run from there (no editor for them yet). The "scripts are not run" import warning is gone
+
+Done so far (J5.1 to J5.6, J5.8; 14 tests in `crates/rustman-js/tests/pm.rs`): the crate and prelude, the extended `ScriptInput` (method, request headers, collection variables, response reason, time and headers) and `Effect` (unset environment, collection variable set and unset, set URL, set method, remove header), applied by `ScriptsOutcome`. Limits of what exists: `pm.globals` and `pm.variables` last for one script run only (there is no global scope, D7); a failed assertion's message goes to the console as `Test "name" failed: ...` because `TestResult` has no message field; `require()` throws "not supported" until J5.7; `pm.request.url` is read-only except by assigning a string. Wired into the app and the CLI (J5.9, D22), with the script hierarchy, imported scripts and collection variables (J5.10, J5.13, J5.14). Not done yet: `require()` (J5.7), the `js-scripts` feature (J5.11), running scripts off the UI thread (J5.15), and the Tests/Console view additions in section 3. In the CLI, a collection variable a pre-request script sets reaches the following requests but not the request that set it.
 
 ## 1. Backend Architecture
 - Engine instantiated per run; `pm` object built from `ScriptInput`; effects collected as in the current `Effect` flow so `ScriptsOutcome::apply_to` keeps working.
@@ -237,10 +259,13 @@ Status: NOT STARTED · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (large
 ## 3. Frontend Integration Requirements
 - Script editor language label JavaScript; Tests tab results (pass or fail with assertion message) and the Console tab already exist; add per-script timing and error line numbers.
 
+### Unsupported (J5 exit criterion)
+Not available in scripts: `pm.sendRequest` (warns, calls its callback with an error), `pm.execution.setNextRequest` and `skipRequest`, `postman.setNextRequest` (warn, ignored), `require()` (throws), `pm.response.to.have.jsonSchema`, `pm.iterationData`, `pm.vault`, `pm.visualizer`, cookie writes (`pm.cookies` reads only), `setTimeout`, `Buffer`, `TextEncoder`, `URL`, `URLSearchParams`, `Intl`, `structuredClone`, and the libraries Postman bundles (`CryptoJS`, lodash `_`, `moment`, `uuid`, `cheerio`, `xml2js`, `tv4`, `ajv`). `btoa` and `atob` exist. `pm.globals` and `pm.variables` last for one script run.
+
 ### Exit criteria
-- [ ] G3 met on a corpus of real Postman scripts
-- [ ] Infinite-loop script aborted by the limit without freezing the UI
-- [ ] Documented list of unsupported `pm.*` APIs
+- [ ] G3 met on a corpus of real Postman scripts (a hand-made fixture with collection, folder and request scripts round trips and runs; no real-world corpus yet, Q7.1)
+- [ ] Infinite-loop script aborted by the limit without freezing the UI (the limit stops it, but the window is held meanwhile: J5.15)
+- [x] Documented list of unsupported `pm.*` APIs
 
 ---
 
@@ -288,6 +313,7 @@ Status: NOT STARTED · Blocks: release · Depends on: all · Est: 2-3 days
 | No outbound traffic except user request | Static guard passes; runtime capture not done (Q7.3) |
 | Postman v2.1 round-trip lossless | Passes on fixtures for variables (with type), scripts, row descriptions, path variables, examples; not yet diffed against a real Postman export; environment `type` not carried (D15) |
 | Postman scripts run unchanged | Not started (J5) |
+| Auth types and inheritance round trip | Passes on fixtures and fuzz; not yet diffed against a real Postman export (Q7 smoke list) |
 | cURL matches Postman | Not started (C6) |
 | Dependency advisories | `cargo audit` shows 2 ignored build-time-only items; `cargo deny check` passes |
 | Old databases upgrade | Tested for migrations 4 and 5 |
@@ -296,25 +322,28 @@ Manual smoke checklist:
 - [ ] Disable the network adapter; launch; import a real Postman collection; run a request against a local server
 - [ ] Open a collection's Variables dialog, add a variable, send a request that uses it
 - [ ] Import a Postman environment file, export it again, and import it a second time
+- [ ] Set a collection's Auth… to a bearer token, send a request that inherits it, then override it on a folder and on one request
+- [ ] Set a request to OAuth 2.0 with client credentials against a local token endpoint, press Get token, send
 - [ ] A collection variable changed by a script is visible on the next request (after J5)
 - [ ] Export, re-import into real Postman (on a machine with internet) and diff
 
 ## Open questions for user
-- Which auth types beyond the current ones: Digest, OAuth 2, AWS Sigv4, Hawk, NTLM? (A4.2)
-- Which `require()` libraries must scripts support? (J5.7)
+- Which `require()` libraries must scripts support? (J5.7) Postman bundles `crypto-js`, lodash, moment, uuid and more; each one needs native code here, so the list should be only what you use
 
-Answered: git remote operations kept (D9), secrets stay unencrypted (D10), dependencies vendored (D5).
+Answered: auth types are OAuth 2.0 only (D16), inheritance is live (D17), git remote operations kept (D9), secrets stay unencrypted (D10), dependencies vendored (D5).
 
 ## Critical files
 - `Cargo.toml`, `deny.toml`, `tests/offline_guard.rs`
 - `vendor/rustman-engine`, `vendor/iced-code-editor`
 - `crates/rustman-core/src/{script.rs,template.rs,dynamic.rs,domain/model.rs,domain/collection.rs,domain/environment.rs,domain/passthrough.rs,domain/group.rs,domain/resolved.rs}`
 - `crates/rustman-formats/src/import/{postman.rs,postman_environment.rs}`, `crates/rustman-formats/src/curl/`
+- `crates/rustman-core/src/domain/{oauth2.rs,group.rs}`, `crates/rustman-git/src/vcs/secrets.rs`
 - `crates/rustman-http/src/{auth.rs,transport.rs}`
-- `crates/rustman-script/src/lib.rs` (replace or complement with the new `rustman-js`)
+- `crates/rustman-js/src/{lib.rs,prelude.js}`, `crates/rustman-js/tests/pm.rs`
 - `crates/rustman-store/src/{schema.rs,collections.rs}`
 - `crates/rustman-cli/src/main.rs`
 - `src/app/{request_ops.rs,scripting.rs,tree.rs}`, `src/app/update/{import.rs,import/clash.rs,sidebar/variables_dialog.rs}`
+- `src/ui/layout/dialogs/{variables.rs,auth.rs}`, `src/app/update/sidebar/auth_dialog.rs`, `src/ui/request/auth.rs`
 - `src/ui/layout/dialogs/variables.rs`, `src/ui/sidebar/environments/mod.rs`
 - `src/golden_tests.rs`, `tests/fixtures/golden/`, `crates/rustman-formats/tests/fixtures/`
 - `docs/SECURITY_AUDIT.md`

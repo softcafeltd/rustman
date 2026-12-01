@@ -75,6 +75,7 @@ fn apply(conn: &Connection, change: &Change) -> Result<(), DbError> {
         Change::DeleteCollection { id } => collections::delete(conn, id),
         Change::AddGroup(group) => groups::insert(conn, group),
         Change::RenameGroup { id, name } => groups::rename(conn, id, name),
+        Change::SetGroupAuth { id, auth } => groups::set_auth(conn, id, auth),
         Change::PlaceGroup {
             id,
             parent_id,

@@ -89,7 +89,29 @@
                     "variables": "{\n  \"id\": \"42\"\n}"
                   }
                 }
-              }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.environment.set(\"started\", String(Date.now()));",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"ok\", () => pm.response.to.have.status(200));",
+                      ""
+                    ]
+                  }
+                }
+              ]
             },
             {
               "name": "Upload image",
@@ -125,14 +147,14 @@
                     {
                       "key": "caption",
                       "value": "Front view",
-                      "type": "text",
-                      "disabled": false
+                      "disabled": false,
+                      "type": "text"
                     },
                     {
                       "key": "image",
                       "value": "",
-                      "type": "file",
                       "disabled": true,
+                      "type": "file",
                       "src": "front.png",
                       "contentType": "image/png"
                     }

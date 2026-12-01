@@ -2,6 +2,7 @@
 
 use crate::domain::collection::SavedRequest;
 use crate::domain::group::{ImportedCollection, ImportedGroup};
+use crate::domain::model::AuthSettings;
 use crate::domain::variable::{Variable, VariableKind};
 use crate::template::is_only_placeholders;
 
@@ -34,6 +35,9 @@ pub fn strip_secrets(request: &mut SavedRequest) {
         &mut request.api_key_value,
         &mut request.jwt_secret,
         &mut request.cookie_string,
+        &mut request.oauth2.access_token,
+        &mut request.oauth2.client_secret,
+        &mut request.oauth2.password,
     ];
     let cookies = request.cookies.iter_mut().map(|row| &mut row.value);
     let headers = request
@@ -46,6 +50,26 @@ pub fn strip_secrets(request: &mut SavedRequest) {
         })
         .map(|row| &mut row.value);
     for value in auth.into_iter().chain(cookies).chain(headers) {
+        if is_secret_value(value) {
+            value.clear();
+        }
+    }
+}
+
+/// Blanks the credentials of every scheme `auth` holds, as [`strip_secrets`]
+/// does for a request.
+pub fn strip_auth_secrets(auth: &mut AuthSettings) {
+    let values = [
+        &mut auth.bearer.token,
+        &mut auth.basic.pass,
+        &mut auth.api_key.value,
+        &mut auth.jwt.secret,
+        &mut auth.cookie.cookies,
+        &mut auth.oauth2.access_token,
+        &mut auth.oauth2.client_secret,
+        &mut auth.oauth2.password,
+    ];
+    for value in values {
         if is_secret_value(value) {
             value.clear();
         }
@@ -68,11 +92,13 @@ pub fn strip_variable_secrets(variables: &mut [Variable]) {
 /// [`strip_variable_secrets`] for its variables.
 pub fn strip_collection_secrets(collection: &mut ImportedCollection) {
     strip_variable_secrets(&mut collection.collection.variables);
+    strip_auth_secrets(&mut collection.collection.auth);
     collection.requests.iter_mut().for_each(strip_secrets);
     collection.groups.iter_mut().for_each(strip_group_secrets);
 }
 
 fn strip_group_secrets(group: &mut ImportedGroup) {
+    strip_auth_secrets(&mut group.auth);
     group.requests.iter_mut().for_each(strip_secrets);
     group.groups.iter_mut().for_each(strip_group_secrets);
 }
@@ -167,6 +193,51 @@ mod tests {
             ),
             ("admin", "X-Key", "user-1")
         );
+    }
+
+    #[test]
+    fn oauth2_credentials_are_blanked_but_the_endpoint_and_client_id_stay() {
+        let mut request = SavedRequest::new_in("c".into(), "r".into());
+        request.oauth2.access_token = "tok".into();
+        request.oauth2.client_secret = "shh".into();
+        request.oauth2.password = "{{pw}}".into();
+        request.oauth2.client_id = "id".into();
+        request.oauth2.token_url = "https://auth.test/token".into();
+
+        strip_secrets(&mut request);
+
+        assert_eq!(request.oauth2.access_token, "");
+        assert_eq!(request.oauth2.client_secret, "");
+        assert_eq!(request.oauth2.password, "{{pw}}");
+        assert_eq!(request.oauth2.client_id, "id");
+        assert_eq!(request.oauth2.token_url, "https://auth.test/token");
+    }
+
+    #[test]
+    fn collection_and_folder_auth_is_stripped_in_a_shared_file() {
+        let mut tree = crate::domain::group::ImportedCollection {
+            collection: crate::domain::collection::Collection::new("c".into()),
+            requests: Vec::new(),
+            groups: vec![ImportedGroup {
+                id: "g".into(),
+                parent_id: "c".into(),
+                parent_is_collection: true,
+                name: "g".into(),
+                sort_order: 0,
+                auth: AuthSettings::default(),
+                requests: Vec::new(),
+                groups: Vec::new(),
+            }],
+        };
+        tree.collection.auth.bearer.token = "root".into();
+        tree.groups[0].auth.basic.pass = "folder".into();
+        tree.groups[0].auth.basic.user = "ada".into();
+
+        strip_collection_secrets(&mut tree);
+
+        assert_eq!(tree.collection.auth.bearer.token, "");
+        assert_eq!(tree.groups[0].auth.basic.pass, "");
+        assert_eq!(tree.groups[0].auth.basic.user, "ada");
     }
 
     #[test]

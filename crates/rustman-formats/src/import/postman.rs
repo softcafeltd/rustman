@@ -6,6 +6,8 @@ use serde_json::{Map, Value, json};
 use rustman_core::domain::{
     collection::{Collection, SavedRequest},
     group::{ImportedCollection, ImportedGroup},
+    model::{AuthKind, AuthSettings as RequestAuth},
+    oauth2::{DEFAULT_HEADER_PREFIX, OAuth2Auth, OAuth2Grant},
     passthrough::Passthrough,
     variable::{Variable, VariableKind},
     request::{
@@ -13,6 +15,7 @@ use rustman_core::domain::{
         reconcile_url_params,
     },
 };
+use rustman_core::script_chain::{Listen, event_script, events_json};
 use rustman_core::text::is_json_document;
 
 use super::{ExportOptions, ImportOutcome};
@@ -378,6 +381,7 @@ struct PostmanAuth {
     basic: Option<AuthSettings>,
     apikey: Option<AuthSettings>,
     jwt: Option<AuthSettings>,
+    oauth2: Option<AuthSettings>,
 }
 
 /// One scheme's settings: v2.1 writes a `[{"key", "value"}]` list, v2.0 a
@@ -440,13 +444,12 @@ fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
         warnings: Vec::new(),
         passthrough: Passthrough::default(),
     };
-    let root_auth = importer.auth(file.auth.as_ref(), &Auth::None, &collection.name);
+    collection.auth = importer
+        .auth(file.auth.as_ref(), &collection.name)
+        .unwrap_or_default();
     // Folders become groups, so the imported tree matches what the user sees
     // in Postman.
-    let root = Parent {
-        group_id: None,
-        auth: &root_auth,
-    };
+    let root = Parent { group_id: None };
     let (requests, groups) = importer.items(root, &file.item);
     let mut passthrough = importer.passthrough;
     passthrough.info = file.info.extra;
@@ -464,25 +467,49 @@ fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
     (converted, warnings)
 }
 
+/// Moves a request's pre-request and test scripts out of its kept fields
+/// into the request's own script fields, where they are edited and run.
+/// Events of other kinds, and disabled ones, stay kept.
+fn take_request_scripts(kept: &mut Map<String, Value>, req: &mut SavedRequest) {
+    let Some(events) = kept.get("event").cloned() else {
+        return;
+    };
+    if let Some(source) = event_script(&events, Listen::PreRequest) {
+        req.pre_request_script = source;
+    }
+    if let Some(source) = event_script(&events, Listen::Test) {
+        req.test_script = source;
+    }
+    let left: Vec<Value> = events
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|event| !is_enabled_script_event(event))
+        .cloned()
+        .collect();
+    if left.is_empty() {
+        kept.remove("event");
+    } else {
+        kept.insert("event".to_owned(), Value::Array(left));
+    }
+}
+
+fn is_enabled_script_event(event: &Value) -> bool {
+    matches!(
+        event.get("listen").and_then(Value::as_str),
+        Some("prerequest" | "test")
+    ) && event.get("disabled").and_then(Value::as_bool) != Some(true)
+}
+
 /// A warning for what the file holds that is kept for export but that
-/// Rustman does not act on: Postman's JavaScript scripts, and variables set
-/// on a folder or request.
+/// Rustman does not act on: variables set on a folder or request.
 fn kept_but_unused(passthrough: &Passthrough) -> Option<String> {
-    let scripts = usize::from(passthrough.root.contains_key("event"))
-        + passthrough
-            .items
-            .values()
-            .filter(|entry| entry.contains_key("event"))
-            .count();
     let scoped_variables = passthrough
         .items
         .values()
         .filter(|entry| entry.contains_key("variable"))
         .count();
     let mut parts = Vec::new();
-    if scripts > 0 {
-        parts.push(format!("scripts on {scripts} item(s), which are not run"));
-    }
     if scoped_variables > 0 {
         parts.push(format!(
             "variables on {scoped_variables} folder(s) or request(s), which are not applied"
@@ -499,12 +526,11 @@ struct Importer {
     passthrough: Passthrough,
 }
 
-/// Where converted items attach, and the auth they inherit from there.
+/// Where converted items attach.
 #[derive(Clone, Copy)]
 struct Parent<'a> {
     /// The enclosing folder's group id; `None` at the collection root.
     group_id: Option<&'a str>,
-    auth: &'a Auth,
 }
 
 impl Importer {
@@ -538,10 +564,11 @@ impl Importer {
                 .items
                 .insert(id.clone(), folder.extra.clone());
         }
-        let auth = self.auth(folder.auth.as_ref(), parent.auth, &folder.name);
+        let auth = self
+            .auth(folder.auth.as_ref(), &folder.name)
+            .unwrap_or_else(RequestAuth::inheriting);
         let inside = Parent {
             group_id: Some(&id),
-            auth: &auth,
         };
         let (requests, groups) = self.items(inside, &folder.item);
         ImportedGroup {
@@ -549,6 +576,7 @@ impl Importer {
             parent_is_collection: parent.group_id.is_none(),
             name: folder.name.clone(),
             sort_order,
+            auth,
             requests,
             groups,
             id,
@@ -590,9 +618,12 @@ impl Importer {
             .map(|h| key_value(&h.key, &h.value, h.disabled, h.description.as_ref()))
             .collect();
         ImportedBody::from_postman(r.body.as_ref()).apply_to(&mut req);
-        self.auth(r.auth.as_ref(), parent.auth, &item.name)
-            .apply_to(&mut req);
+        match self.auth(r.auth.as_ref(), &item.name) {
+            Some(auth) => req.apply_auth(auth),
+            None => req.auth_type = AuthType::Inherit,
+        }
         let mut kept = item.extra.clone();
+        take_request_scripts(&mut kept, &mut req);
         if !r.extra.is_empty() {
             kept.insert("request".to_owned(), Value::Object(r.extra.clone()));
         }
@@ -602,20 +633,21 @@ impl Importer {
         req
     }
 
-    /// The auth `item` ends up with. A Postman item inherits its parent's
-    /// auth unless it sets its own, so both a missing block and `inherit`
-    /// mean `inherited`.
-    fn auth(&mut self, own: Option<&PostmanAuth>, inherited: &Auth, item: &str) -> Auth {
-        let Some(own) = own.filter(|a| a.kind != "inherit") else {
-            return inherited.clone();
-        };
-        Auth::from_postman(own).unwrap_or_else(|| {
+    /// The auth `item` sets itself, or `None` when it inherits its parent's:
+    /// both a missing block and `inherit` mean that in Postman.
+    fn auth(&mut self, own: Option<&PostmanAuth>, item: &str) -> Option<RequestAuth> {
+        let own = own.filter(|a| a.kind != "inherit")?;
+        let Some(parsed) = ParsedAuth::from_postman(own) else {
             self.warnings.push(format!(
                 "\"{item}\" uses {} auth, which Rustman can't send, so it was imported without auth",
                 own.kind
             ));
-            Auth::None
-        })
+            return Some(RequestAuth::default());
+        };
+        if let Some(note) = parsed.note {
+            self.warnings.push(format!("\"{item}\" {note}"));
+        }
+        Some(parsed.auth)
     }
 }
 
@@ -811,32 +843,20 @@ fn raw_body_type(language: Option<&str>, text: &str) -> BodyType {
     }
 }
 
-/// A request's auth once Postman's inheritance is resolved, limited to the
-/// schemes Rustman can send.
-#[derive(Debug, Clone)]
-enum Auth {
-    None,
-    Bearer {
-        token: String,
-    },
-    Basic {
-        user: String,
-        pass: String,
-    },
-    ApiKey {
-        name: String,
-        value: String,
-        location: ApiKeyLocation,
-    },
-    Jwt {
-        secret: String,
-        subject: String,
-    },
+/// An auth block read as Rustman's settings, with a note for what Rustman
+/// could not keep of it.
+struct ParsedAuth {
+    auth: RequestAuth,
+    note: Option<String>,
 }
 
-impl Auth {
+impl ParsedAuth {
+    fn new(auth: RequestAuth) -> Self {
+        Self { auth, note: None }
+    }
+
     /// `auth` as Rustman sends it, or `None` for a scheme it can't send
-    /// (oauth2, digest, awsv4, …).
+    /// (digest, awsv4, …).
     fn from_postman(auth: &PostmanAuth) -> Option<Self> {
         let setting = |settings: &Option<AuthSettings>, key: &str| {
             settings
@@ -844,65 +864,83 @@ impl Auth {
                 .and_then(|s| s.get(key))
                 .unwrap_or_default()
         };
+        let mut settings = RequestAuth::default();
         match auth.kind.as_str() {
-            "noauth" => Some(Self::None),
-            "bearer" => Some(Self::Bearer {
-                token: setting(&auth.bearer, "token"),
-            }),
-            "basic" => Some(Self::Basic {
-                user: setting(&auth.basic, "username"),
-                pass: setting(&auth.basic, "password"),
-            }),
-            "apikey" => Some(Self::ApiKey {
-                name: setting(&auth.apikey, "key"),
-                value: setting(&auth.apikey, "value"),
-                location: if setting(&auth.apikey, "in") == "query" {
+            "noauth" => {}
+            "bearer" => {
+                settings.active = AuthKind::Bearer;
+                settings.bearer.token = setting(&auth.bearer, "token");
+            }
+            "basic" => {
+                settings.active = AuthKind::Basic;
+                settings.basic.user = setting(&auth.basic, "username");
+                settings.basic.pass = setting(&auth.basic, "password");
+            }
+            "apikey" => {
+                settings.active = AuthKind::ApiKey;
+                settings.api_key.name = setting(&auth.apikey, "key");
+                settings.api_key.value = setting(&auth.apikey, "value");
+                settings.api_key.location = if setting(&auth.apikey, "in") == "query" {
                     ApiKeyLocation::Query
                 } else {
                     ApiKeyLocation::Header
-                },
-            }),
-            "jwt" => jwt_from_postman(auth.jwt.as_ref()),
-            _ => None,
+                };
+            }
+            "jwt" => return jwt_from_postman(auth.jwt.as_ref()).map(Self::new),
+            "oauth2" => return oauth2_from_postman(auth.oauth2.as_ref()),
+            _ => return None,
         }
+        Some(Self::new(settings))
     }
+}
 
-    fn apply_to(self, req: &mut SavedRequest) {
-        req.auth_type = match self {
-            Self::None => AuthType::None,
-            Self::Bearer { token } => {
-                req.bearer_token = token;
-                AuthType::Bearer
-            }
-            Self::Basic { user, pass } => {
-                req.basic_user = user;
-                req.basic_pass = pass;
-                AuthType::Basic
-            }
-            Self::ApiKey {
-                name,
-                value,
-                location,
-            } => {
-                req.api_key_name = name;
-                req.api_key_value = value;
-                req.api_key_location = location;
-                AuthType::ApiKey
-            }
-            Self::Jwt { secret, subject } => {
-                req.jwt_secret = secret;
-                req.jwt_subject = subject;
-                AuthType::JwtUser
-            }
-        };
+/// Postman's OAuth 2.0 scheme. Rustman sends the access token in a header
+/// and can fetch one with the client credentials or password grant; a token
+/// sent in the query, or a grant needing a browser, is not representable.
+fn oauth2_from_postman(settings: Option<&AuthSettings>) -> Option<ParsedAuth> {
+    let setting = |key: &str| settings.and_then(|s| s.get(key)).unwrap_or_default();
+    if setting("addTokenTo") == "queryParams" {
+        return None;
     }
+    let grant_type = setting("grant_type");
+    let (grant, note) = match grant_type.as_str() {
+        "client_credentials" => (OAuth2Grant::ClientCredentials, None),
+        "password_credentials" | "password" => (OAuth2Grant::Password, None),
+        "" => (OAuth2Grant::Manual, None),
+        other => (
+            OAuth2Grant::Manual,
+            Some(format!(
+                "uses the {other} OAuth 2.0 grant, which Rustman can't run, so only its access token was kept"
+            )),
+        ),
+    };
+    let header_prefix = match settings.and_then(|s| s.get("headerPrefix")) {
+        Some(prefix) => prefix,
+        None => DEFAULT_HEADER_PREFIX.to_owned(),
+    };
+    let mut auth = RequestAuth {
+        active: AuthKind::OAuth2,
+        ..RequestAuth::default()
+    };
+    auth.oauth2 = OAuth2Auth {
+        grant,
+        access_token: setting("accessToken"),
+        header_prefix,
+        token_url: setting("accessTokenUrl"),
+        client_id: setting("clientId"),
+        client_secret: setting("clientSecret"),
+        scope: setting("scope"),
+        username: setting("username"),
+        password: setting("password"),
+    };
+    Some(ParsedAuth { auth, note })
 }
 
 /// Postman's "JWT Bearer" scheme, when it is in the one shape Rustman signs:
 /// HS256 with a plain-text secret, sent as `Authorization: Bearer`, with no
 /// extra JWT headers and no claim besides `sub`. (`iat` and `exp` may be
 /// there too: Rustman sets those itself when it sends.)
-fn jwt_from_postman(settings: Option<&AuthSettings>) -> Option<Auth> {
+fn jwt_from_postman(settings: Option<&AuthSettings>) -> Option<RequestAuth> {
     let setting = |key: &str, default: &str| {
         settings
             .and_then(|s| s.get(key))
@@ -928,10 +966,13 @@ fn jwt_from_postman(settings: Option<&AuthSettings>) -> Option<Auth> {
         Some(Value::String(subject)) => subject.clone(),
         Some(_) => return None,
     };
-    Some(Auth::Jwt {
-        secret: setting("secret", ""),
-        subject,
-    })
+    let mut auth = RequestAuth {
+        active: AuthKind::Jwt,
+        ..RequestAuth::default()
+    };
+    auth.jwt.secret = setting("secret", "");
+    auth.jwt.subject = subject;
+    Some(auth)
 }
 
 /// `text` as a JSON object; blank text is an empty one.
@@ -965,6 +1006,9 @@ pub fn export(imported: &ImportedCollection, options: ExportOptions) -> String {
         "item".to_owned(),
         Value::Array(export_items(&imported.groups, &imported.requests, passthrough)),
     );
+    if !matches!(collection.auth.active, AuthKind::None | AuthKind::Inherit) {
+        root.insert("auth".to_owned(), export_auth(&collection.auth));
+    }
     if !collection.variables.is_empty() {
         root.insert("variable".to_owned(), Value::Array(export_variables(&collection.variables)));
     }
@@ -1047,6 +1091,9 @@ fn export_group(group: &ImportedGroup, passthrough: &Passthrough) -> Value {
         "item".to_owned(),
         Value::Array(export_items(&group.groups, &group.requests, passthrough)),
     );
+    if group.auth.active != AuthKind::Inherit {
+        item.insert("auth".to_owned(), export_auth(&group.auth));
+    }
     if let Some(kept) = passthrough.item(&group.id) {
         add_missing(&mut item, kept);
     }
@@ -1065,6 +1112,13 @@ fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
         add_missing(&mut request, kept_request);
     }
     item.insert("request".to_owned(), Value::Object(request));
+    let mut events = events_json(&req.pre_request_script, &req.test_script);
+    if let Some(Value::Array(left)) = kept.and_then(|k| k.get("event")) {
+        events.extend(left.iter().cloned());
+    }
+    if !events.is_empty() {
+        item.insert("event".to_owned(), Value::Array(events));
+    }
     if let Some(kept) = kept {
         for (key, value) in kept.iter().filter(|(key, _)| key.as_str() != "request") {
             if !item.contains_key(key) {
@@ -1087,13 +1141,15 @@ fn request_object(req: &SavedRequest) -> Value {
         headers.push(json!({ "key": "Cookie", "value": req.cookie_string, "disabled": false }));
     }
 
-    json!({
-        "auth": export_auth(req),
-        "method": req.method.as_str(),
-        "header": headers,
-        "url": export_url(req),
-        "body": export_body(req),
-    })
+    let mut request = Map::new();
+    if req.auth_type != AuthType::Inherit {
+        request.insert("auth".to_owned(), export_auth(&req.auth_settings()));
+    }
+    request.insert("method".to_owned(), json!(req.method.as_str()));
+    request.insert("header".to_owned(), Value::Array(headers));
+    request.insert("url".to_owned(), export_url(req));
+    request.insert("body".to_owned(), export_body(req));
+    Value::Object(request)
 }
 
 /// `url.raw` holds only the enabled params, so the `query` list is where a
@@ -1187,52 +1243,75 @@ fn export_form(fields: &[FormField]) -> Value {
     json!({ "mode": "formdata", "formdata": rows })
 }
 
-/// The request's auth as a Postman `auth` block. Rustman has no auth
-/// inheritance, so "no auth" is written as `noauth` instead of being left
-/// for Postman to fill from a parent.
-fn export_auth(req: &SavedRequest) -> Value {
+/// `auth` as a Postman `auth` block. An item that inherits has no block at
+/// all, so callers write one only for settings that don't inherit.
+fn export_auth(auth: &RequestAuth) -> Value {
     let setting = |key: &str, value: &str| json!({ "key": key, "value": value, "type": "string" });
-    match req.auth_type {
-        // Cookie auth travels as a header; see `export_request`.
-        AuthType::None | AuthType::Cookie => json!({ "type": "noauth" }),
-        AuthType::Bearer => json!({
+    match auth.active {
+        // Cookie auth travels as a header; see `request_object`.
+        AuthKind::None | AuthKind::Cookie | AuthKind::Inherit => json!({ "type": "noauth" }),
+        AuthKind::Bearer => json!({
             "type": "bearer",
-            "bearer": [setting("token", &req.bearer_token)],
+            "bearer": [setting("token", &auth.bearer.token)],
         }),
-        AuthType::Basic => json!({
+        AuthKind::Basic => json!({
             "type": "basic",
             "basic": [
-                setting("username", &req.basic_user),
-                setting("password", &req.basic_pass),
+                setting("username", &auth.basic.user),
+                setting("password", &auth.basic.pass),
             ],
         }),
-        AuthType::ApiKey => json!({
+        AuthKind::ApiKey => json!({
             "type": "apikey",
             "apikey": [
-                setting("key", &req.api_key_name),
-                setting("value", &req.api_key_value),
-                setting("in", req.api_key_location.as_str()),
+                setting("key", &auth.api_key.name),
+                setting("value", &auth.api_key.value),
+                setting("in", auth.api_key.location.as_str()),
             ],
         }),
-        // The JWT Rustman signs: HS256, `sub` as the only claim it is given,
-        // sent as a bearer token.
-        AuthType::JwtUser => json!({
+        AuthKind::Jwt => json!({
             "type": "jwt",
             "jwt": [
                 setting("algorithm", "HS256"),
-                setting("secret", &req.jwt_secret),
+                setting("secret", &auth.jwt.secret),
                 { "key": "isSecretBase64Encoded", "value": false, "type": "boolean" },
-                setting("payload", &json!({ "sub": req.jwt_subject }).to_string()),
+                setting("payload", &json!({ "sub": auth.jwt.subject }).to_string()),
                 setting("addTokenTo", "header"),
                 setting("headerPrefix", "Bearer"),
             ],
         }),
+        AuthKind::OAuth2 => {
+            let oauth2 = &auth.oauth2;
+            let mut settings = vec![
+                setting("accessToken", &oauth2.access_token),
+                setting("headerPrefix", &oauth2.header_prefix),
+                setting("addTokenTo", "header"),
+            ];
+            let grant = match oauth2.grant {
+                OAuth2Grant::Manual => None,
+                OAuth2Grant::ClientCredentials => Some("client_credentials"),
+                OAuth2Grant::Password => Some("password_credentials"),
+            };
+            if let Some(grant) = grant {
+                settings.push(setting("grant_type", grant));
+                settings.push(setting("accessTokenUrl", &oauth2.token_url));
+                settings.push(setting("clientId", &oauth2.client_id));
+                settings.push(setting("clientSecret", &oauth2.client_secret));
+                settings.push(setting("scope", &oauth2.scope));
+            }
+            if oauth2.grant == OAuth2Grant::Password {
+                settings.push(setting("username", &oauth2.username));
+                settings.push(setting("password", &oauth2.password));
+            }
+            json!({ "type": "oauth2", "oauth2": settings })
+        }
     }
 }
 
 #[cfg(test)]
 mod import_export_tests {
     use super::*;
+    use rustman_core::domain::group::{Group, inherited_auth};
     use rustman_testkit::{blank_request, form_fields, request_variants, sample_collection};
 
     /// Round trips compare every field, credentials included.
@@ -1829,8 +1908,42 @@ mod import_export_tests {
                 r.jwt_algo.as_str(),
             ],
             AuthType::Cookie => vec![r.cookie_string.as_str()],
+            AuthType::OAuth2 => vec![
+                r.oauth2.access_token.as_str(),
+                r.oauth2.header_prefix.as_str(),
+                r.oauth2.grant.as_str(),
+                r.oauth2.token_url.as_str(),
+                r.oauth2.client_id.as_str(),
+                r.oauth2.client_secret.as_str(),
+                r.oauth2.scope.as_str(),
+                r.oauth2.username.as_str(),
+                r.oauth2.password.as_str(),
+            ],
+            AuthType::Inherit => vec![],
         };
         (r.auth_type.clone(), settings)
+    }
+
+    fn strs(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_owned()).collect()
+    }
+
+    /// What `r` sends once its inheritance is resolved against the folders
+    /// above it and the collection.
+    fn sent_auth(ic: &ImportedCollection, r: &SavedRequest) -> (AuthKind, Vec<String>) {
+        let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
+        let parent = inherited_auth(&ic.collection, &groups, r.group_id.as_deref());
+        let auth = r.auth_settings().resolved_against(&parent);
+        let values = match auth.active {
+            AuthKind::None | AuthKind::Inherit => vec![],
+            AuthKind::Bearer => strs(&[&auth.bearer.token]),
+            AuthKind::Basic => strs(&[&auth.basic.user, &auth.basic.pass]),
+            AuthKind::ApiKey => strs(&[&auth.api_key.name, &auth.api_key.value]),
+            AuthKind::Jwt => strs(&[&auth.jwt.secret, &auth.jwt.subject]),
+            AuthKind::Cookie => strs(&[&auth.cookie.cookies]),
+            AuthKind::OAuth2 => strs(&[&auth.oauth2.access_token, &auth.oauth2.header_prefix]),
+        };
+        (auth.active, values)
     }
 
     #[test]
@@ -1850,6 +1963,8 @@ mod import_export_tests {
             AuthType::Basic,
             AuthType::ApiKey,
             AuthType::JwtUser,
+            AuthType::OAuth2,
+            AuthType::Inherit,
         ] {
             assert!(covered.contains(&auth), "{auth:?} not exercised");
         }
@@ -1877,12 +1992,14 @@ mod import_export_tests {
     fn auth_is_inherited_from_the_collection_and_folders() {
         let ic = storefront();
         let delete = request(&ic, "Delete cart");
+        assert_eq!(delete.auth_type, AuthType::Inherit);
         assert_eq!(
-            (delete.auth_type.clone(), delete.bearer_token.as_str()),
-            (AuthType::Bearer, "{{token}}"),
+            sent_auth(&ic, delete),
+            (AuthKind::Bearer, strs(&["{{token}}"])),
             "no auth of its own: the collection's applies"
         );
-        assert_eq!(request(&ic, "Health").auth_type, AuthType::Bearer);
+        assert_eq!(request(&ic, "Health").auth_type, AuthType::Inherit);
+        assert_eq!(sent_auth(&ic, request(&ic, "Health")).0, AuthKind::Bearer);
         assert_eq!(
             request(&ic, "Login").auth_type,
             AuthType::None,
@@ -1911,17 +2028,24 @@ mod import_export_tests {
             ]
         }"#;
         let ic = import_one(text);
+        assert_eq!(ic.collection.auth.active, AuthKind::Bearer);
+        let admin = group(&ic.groups, "Admin");
+        assert_eq!(admin.auth.active, AuthKind::Basic);
+        assert_eq!(group(&admin.groups, "Public").auth.active, AuthKind::None);
+        for name in ["Silent", "Explicit", "Root", "Open"] {
+            assert_eq!(request(&ic, name).auth_type, AuthType::Inherit, "{name}");
+        }
         for name in ["Silent", "Explicit"] {
             assert_eq!(
-                active_auth(request(&ic, name)),
-                (AuthType::Basic, vec!["admin", "pw"]),
+                sent_auth(&ic, request(&ic, name)),
+                (AuthKind::Basic, strs(&["admin", "pw"])),
                 "{name}"
             );
         }
-        assert_eq!(request(&ic, "Open").auth_type, AuthType::None);
+        assert_eq!(sent_auth(&ic, request(&ic, "Open")).0, AuthKind::None);
         assert_eq!(
-            active_auth(request(&ic, "Root")),
-            (AuthType::Bearer, vec!["root-token"])
+            sent_auth(&ic, request(&ic, "Root")),
+            (AuthKind::Bearer, strs(&["root-token"]))
         );
     }
 
@@ -1929,10 +2053,152 @@ mod import_export_tests {
     fn v2_0_auth_settings_given_as_an_object_import() {
         let ic = import_one(&fixture("postman-v2.0-users.json"));
         assert_eq!(
-            active_auth(request(&ic, "Create user")),
-            (AuthType::Basic, vec!["admin", "hunter2"])
+            sent_auth(&ic, request(&ic, "Create user")),
+            (AuthKind::Basic, strs(&["admin", "hunter2"]))
         );
-        assert_eq!(request(&ic, "Get user").auth_type, AuthType::None);
+        assert_eq!(sent_auth(&ic, request(&ic, "Get user")).0, AuthKind::None);
+    }
+
+    #[test]
+    fn collection_and_folder_auth_survive_export_and_import() {
+        let mut ic = sample_collection();
+        ic.collection.auth.active = AuthKind::Bearer;
+        ic.collection.auth.bearer.token = "root".into();
+        ic.groups[0].auth.active = AuthKind::Basic;
+        ic.groups[0].auth.basic.user = "ada".into();
+        ic.groups[0].auth.basic.pass = "pw".into();
+        ic.groups[0].groups[0].auth = RequestAuth::default();
+        for r in &mut ic.requests {
+            r.auth_type = AuthType::Inherit;
+        }
+
+        let text = export(&ic, WITH_SECRETS);
+        let json: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["auth"]["type"], "bearer");
+        let catalog = json["item"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "Catalog")
+            .unwrap();
+        assert_eq!(catalog["auth"]["type"], "basic");
+        let empty = json["item"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["name"] == "Empty folder")
+            .unwrap();
+        assert!(
+            empty.get("auth").is_none(),
+            "an inheriting folder has no block"
+        );
+
+        let back = import_one(&text);
+        assert_eq!(back.collection.auth.bearer.token, "root");
+        let catalog = group(&back.groups, "Catalog");
+        assert_eq!(catalog.auth.basic.user, "ada");
+        assert_eq!(
+            group(&catalog.groups, "Products").auth.active,
+            AuthKind::None
+        );
+        assert!(group(&back.groups, "Empty folder").auth.is_inheriting());
+        assert!(
+            back.requests
+                .iter()
+                .all(|r| r.auth_type == AuthType::Inherit)
+        );
+    }
+
+    #[test]
+    fn a_request_that_inherits_is_exported_without_an_auth_block() {
+        let mut req = blank_request("r", "Inherits");
+        req.auth_type = AuthType::Inherit;
+        let json: Value = serde_json::from_str(&export(&collection_of(req), WITH_SECRETS)).unwrap();
+        assert!(json["item"][0]["request"].get("auth").is_none());
+    }
+
+    #[test]
+    fn oauth2_grants_rustman_can_run_import_with_their_settings() {
+        let text = r#"{
+            "info": {"name": "OAuth"},
+            "item": [
+                {"name": "Machine", "request": {"url": "https://example.invalid/a", "auth": {
+                    "type": "oauth2", "oauth2": [
+                        {"key": "grant_type", "value": "client_credentials"},
+                        {"key": "accessTokenUrl", "value": "https://auth.invalid/token"},
+                        {"key": "clientId", "value": "id"},
+                        {"key": "clientSecret", "value": "{{secret}}"},
+                        {"key": "scope", "value": "read"},
+                        {"key": "accessToken", "value": "cached"},
+                        {"key": "headerPrefix", "value": "Token"},
+                        {"key": "addTokenTo", "value": "header"}
+                    ]
+                }}},
+                {"name": "User", "request": {"url": "https://example.invalid/b", "auth": {
+                    "type": "oauth2", "oauth2": [
+                        {"key": "grant_type", "value": "password_credentials"},
+                        {"key": "username", "value": "ada"},
+                        {"key": "password", "value": "pw"}
+                    ]
+                }}}
+            ]
+        }"#;
+        let (ic, warnings) = convert(serde_json::from_str(text).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let machine = &request(&ic, "Machine").oauth2;
+        assert_eq!(machine.grant, OAuth2Grant::ClientCredentials);
+        assert_eq!(
+            (
+                machine.token_url.as_str(),
+                machine.client_id.as_str(),
+                machine.client_secret.as_str(),
+                machine.scope.as_str(),
+                machine.access_token.as_str(),
+                machine.header_prefix.as_str()
+            ),
+            (
+                "https://auth.invalid/token",
+                "id",
+                "{{secret}}",
+                "read",
+                "cached",
+                "Token"
+            )
+        );
+        let user = request(&ic, "User");
+        assert_eq!(user.auth_type, AuthType::OAuth2);
+        assert_eq!(user.oauth2.grant, OAuth2Grant::Password);
+        assert_eq!(user.oauth2.header_prefix, "Bearer");
+        assert_eq!(
+            (user.oauth2.username.as_str(), user.oauth2.password.as_str()),
+            ("ada", "pw")
+        );
+    }
+
+    #[test]
+    fn an_oauth2_grant_needing_a_browser_keeps_only_the_token_and_says_so() {
+        let text = r#"{
+            "info": {"name": "OAuth"},
+            "item": [{"name": "Browser", "request": {"url": "https://example.invalid", "auth": {
+                "type": "oauth2", "oauth2": [
+                    {"key": "grant_type", "value": "authorization_code"},
+                    {"key": "accessToken", "value": "kept"}
+                ]
+            }}}]
+        }"#;
+        let (ic, warnings) = convert(serde_json::from_str(text).unwrap());
+        let got = request(&ic, "Browser");
+        assert_eq!(got.auth_type, AuthType::OAuth2);
+        assert_eq!(
+            (got.oauth2.grant, got.oauth2.access_token.as_str()),
+            (OAuth2Grant::Manual, "kept")
+        );
+        assert_eq!(
+            warnings,
+            [
+                "\"Browser\" uses the authorization_code OAuth 2.0 grant, which Rustman can't run, so only its access token was kept"
+            ]
+        );
     }
 
     #[test]
@@ -1965,7 +2231,10 @@ mod import_export_tests {
             "info": {"name": "Odd auth"},
             "item": [
                 {"name": "OAuth", "request": {"url": "https://example.invalid", "auth": {
-                    "type": "oauth2", "oauth2": [{"key": "accessToken", "value": "t"}]
+                    "type": "oauth2", "oauth2": [
+                        {"key": "accessToken", "value": "t"},
+                        {"key": "addTokenTo", "value": "queryParams"}
+                    ]
                 }}},
                 {"name": "Signed", "auth": {"type": "awsv4"}, "item": [
                     {"name": "Inside", "request": "https://example.invalid/s3"}
@@ -1980,11 +2249,11 @@ mod import_export_tests {
         }"#;
         let (ic, warnings) = convert(serde_json::from_str(text).unwrap());
         assert_eq!(ic.all_requests().len(), 4);
-        assert!(
-            ic.all_requests()
-                .iter()
-                .all(|r| r.auth_type == AuthType::None)
-        );
+        for name in ["OAuth", "RS256", "Claims"] {
+            assert_eq!(request(&ic, name).auth_type, AuthType::None, "{name}");
+        }
+        assert_eq!(group(&ic.groups, "Signed").auth.active, AuthKind::None);
+        assert_eq!(request(&ic, "Inside").auth_type, AuthType::Inherit);
         let dropped = |item: &str, kind: &str| {
             format!(
                 "\"{item}\" uses {kind} auth, which Rustman can't send, so it was imported without auth"
@@ -2206,9 +2475,15 @@ mod import_export_tests {
 
         let get = folder.requests.iter().find(|r| r.name == "Get order").unwrap();
         let get_kept = kept.item(&get.id).expect("the request keeps its fields");
-        for key in ["event", "protocolProfileBehavior", "response", "id"] {
+        for key in ["protocolProfileBehavior", "response", "id"] {
             assert!(get_kept.contains_key(key), "{key}");
         }
+        assert!(!get_kept.contains_key("event"), "the request's script moved to its own field");
+        assert_eq!(
+            get.test_script,
+            "const body = pm.response.json();
+pm.environment.set('last_order', body.id);"
+        );
         assert_eq!(get_kept["request"]["description"], "Fetch one order");
 
         let create = folder.requests.iter().find(|r| r.name == "Create order").unwrap();
@@ -2216,7 +2491,7 @@ mod import_export_tests {
 
         assert_eq!(
             outcome.warnings,
-            ["Kept for export: scripts on 3 item(s), which are not run; variables on 1 folder(s) or request(s), which are not applied"]
+            ["Kept for export: variables on 1 folder(s) or request(s), which are not applied"]
         );
     }
 

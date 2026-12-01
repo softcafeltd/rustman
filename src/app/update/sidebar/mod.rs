@@ -1,3 +1,4 @@
+mod auth_dialog;
 mod delete;
 mod environments;
 mod folder_dialog;
@@ -22,6 +23,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::HistoryRequestLoaded(result) => history::loaded(state, result),
         SidebarMsg::FolderDialog(msg) => return folder_dialog::handle(state, msg),
         SidebarMsg::VariablesDialog(msg) => return variables_dialog::handle(state, msg),
+        SidebarMsg::AuthDialog(msg) => return auth_dialog::handle(state, msg),
         SidebarMsg::ClearHistory => {
             state.history.clear();
             if let Some(store) = &state.store {

@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use crate::domain::environment::AppEnvironment;
 use crate::domain::headers::Headers;
-use crate::domain::model::{Request, Scripts};
+use crate::domain::model::Request;
 use crate::domain::resolved::ResolvedRequest;
 use crate::domain::response::{HttpResponse, Redirect};
-use crate::script::{ScriptHost, ScriptsOutcome, prepare, run_tests};
+use crate::script::{ScriptChain, ScriptHost, ScriptsOutcome, prepare, run_tests};
 
 /// How a request is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,18 +153,19 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         }
     }
 
-    /// Runs `request` the whole way: the pre-request scripts (`global`'s,
+    /// Runs `request` the whole way: the pre-request scripts (`pre`'s chain,
     /// then the request's), the send with what they changed and the
     /// environment as they left it, then the test scripts against the
     /// response, a failed one included.
     pub async fn run(
         &self,
         host: &impl ScriptHost,
-        global: &Scripts,
+        pre: &ScriptChain,
+        test: &ScriptChain,
         mut request: Request,
         mut env: Option<&mut AppEnvironment>,
     ) -> Run {
-        let pre_request = prepare(host, &global.pre_request, &mut request, env.as_deref_mut());
+        let pre_request = prepare(host, pre, &mut request, env.as_deref_mut());
         if pre_request.error.is_some() {
             return Run {
                 request,
@@ -174,7 +175,7 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
             };
         }
         let response = HttpResponse::from(self.execute(request.resolve(env.as_deref())).await);
-        let tests = run_tests(host, &global.test, &request, &response, env);
+        let tests = run_tests(host, test, &request, &response, env);
         Run {
             request,
             pre_request,
@@ -445,13 +446,10 @@ mod tests {
         let mut request: Request = SavedRequest::new_in("c".into(), "r".into()).into();
         request.url = "x.io/{{token}}".into();
         request.scripts.test = "own test".into();
-        let global = Scripts {
-            pre_request: "global".into(),
-            test: String::new(),
-        };
+        let pre = ScriptChain::single("Global pre-request script", "global");
         let mut env = env();
 
-        let run = block_on(runner.run(&host, &global, request, Some(&mut env)));
+        let run = block_on(runner.run(&host, &pre, &ScriptChain::default(), request, Some(&mut env)));
 
         assert_eq!(*runner.transport.sent.borrow(), ["https://x.io/new"]);
         assert_eq!(run.response.map(|r| r.status), Some(200));
@@ -473,7 +471,7 @@ mod tests {
         request.scripts.pre_request = "fail".into();
         request.scripts.test = "never".into();
 
-        let run = block_on(runner.run(&FakeHost::default(), &Scripts::default(), request, None));
+        let run = block_on(runner.run(&FakeHost::default(), &ScriptChain::default(), &ScriptChain::default(), request, None));
 
         assert!(runner.transport.sent.borrow().is_empty());
         assert!(run.response.is_none());

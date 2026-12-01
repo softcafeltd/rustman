@@ -5,17 +5,20 @@ mod args;
 mod report;
 mod source;
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::environment::layered;
-use rustman_core::domain::variable::Variable;
+use rustman_core::domain::group::{Group, ImportedCollection, inherited_auth};
+use rustman_core::domain::variable::{Variable, apply_script_changes};
+use rustman_core::script_chain::{Listen, build_chain};
 use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{ReqwestTransport, TlsOptions, try_build_client};
-use rustman_script::Engine;
+use rustman_js::JsHost;
 
 use crate::args::{Command, RunOptions, USAGE};
 use crate::report::Outcome;
@@ -53,7 +56,7 @@ struct Scripting {
 impl ScriptHost for Scripting {
     fn run(&self, source: &str, input: ScriptInput) -> Result<Vec<Effect>, ScriptError> {
         if self.enabled {
-            Engine.run(source, input)
+            JsHost.run(source, input)
         } else {
             Ok(Vec::new())
         }
@@ -64,12 +67,13 @@ impl ScriptHost for Scripting {
 /// how many failed.
 fn run(options: &RunOptions) -> Result<usize, String> {
     let loaded = source::load(options)?;
-    let requests: Vec<(&SavedRequest, &[Variable])> = loaded
+    let requests: Vec<(&SavedRequest, &ImportedCollection)> = loaded
         .collections
         .iter()
         .flat_map(|ic| {
-            let variables = ic.collection.variables.as_slice();
-            ic.all_requests().into_iter().map(move |request| (request, variables))
+            ic.all_requests()
+                .into_iter()
+                .map(move |request| (request, ic))
         })
         .filter(|(r, _)| {
             options
@@ -108,14 +112,35 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     let mut env = loaded.env;
     let mut out = io::stdout().lock();
     let mut outcomes = Vec::with_capacity(requests.len());
-    for (saved, collection_variables) in requests {
-        let request = Request::from(saved.clone());
-        let mut scope = layered(collection_variables, Some(&env)).unwrap_or_else(|| env.clone());
+    let mut collection_vars: HashMap<String, Vec<Variable>> = HashMap::new();
+    for (saved, ic) in requests {
+        let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
+        let parent_auth = inherited_auth(&ic.collection, &groups, saved.group_id.as_deref());
+        let mut request = Request::from(saved.clone());
+        request.auth = request.auth.resolved_against(&parent_auth);
+        let vars = collection_vars
+            .entry(ic.collection.id.clone())
+            .or_insert_with(|| ic.collection.variables.clone());
+        let mut collection = ic.collection.clone();
+        collection.variables.clone_from(vars);
+        let group_id = saved.group_id.as_deref();
+        let chain = |global: &str, listen| build_chain(global, &collection, &groups, group_id, listen);
+        let pre = chain(&loaded.global.pre_request, Listen::PreRequest);
+        let test = chain(&loaded.global.test, Listen::Test);
+        let mut scope =
+            layered(&collection.variables, Some(&env)).unwrap_or_else(|| env.clone());
         let before = scope.variables.clone();
-        let run = runtime.block_on(runner.run(&host, &loaded.global, request, Some(&mut scope)));
+        let run = runtime.block_on(runner.run(&host, &pre, &test, request, Some(&mut scope)));
+        apply_script_changes(vars, &run.pre_request.collection_vars);
+        apply_script_changes(vars, &run.tests.collection_vars);
         let url = run.request.resolve(Some(&scope)).full_url();
-        env.variables
-            .extend(scope.variables.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())));
+        env.variables.extend(
+            scope
+                .variables
+                .iter()
+                .filter(|(k, v)| before.get(*k) != Some(*v))
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
         let outcome = Outcome::new(&saved.name, url, run);
         if !options.json {
             report::line(&mut out, &outcome).map_err(output_error)?;

@@ -1,17 +1,24 @@
 use std::time::Duration;
 
 use iced::Task;
+use tokio_util::sync::CancellationToken;
 use rustman_core::run::{Runner, SendOptions};
-use rustman_core::script::prepare;
+use rustman_core::script::{ScriptChain, prepare};
+use rustman_core::script_chain::{Listen, build_chain};
 use rustman_core::store::{Change, WorkspaceStore};
 
 use crate::{
     domain::collection::SavedRequest,
+    domain::group::inherited_auth,
+    domain::model::{AuthKind, Request},
+    domain::environment::AppEnvironment,
+    domain::oauth2::{OAuth2Auth, parse_token_response},
+    domain::resolved::ResolvedRequest,
     jobs::JobKind,
     message::{AppMsg, FormatTarget, Message},
     services::http::{HttpResult, ReqwestTransport},
     services::format,
-    state::tabs::RequestTabState,
+    state::tabs::{RequestTabState, TokenFetch},
 };
 
 
@@ -60,12 +67,19 @@ fn fail_before_sending(state: &mut AppState, error: String) {
 /// has to touch its state: the pre-request scripts run here, the send runs
 /// as a task, and the test scripts run when its result arrives.
 pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
-    let global_script = state.global_pre_request_editor.text();
-    let mut model = state.tabs.active_tab().to_request();
+    let (mut model, chain, collection_id) = {
+        let tab = state.tabs.active_tab();
+        (
+            state.with_inherited_auth(tab, tab.to_request()),
+            state.script_chain(tab, Listen::PreRequest),
+            tab.saved_as.as_ref().map(|(collection_id, _)| collection_id.clone()),
+        )
+    };
     let env = state.environments.iter_mut().find(|e| e.is_active);
     let env_id = env.as_ref().map(|e| e.id.clone());
-    let mut scripts = prepare(&Engine, &global_script, &mut model, env);
+    let mut scripts = prepare(&Engine, &chain, &mut model, env);
     scripting::save_env_changes(state, env_id.as_deref(), &scripts);
+    scripting::save_collection_changes(state, collection_id.as_deref(), &scripts);
     if let Some(error) = scripts.error.take() {
         state.tabs.active_tab_mut().script_error = Some(error.clone());
         fail_before_sending(state, error);
@@ -113,6 +127,122 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
 
 fn send_options(timeout: Duration) -> SendOptions {
     SendOptions { timeout, ..SendOptions::default() }
+}
+
+impl AppState {
+    /// The scripts that run before `tab`'s own in `listen`'s phase: the
+    /// global one, then those of the collection and folders it is saved in.
+    pub(crate) fn script_chain(&self, tab: &RequestTabState, listen: Listen) -> ScriptChain {
+        let global = match listen {
+            Listen::PreRequest => self.global_pre_request_editor.text(),
+            Listen::Test => self.global_test_editor.text(),
+        };
+        let saved = tab.saved_as.as_ref().and_then(|(collection_id, request_id)| {
+            let collection = self.collections.iter().find(|c| &c.id == collection_id)?;
+            let group_id = self
+                .requests
+                .get(collection_id)
+                .and_then(|requests| requests.iter().find(|r| &r.id == request_id))
+                .and_then(|r| r.group_id.as_deref());
+            Some(build_chain(&global, collection, &self.groups, group_id, listen))
+        });
+        saved.unwrap_or_else(|| {
+            let label = match listen {
+                Listen::PreRequest => "Global pre-request script",
+                Listen::Test => "Global test script",
+            };
+            ScriptChain::single(label, &global)
+        })
+    }
+
+    /// `request` with the auth it inherits filled in from its folders and
+    /// collection. A tab that was never saved has no parent, so inheriting
+    /// sends nothing.
+    pub(crate) fn with_inherited_auth(&self, tab: &RequestTabState, mut request: Request) -> Request {
+        if request.auth.active != AuthKind::Inherit {
+            return request;
+        }
+        let parent = tab
+            .saved_as
+            .as_ref()
+            .and_then(|(collection_id, request_id)| {
+                let collection = self.collections.iter().find(|c| &c.id == collection_id)?;
+                let group_id = self
+                    .requests
+                    .get(collection_id)
+                    .and_then(|requests| requests.iter().find(|r| &r.id == request_id))
+                    .and_then(|r| r.group_id.as_deref());
+                Some(inherited_auth(collection, &self.groups, group_id))
+            })
+            .unwrap_or_default();
+        request.auth = request.auth.resolved_against(&parent);
+        request
+    }
+}
+
+pub(crate) struct TokenCall {
+    request: ResolvedRequest<'static>,
+    runner: Runner<ReqwestTransport>,
+}
+
+impl TokenCall {
+    pub(crate) fn run(
+        self,
+        cancel: CancellationToken,
+        done: impl FnOnce(Result<String, String>) -> Message + Send + 'static,
+    ) -> Task<Message> {
+        let Self { request, runner } = self;
+        Task::perform(
+            async move {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => None,
+                    execution = runner.execute(request) => Some(match execution.outcome {
+                        Ok(response) => parse_token_response(response.status, &response.body)
+                            .map_err(|error| error.to_string()),
+                        Err(error) => Err(error.to_string()),
+                    }),
+                }
+            },
+            move |outcome| match outcome {
+                Some(result) => done(result),
+                None => Message::App(AppMsg::Noop),
+            },
+        )
+    }
+}
+
+pub(crate) fn token_call(
+    state: &mut AppState,
+    oauth2: &OAuth2Auth,
+    env: Option<&AppEnvironment>,
+) -> Result<TokenCall, String> {
+    let request = oauth2.token_request(env).map_err(|error| error.to_string())?;
+    let client = state
+        .http()
+        .map_err(|error| format!("Couldn't set up the HTTP client: {error}"))?
+        .clone();
+    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout()));
+    Ok(TokenCall { request, runner })
+}
+
+pub(crate) fn fetch_oauth2_token(state: &mut AppState) -> Task<Message> {
+    let env = state.effective_env();
+    let oauth2 = state.tabs.active_tab().oauth2.clone();
+    let call = match token_call(state, &oauth2, env.as_ref()) {
+        Ok(call) => call,
+        Err(error) => {
+            state.tabs.active_tab_mut().token_fetch = TokenFetch::Failed(error);
+            return Task::none();
+        }
+    };
+    let tab = state.tabs.active_tab_mut();
+    tab.token_fetch = TokenFetch::Fetching;
+    let (generation, cancel) = tab.jobs.start(JobKind::Token);
+    let tab_id = tab.id.clone();
+    call.run(cancel, move |result| {
+        Message::App(AppMsg::OAuth2TokenFetched { generation, tab_id, result })
+    })
 }
 
 /// Where a saved request lives.
@@ -216,6 +346,63 @@ fn reveal(state: &mut AppState, placement: &Placement) {
 }
 
 #[cfg(test)]
+mod inheritance_tests {
+    use crate::domain::collection::{Collection, SavedRequest};
+    use crate::domain::group::Group;
+    use crate::domain::model::{Auth, AuthKind, AuthSettings};
+    use crate::domain::request::AuthType;
+    use crate::state::tabs::RequestTabState;
+
+    fn bearer(token: &str) -> AuthSettings {
+        let mut auth = AuthSettings { active: AuthKind::Bearer, ..AuthSettings::default() };
+        auth.bearer.token = token.into();
+        auth
+    }
+
+    fn state_with_saved_request(auth_type: AuthType) -> (crate::app::AppState, crate::test_support::TempDir, RequestTabState) {
+        let dir = crate::test_support::TempDir::new("inherit-send");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let mut collection = Collection::new("API".into());
+        collection.auth = bearer("collection");
+        let folder = {
+            let mut group = Group::new(collection.id.clone(), true, "Admin".into(), 0);
+            group.auth = bearer("folder");
+            group
+        };
+        let mut request = SavedRequest::new_in_group(collection.id.clone(), Some(folder.id.clone()), "r".into(), 0);
+        request.auth_type = auth_type;
+        state.requests.insert(collection.id.clone(), vec![request.clone()]);
+        state.collections.push(collection);
+        state.groups.push(folder);
+        (state, dir, RequestTabState::from_saved(&request))
+    }
+
+    fn sent_auth(state: &crate::app::AppState, tab: &RequestTabState) -> Auth<String> {
+        state.with_inherited_auth(tab, tab.to_request()).resolve(None).auth
+    }
+
+    #[test]
+    fn a_saved_request_that_inherits_sends_its_folders_auth() {
+        let (state, _dir, tab) = state_with_saved_request(AuthType::Inherit);
+        assert_eq!(sent_auth(&state, &tab), Auth::Bearer { token: "folder".into() });
+    }
+
+    #[test]
+    fn a_request_with_its_own_auth_ignores_the_parents() {
+        let (state, _dir, tab) = state_with_saved_request(AuthType::None);
+        assert_eq!(sent_auth(&state, &tab), Auth::None);
+    }
+
+    #[test]
+    fn a_tab_that_was_never_saved_has_nothing_to_inherit() {
+        let (state, _dir, _) = state_with_saved_request(AuthType::Inherit);
+        let mut tab = RequestTabState::new();
+        tab.auth_type = AuthType::Inherit;
+        assert_eq!(sent_auth(&state, &tab), Auth::None);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -307,8 +494,8 @@ mod tests {
             enabled: true,
             description: String::new(),
         }];
-        tab.pre_request_editor = make_code_editor("set_env(\"token\", \"new\")\nset_body(\"sent\")", "txt");
-        tab.test_editor = make_code_editor("test(\"saw the sent body\", body() == \"sent\")", "txt");
+        tab.pre_request_editor = make_code_editor("pm.environment.set(\"token\", \"new\");\npm.request.body.raw = \"sent\";", "txt");
+        tab.test_editor = make_code_editor("pm.test(\"saw the sent body\", () => pm.expect(pm.request.body.raw).to.equal(\"sent\"));", "txt");
 
         let task = send_request(&mut state);
         complete(&mut state, task);

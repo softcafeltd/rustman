@@ -82,6 +82,7 @@ fn collection() -> (Collection, Vec<SavedRequest>) {
         name: "Shop".into(),
         created_at: 0,
         variables: Vec::new(),
+        auth: Default::default(),
         passthrough: Default::default(),
     };
     let requests = vec![
@@ -144,6 +145,103 @@ fn collection_variables_fill_in_and_a_var_flag_overrides_them() {
     assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
     let sent = heads(&server);
     assert!(sent[0].to_ascii_lowercase().contains("x-token: cli"), "{}", sent[0]);
+}
+
+#[test]
+fn a_request_that_inherits_sends_its_folders_auth_and_a_collection_auth_above_it() {
+    use rustman_core::domain::group::ImportedGroup;
+    use rustman_core::domain::model::{AuthKind, AuthSettings};
+    use rustman_core::domain::request::AuthType;
+
+    let dir = TempDir::new("cli-inherit");
+    let (base, server) = serve();
+    let (mut collection, _) = collection();
+    collection.variables = vec![Variable {
+        id: "b".into(),
+        key: "base".into(),
+        value: base,
+        ..Variable::new_empty()
+    }];
+    collection.auth = AuthSettings {
+        active: AuthKind::Bearer,
+        ..AuthSettings::default()
+    };
+    collection.auth.bearer.token = "from-collection".into();
+    let mut folder_auth = AuthSettings {
+        active: AuthKind::Bearer,
+        ..AuthSettings::default()
+    };
+    folder_auth.bearer.token = "from-folder".into();
+
+    let mut at_root = request(&collection, "Root", "/root", 0);
+    at_root.auth_type = AuthType::Inherit;
+    let mut in_folder = request(&collection, "Folder", "/folder", 0);
+    in_folder.auth_type = AuthType::Inherit;
+    in_folder.group_id = Some("g".into());
+    let mut in_open_folder = request(&collection, "Open", "/open", 0);
+    in_open_folder.auth_type = AuthType::Inherit;
+    in_open_folder.group_id = Some("open".into());
+
+    let group = |id: &str, auth, requests| ImportedGroup {
+        id: id.into(),
+        parent_id: collection.id.clone(),
+        parent_is_collection: true,
+        name: id.into(),
+        sort_order: 0,
+        auth,
+        requests,
+        groups: Vec::new(),
+    };
+    let file = ImportedCollection {
+        requests: vec![at_root],
+        groups: vec![
+            group("g", folder_auth, vec![in_folder]),
+            group("open", AuthSettings::inheriting(), vec![in_open_folder]),
+        ],
+        collection,
+    };
+    let path = dir.path().join("inherit.json");
+    std::fs::write(
+        &path,
+        native_export(
+            &file,
+            ExportOptions {
+                include_secrets: true,
+            },
+        ),
+    )
+    .unwrap();
+
+    let output = cli(&["run", path.to_str().unwrap()]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    let sent: Vec<String> = heads(&server)
+        .iter()
+        .map(|h| h.to_ascii_lowercase())
+        .collect();
+    let auth_of = |path: &str| {
+        sent.iter()
+            .find(|h| h.starts_with(&format!("get {path} ")))
+            .and_then(|h| h.lines().find(|l| l.starts_with("authorization:")))
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        auth_of("/root").as_deref(),
+        Some("authorization: bearer from-collection")
+    );
+    assert_eq!(
+        auth_of("/folder").as_deref(),
+        Some("authorization: bearer from-folder")
+    );
+    assert_eq!(
+        auth_of("/open").as_deref(),
+        Some("authorization: bearer from-collection")
+    );
 }
 
 #[test]
@@ -333,6 +431,47 @@ fn a_postman_collection_runs_too() {
     assert!(stdout(&output).contains("GET Ping"));
 }
 
+#[test]
+fn an_imported_collection_runs_its_collection_folder_and_request_scripts_in_order() {
+    let dir = TempDir::new("cli-postman-scripts");
+    let file = dir.path().join("scripts.json");
+    let script = |listen: &str, line: &str| {
+        format!(r#"{{ "listen": "{listen}", "script": {{ "type": "text/javascript", "exec": [{line:?}] }} }}"#)
+    };
+    let text = format!(
+        r#"{{
+            "info": {{ "name": "S", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" }},
+            "event": [{root}],
+            "item": [{{
+                "name": "Folder",
+                "event": [{folder}],
+                "item": [
+                    {{ "name": "First",
+                       "event": [{own}, {own_test}],
+                       "request": {{ "method": "GET", "url": "{{{{base}}}}/first",
+                                     "header": [{{ "key": "X-Trace", "value": "{{{{trace}}}}" }}] }} }},
+                    {{ "name": "Second",
+                       "request": {{ "method": "GET", "url": "{{{{base}}}}/second",
+                                     "header": [{{ "key": "X-Seen", "value": "{{{{seen}}}}" }}] }} }}
+                ]
+            }}]
+        }}"#,
+        root = script("prerequest", "pm.environment.set('trace', 'c');"),
+        folder = script("prerequest", "pm.environment.set('trace', pm.environment.get('trace') + 'f');"),
+        own = script("prerequest", "pm.environment.set('trace', pm.environment.get('trace') + 'r');"),
+        own_test = script("test", "pm.collectionVariables.set('seen', 'yes');"),
+    );
+    std::fs::write(&file, text).unwrap();
+    let (base, server) = serve();
+
+    let output = cli(&["run", &file.to_string_lossy(), "--var", &format!("base={base}")]);
+
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let sent: Vec<String> = heads(&server).iter().map(|h| h.to_ascii_lowercase()).collect();
+    assert!(sent[0].contains("x-trace: cfr"), "{}", sent[0]);
+    assert!(sent[1].contains("x-seen: yes"), "{}", sent[1]);
+}
+
 /// A file with `Login`, whose test script stores a token, then `Profile`,
 /// which sends it, and whose own test fails.
 fn scripted_file(dir: &TempDir) -> String {
@@ -340,9 +479,9 @@ fn scripted_file(dir: &TempDir) -> String {
     let mut login = request(&collection, "Login", "/login", 0);
     login.headers.clear();
     login.test_script =
-        "set_env(\"token\", \"from-login\")\ntest(\"logged in\", response.status == 200)".into();
+        "pm.environment.set(\"token\", \"from-login\");\npm.test(\"logged in\", () => pm.response.to.have.status(200));".into();
     let mut profile = request(&collection, "Profile", "/profile", 1);
-    profile.test_script = "test(\"is created\", response.status == 201)".into();
+    profile.test_script = "pm.test(\"is created\", () => pm.response.to.have.status(201));".into();
     let path = dir.path().join("scripted.json");
     let file = ImportedCollection {
         collection,
@@ -423,7 +562,7 @@ fn a_saved_collection_runs_the_app_s_global_scripts() {
     saved_workspace(dir.path(), &base);
     let mut store = SqliteStore::open(dir.path()).unwrap();
     store
-        .save_session(&serde_json::json!({ "global_test_script": "test(\"global\", true)" }))
+        .save_session(&serde_json::json!({ "global_test_script": "pm.test(\"global\", () => {})" }))
         .unwrap();
     drop(store);
     let data_dir = dir.path().to_string_lossy().into_owned();

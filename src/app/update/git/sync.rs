@@ -155,6 +155,9 @@ fn apply(state: &mut AppState, mut collections: Vec<ImportedCollection>) {
             .find(|c| c.id == incoming.collection.id)
             .map_or(&[][..], |c| c.variables.as_slice());
         vcs::keep_local_secrets(incoming, local_requests, local_variables);
+        if let Some(local) = state.collections.iter().find(|c| c.id == incoming.collection.id) {
+            vcs::keep_local_auth(incoming, &local.auth, &state.groups);
+        }
     }
     super::apply_sync(state, collections);
 }

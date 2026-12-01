@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use fuzz_support::{Rng, assert_linear, cases, fuzz, long_run, size};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
+use rustman_core::domain::model::AuthSettings;
+use rustman_core::domain::oauth2::{OAuth2Auth, OAuth2Grant};
 use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
@@ -941,8 +943,21 @@ fn random_request(rng: &mut Rng, i: usize) -> SavedRequest {
             AuthType::Bearer,
             AuthType::ApiKey,
             AuthType::JwtUser,
+            AuthType::OAuth2,
+            AuthType::Inherit,
         ])
         .clone();
+    req.oauth2 = OAuth2Auth {
+        grant: *rng.pick(&OAuth2Grant::ALL),
+        access_token: plain(rng),
+        header_prefix: plain(rng),
+        token_url: plain(rng),
+        client_id: plain(rng),
+        client_secret: plain(rng),
+        scope: plain(rng),
+        username: plain(rng),
+        password: plain(rng),
+    };
     req.bearer_token = plain(rng);
     req.basic_user = plain(rng);
     req.basic_pass = plain(rng);
@@ -964,6 +979,7 @@ fn random_collection(rng: &mut Rng) -> ImportedCollection {
         name: plain(rng),
         created_at: 1,
         variables: Vec::new(),
+        auth: Default::default(),
         passthrough: Default::default(),
     };
     let requests = (0..rng.below(4)).map(|i| random_request(rng, i)).collect();
@@ -974,6 +990,7 @@ fn random_collection(rng: &mut Rng) -> ImportedCollection {
             parent_is_collection: true,
             name: plain(rng),
             sort_order: 0,
+            auth: AuthSettings::inheriting(),
             requests: (0..rng.below(3))
                 .map(|i| random_request(rng, 10 + i))
                 .collect(),
@@ -1076,6 +1093,9 @@ fn set_credentials(collection: &mut ImportedCollection, value: &str) {
             &mut request.api_key_value,
             &mut request.jwt_secret,
             &mut request.cookie_string,
+            &mut request.oauth2.access_token,
+            &mut request.oauth2.client_secret,
+            &mut request.oauth2.password,
         ] {
             value.clone_into(field);
         }

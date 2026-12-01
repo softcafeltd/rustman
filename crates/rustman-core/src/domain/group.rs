@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::collection::{Collection, SavedRequest};
+use super::model::{AuthKind, AuthSettings};
 
 /// A folder inside a collection. Groups nest to any depth.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,6 +15,13 @@ pub struct Group {
     pub name: String,
     /// Manual order among siblings; lower sorts first.
     pub sort_order: i64,
+    /// The auth requests and folders inside that inherit it send. A new
+    /// folder inherits from what encloses it.
+    #[serde(
+        default = "AuthSettings::inheriting",
+        skip_serializing_if = "AuthSettings::is_inheriting"
+    )]
+    pub auth: AuthSettings,
 }
 
 impl Group {
@@ -30,6 +38,7 @@ impl Group {
             parent_is_collection,
             name,
             sort_order,
+            auth: AuthSettings::inheriting(),
         }
     }
 }
@@ -42,6 +51,11 @@ pub struct ImportedGroup {
     pub parent_is_collection: bool,
     pub name: String,
     pub sort_order: i64,
+    #[serde(
+        default = "AuthSettings::inheriting",
+        skip_serializing_if = "AuthSettings::is_inheriting"
+    )]
+    pub auth: AuthSettings,
     pub requests: Vec<SavedRequest>,
     pub groups: Vec<ImportedGroup>,
 }
@@ -55,7 +69,33 @@ impl From<&ImportedGroup> for Group {
             parent_is_collection: g.parent_is_collection,
             name: g.name.clone(),
             sort_order: g.sort_order,
+            auth: g.auth.clone(),
         }
+    }
+}
+
+/// The auth a request directly under `group_id` (or under the collection
+/// itself when `None`) inherits: the nearest enclosing folder's that doesn't
+/// inherit in turn, else the collection's. A collection can't inherit, so its
+/// own `Inherit` sends nothing.
+pub fn inherited_auth(
+    collection: &Collection,
+    groups: &[Group],
+    group_id: Option<&str>,
+) -> AuthSettings {
+    let mut next = group_id;
+    for _ in 0..=groups.len() {
+        let Some(group) = next.and_then(|id| groups.iter().find(|g| g.id == id)) else {
+            break;
+        };
+        if group.auth.active != AuthKind::Inherit {
+            return group.auth.clone();
+        }
+        next = (!group.parent_is_collection).then_some(group.parent_id.as_str());
+    }
+    match collection.auth.active {
+        AuthKind::Inherit => AuthSettings::default(),
+        _ => collection.auth.clone(),
     }
 }
 
@@ -130,6 +170,7 @@ fn subtree(
             parent_is_collection: g.parent_is_collection,
             name: g.name.clone(),
             sort_order: g.sort_order,
+            auth: g.auth.clone(),
             requests: direct_requests(requests, &g.id, false),
             groups: subtree(groups, requests, &g.id, false),
         })
@@ -163,7 +204,84 @@ mod tests {
             parent_is_collection,
             name: id.into(),
             sort_order: order,
+            auth: AuthSettings::inheriting(),
         }
+    }
+
+    fn bearer(token: &str) -> AuthSettings {
+        let mut auth = AuthSettings {
+            active: AuthKind::Bearer,
+            ..AuthSettings::default()
+        };
+        auth.bearer.token = token.into();
+        auth
+    }
+
+    #[test]
+    fn a_request_inherits_the_nearest_folder_that_sets_auth() {
+        let mut collection = Collection::new("c".into());
+        collection.id = "c".into();
+        collection.auth = bearer("collection");
+        let mut outer = group("outer", "c", true, 0);
+        let mut inner = group("inner", "outer", false, 0);
+        let deepest = group("deepest", "inner", false, 0);
+
+        let groups = [outer.clone(), inner.clone(), deepest.clone()];
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("deepest")),
+            bearer("collection")
+        );
+        assert_eq!(
+            inherited_auth(&collection, &groups, None),
+            bearer("collection")
+        );
+
+        inner.auth = bearer("inner");
+        let groups = [outer.clone(), inner.clone(), deepest.clone()];
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("deepest")),
+            bearer("inner")
+        );
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("outer")),
+            bearer("collection")
+        );
+
+        outer.auth = AuthSettings::default();
+        let groups = [outer, inner, deepest];
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("outer")),
+            AuthSettings::default()
+        );
+    }
+
+    #[test]
+    fn inheriting_ends_at_the_collection_and_survives_a_cycle() {
+        let mut collection = Collection::new("c".into());
+        collection.auth = AuthSettings::inheriting();
+        let groups = [group("a", "b", false, 0), group("b", "a", false, 0)];
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("a")),
+            AuthSettings::default()
+        );
+        assert_eq!(
+            inherited_auth(&collection, &groups, Some("gone")),
+            AuthSettings::default()
+        );
+    }
+
+    #[test]
+    fn a_folder_that_inherits_is_not_written_and_reads_back_as_inheriting() {
+        let inheriting = group("a", "c", true, 0);
+        let json = serde_json::to_string(&inheriting).unwrap();
+        assert!(!json.contains("auth"), "{json}");
+        let back: Group = serde_json::from_str(&json).unwrap();
+        assert!(back.auth.is_inheriting());
+
+        let mut set = group("b", "c", true, 0);
+        set.auth = bearer("t");
+        let back: Group = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
+        assert_eq!(back.auth, bearer("t"));
     }
 
     fn request(id: &str, group: Option<&str>, order: i64) -> SavedRequest {
@@ -194,6 +312,7 @@ mod tests {
             name: "c".into(),
             created_at: 0,
             variables: Vec::new(),
+            auth: AuthSettings::default(),
             passthrough: Default::default(),
         };
         let tree = ImportedCollection::from_parts(collection, &groups, &requests);

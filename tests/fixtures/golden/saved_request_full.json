@@ -90,6 +90,17 @@
   "jwt_secret": "jwt-signing-secret",
   "jwt_subject": "user-42",
   "jwt_algo": "HS256",
-  "pre_request_script": "env.set(\"started\", now())\n",
-  "test_script": "test(\"ok\", status == 200)\n"
+  "oauth2": {
+    "grant": "ClientCredentials",
+    "access_token": "oauth-token-789",
+    "header_prefix": "Token",
+    "token_url": "https://example.invalid/oauth/token",
+    "client_id": "storefront",
+    "client_secret": "oauth-client-secret",
+    "scope": "products:write",
+    "username": "alice",
+    "password": "oauth-password"
+  },
+  "pre_request_script": "pm.environment.set(\"started\", String(Date.now()));\n",
+  "test_script": "pm.test(\"ok\", () => pm.response.to.have.status(200));\n"
 }

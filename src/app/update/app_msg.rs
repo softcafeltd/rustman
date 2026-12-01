@@ -83,13 +83,22 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let preview = Preview::of(&response);
             tab.set_response(response, timeout_ms);
 
-            let global_test_script = state.global_test_editor.text();
+            let chain = state
+                .tabs
+                .tabs
+                .iter()
+                .find(|t| t.id == tab_id)
+                .map(|t| (state.script_chain(t, rustman_core::script_chain::Listen::Test), t.saved_as.clone()));
+            let Some((chain, saved_as)) = chain else {
+                return Task::none();
+            };
             let env = state.environments.iter_mut().find(|e| Some(&e.id) == env_id.as_ref());
             let Some(response) = state.tabs.tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.response.as_ref()) else {
                 return Task::none();
             };
-            let scripts = run_tests(&Engine, &global_test_script, &request, response, env);
+            let scripts = run_tests(&Engine, &chain, &request, response, env);
             save_env_changes(state, env_id.as_deref(), &scripts);
+            crate::app::scripting::save_collection_changes(state, saved_as.as_ref().map(|(c, _)| c.as_str()), &scripts);
 
             // What was sent, under an id of its own: the tab's id would make
             // every entry from one tab reopen that tab.
@@ -171,6 +180,20 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
                 },
                 Message::App,
             );
+        }
+        AppMsg::OAuth2TokenFetched { generation, tab_id, result } => {
+            if let Some(tab) = state.tabs.get_mut(&tab_id)
+                && tab.jobs.is_current(JobKind::Token, generation)
+            {
+                match result {
+                    Ok(token) => {
+                        tab.oauth2.access_token = token;
+                        tab.modified = true;
+                        tab.token_fetch = crate::state::tabs::TokenFetch::Done;
+                    }
+                    Err(error) => tab.token_fetch = crate::state::tabs::TokenFetch::Failed(error),
+                }
+            }
         }
         AppMsg::ViewerReady {
             generation,
@@ -349,7 +372,7 @@ mod response_tests {
     fn test_scripts_write_to_the_environment_the_request_was_sent_with() {
         let dir = TempDir::new("response-env");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().test_editor = make_code_editor("set_env(\"token\", \"new\")", "txt");
+        state.tabs.active_tab_mut().test_editor = make_code_editor("pm.environment.set(\"token\", \"new\");", "txt");
         state.environments = vec![env("a", true), env("b", false)];
         let (generation, request) = send(&mut state);
         state.environments[0].is_active = false;
@@ -365,14 +388,14 @@ mod response_tests {
     #[ignore = "bench: test-script run per response"]
     fn test_script_run_time() {
         let mut tab = crate::state::tabs::RequestTabState::new();
-        tab.test_editor = make_code_editor("test(\"ok\", status() == 200)", "txt");
+        tab.test_editor = make_code_editor("pm.test(\"ok\", () => pm.response.to.have.status(200))", "txt");
         let request = tab.to_request();
         let response = HttpResponse { status: 200, body: "{}".into(), ..Default::default() };
         let runs = 20;
-        for (label, script) in [("no scripts", ""), ("one global test", "test(\"g\", true)")] {
+        for (label, script) in [("no scripts", ""), ("one global test", "pm.test(\"g\", () => {})")] {
             let start = std::time::Instant::now();
             for _ in 0..runs {
-                std::hint::black_box(run_tests(&Engine, script, &request, &response, None));
+                std::hint::black_box(run_tests(&Engine, &rustman_core::script::ScriptChain::single("Global test script", script), &request, &response, None));
             }
             println!("{label}: {:?} per response", start.elapsed() / runs);
         }

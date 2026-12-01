@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use crate::consts::{VIEWER_PAGE_BYTES, VIEWER_PAGE_LINES};
 use crate::domain::{
     collection::SavedRequest,
+    oauth2::{OAuth2Auth, OAuth2Field},
     request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue},
     response::HttpResponse,
 };
@@ -153,6 +154,8 @@ pub struct RequestTabState {
     pub jwt_secret: String,
     pub jwt_subject: String,
     pub jwt_algo: String,
+    pub oauth2: OAuth2Auth,
+    pub token_fetch: TokenFetch,
     pub pre_request_editor: CodeEditor,
     pub test_editor: CodeEditor,
     pub active_request_tab: crate::message::RequestTab,
@@ -223,6 +226,16 @@ pub struct RequestTabState {
     pub show_basic_pass: bool,
 }
 
+/// Where fetching an OAuth 2.0 access token for a tab stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum TokenFetch {
+    #[default]
+    Idle,
+    Fetching,
+    Done,
+    Failed(String),
+}
+
 /// Identifies the field an edit targets, so a run of keystrokes in one field
 /// coalesces into a single undo entry instead of one per character.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +261,7 @@ pub enum EditKind {
     JwtSecret,
     JwtSubject,
     JwtAlgo,
+    OAuth2(OAuth2Field),
 }
 
 /// A restorable checkpoint of the text-editable request fields. The body is
@@ -272,6 +286,7 @@ pub struct EditSnapshot {
     jwt_secret: String,
     jwt_subject: String,
     jwt_algo: String,
+    oauth2: OAuth2Auth,
     body: Option<Box<BodySnapshot>>,
 }
 
@@ -299,7 +314,7 @@ impl EditSnapshot {
                 .sum();
             b.text.len() + b.graphql_variables.len() + form
         });
-        fields.iter().map(|f| f.len()).sum::<usize>() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
+        fields.iter().map(|f| f.len()).sum::<usize>() + self.oauth2.text_bytes() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
     }
 }
 
@@ -372,6 +387,7 @@ impl RequestTabState {
                     secret: self.jwt_secret.clone(),
                     subject: self.jwt_subject.clone(),
                 },
+                oauth2: self.oauth2.clone(),
             },
             script_cookies: self.cookies.clone(),
             scripts: Scripts {
@@ -429,6 +445,8 @@ impl RequestTabState {
             jwt_secret: String::new(),
             jwt_subject: String::new(),
             jwt_algo: "HS256".to_owned(),
+            oauth2: OAuth2Auth::default(),
+            token_fetch: TokenFetch::Idle,
             pre_request_editor: make_code_editor(text.pre_request_script, "txt"),
             test_editor: make_code_editor(text.test_script, "txt"),
             active_request_tab: crate::message::RequestTab::Params,
@@ -498,6 +516,7 @@ impl RequestTabState {
             jwt_secret: self.jwt_secret.clone(),
             jwt_subject: self.jwt_subject.clone(),
             jwt_algo: self.jwt_algo.clone(),
+            oauth2: self.oauth2.clone(),
             body: None,
         }
     }
@@ -524,6 +543,7 @@ impl RequestTabState {
             jwt_secret: replace(&mut self.jwt_secret, s.jwt_secret),
             jwt_subject: replace(&mut self.jwt_subject, s.jwt_subject),
             jwt_algo: replace(&mut self.jwt_algo, s.jwt_algo),
+            oauth2: replace(&mut self.oauth2, s.oauth2),
             body,
         };
         self.url_editor = text_editor::Content::with_text(&self.url);
@@ -792,6 +812,7 @@ impl RequestTabState {
             jwt_secret: req.jwt_secret.clone(),
             jwt_subject: req.jwt_subject.clone(),
             jwt_algo: req.jwt_algo.clone(),
+            oauth2: req.oauth2.clone(),
             saved_as: Some((req.collection_id.clone(), req.id.clone())),
             ..Self::from_parts(EditorText {
                 url,
@@ -839,6 +860,7 @@ impl RequestTabState {
         self.jobs = old.jobs;
         self.jobs.cancel(JobKind::Format);
         self.show_basic_pass = old.show_basic_pass;
+        self.token_fetch = old.token_fetch;
     }
 
     /// The tab a session snapshot describes, as it was when the app closed.
@@ -866,6 +888,7 @@ impl RequestTabState {
             jwt_secret: snap.jwt_secret,
             jwt_subject: snap.jwt_subject,
             jwt_algo: snap.jwt_algo,
+            oauth2: snap.oauth2,
             saved_as: snap.saved_as,
             active_request_tab: snap.active_request_tab,
             active_response_tab: snap.active_response_tab,
@@ -1363,6 +1386,8 @@ pub struct TabSnapshot {
     pub jwt_subject: String,
     #[serde(default = "default_jwt_algo")]
     pub jwt_algo: String,
+    #[serde(default, skip_serializing_if = "OAuth2Auth::is_default")]
+    pub oauth2: OAuth2Auth,
     pub pre_request_script: String,
     pub test_script: String,
     pub saved_as: Option<(String, String)>,
@@ -1402,6 +1427,7 @@ impl From<&RequestTabState> for TabSnapshot {
             jwt_secret: t.jwt_secret.clone(),
             jwt_subject: t.jwt_subject.clone(),
             jwt_algo: t.jwt_algo.clone(),
+            oauth2: t.oauth2.clone(),
             pre_request_script: t.pre_request_editor.content(),
             test_script: t.test_editor.content(),
             saved_as: t.saved_as.clone(),

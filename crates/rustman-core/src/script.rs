@@ -10,7 +10,7 @@ use std::fmt;
 
 use crate::domain::environment::AppEnvironment;
 use crate::domain::model::{BodyKind, Request};
-use crate::domain::request::KeyValue;
+use crate::domain::request::{HttpMethod, KeyValue, reconcile_url_params};
 use crate::domain::response::HttpResponse;
 
 /// What a script can read.
@@ -24,12 +24,20 @@ pub struct ScriptInput {
     pub body: String,
     pub url: String,
     pub response: Option<ScriptResponse>,
+    pub method: String,
+    /// The request's enabled headers, in both phases (`headers` holds the
+    /// response's in the test phase).
+    pub request_headers: Vec<(String, String)>,
+    pub collection_vars: Vec<(String, String)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScriptResponse {
     pub status: u16,
     pub body: String,
+    pub reason: String,
+    pub time_ms: u64,
+    pub headers: Vec<(String, String)>,
 }
 
 /// Something a script asked for.
@@ -40,6 +48,12 @@ pub enum Effect {
     SetBody(String),
     Test { name: String, passed: bool },
     Log(String),
+    UnsetEnv(String),
+    SetCollectionVar { name: String, value: String },
+    UnsetCollectionVar(String),
+    SetUrl(String),
+    SetMethod(String),
+    RemoveHeader(String),
 }
 
 /// Why a script didn't run to the end, worded for the user.
@@ -59,6 +73,35 @@ impl fmt::Display for ScriptError {
 }
 
 impl Error for ScriptError {}
+
+/// A script that runs before the request's own, with the name errors give it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainScript {
+    pub label: String,
+    pub source: String,
+}
+
+/// The scripts of one phase that run before the request's own (the global
+/// one, then the collection's and its folders'), and the collection's
+/// variables as the scripts see them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptChain {
+    pub scripts: Vec<ChainScript>,
+    pub collection_vars: Vec<(String, String)>,
+}
+
+impl ScriptChain {
+    /// A chain of the one script `source`, labelled `label`.
+    pub fn single(label: &str, source: &str) -> Self {
+        Self {
+            scripts: vec![ChainScript {
+                label: label.to_owned(),
+                source: source.to_owned(),
+            }],
+            collection_vars: Vec::new(),
+        }
+    }
+}
 
 /// Something that runs a script and reports what it asked for.
 pub trait ScriptHost {
@@ -82,6 +125,14 @@ pub struct ScriptsOutcome {
     pub logs: Vec<String>,
     /// Whether a script changed the environment, which then needs saving.
     pub env_changed: bool,
+    /// Collection variables set (`Some`) or unset (`None`), in order, for
+    /// the caller to apply to the collection.
+    pub collection_vars: Vec<(String, Option<String>)>,
+    /// The URL last set, to send to instead of the request's.
+    pub url: Option<String>,
+    pub method: Option<HttpMethod>,
+    /// Headers to take off the outgoing request, in order.
+    pub removed_headers: Vec<String>,
     /// `"<script> error: <why>"` for the script that failed. The scripts
     /// after it didn't run, and its own effects were dropped.
     pub error: Option<String>,
@@ -91,8 +142,21 @@ impl ScriptsOutcome {
     /// Sets the headers the scripts set on `request`, and makes the body
     /// they set the one it sends.
     fn apply_to(&self, request: &mut Request) {
+        for name in &self.removed_headers {
+            request
+                .headers
+                .retain(|row| !(row.enabled && row.key.eq_ignore_ascii_case(name)));
+        }
         for (name, value) in &self.headers {
             set_header(&mut request.headers, name, value);
+        }
+        if let Some(url) = &self.url {
+            let (url, params) = reconcile_url_params(url, &request.params);
+            request.url = url;
+            request.params = params;
+        }
+        if let Some(method) = &self.method {
+            request.method = method.clone();
         }
         if let Some(body) = &self.body {
             request.body.text.clone_from(body);
@@ -142,6 +206,9 @@ impl ScriptInput {
             body: request.resolve(None).body.sent_text(),
             url: request.url.clone(),
             response: None,
+            method: request.method.as_str().to_owned(),
+            request_headers: enabled_pairs(&request.headers),
+            collection_vars: Vec::new(),
         }
     }
 
@@ -186,7 +253,17 @@ impl Sent {
             response: Some(ScriptResponse {
                 status: response.status,
                 body: response.body.clone(),
+                reason: response.status_text.clone(),
+                time_ms: response.duration_ms,
+                headers: response
+                    .headers
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
             }),
+            method: request.method.as_str().to_owned(),
+            request_headers: enabled_pairs(&request.headers),
+            collection_vars: Vec::new(),
         }
     }
 }
@@ -196,11 +273,11 @@ impl Sent {
 /// ready to resolve and send.
 pub fn prepare(
     host: &impl ScriptHost,
-    global: &str,
+    chain: &ScriptChain,
     request: &mut Request,
     env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
-    let outcome = run_pre_request(host, global, request, env);
+    let outcome = run_pre_request(host, chain, request, env);
     if outcome.error.is_none() {
         outcome.apply_to(request);
     }
@@ -211,15 +288,12 @@ pub fn prepare(
 /// the first set.
 fn run_pre_request(
     host: &impl ScriptHost,
-    global: &str,
+    chain: &ScriptChain,
     request: &Request,
     env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
-    let scripts = [
-        ("Global pre-request script", global),
-        ("Pre-request script", request.scripts.pre_request.as_str()),
-    ];
-    run_scripts(host, &scripts, env, |done, env| {
+    let scripts = labelled(chain, "Pre-request script", &request.scripts.pre_request);
+    run_scripts(host, &scripts, &chain.collection_vars, env, |done, env| {
         if done.headers.is_empty() && done.body.is_none() {
             return ScriptInput::pre_request(request, env);
         }
@@ -233,18 +307,15 @@ fn run_pre_request(
 /// `request` is the one that was sent, as [`prepare`] left it.
 pub fn run_tests(
     host: &impl ScriptHost,
-    global: &str,
+    chain: &ScriptChain,
     request: &Request,
     response: &HttpResponse,
     env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
-    let scripts = [
-        ("Global test script", global),
-        ("Test script", request.scripts.test.as_str()),
-    ];
+    let scripts = labelled(chain, "Test script", &request.scripts.test);
     // As sent, before a test script changes a variable it was sent with.
     let sent = Sent::of(request, env.as_deref());
-    run_scripts(host, &scripts, env, |_, env| {
+    run_scripts(host, &scripts, &chain.collection_vars, env, |_, env| {
         sent.input(request, env, response)
     })
 }
@@ -255,12 +326,15 @@ pub fn run_tests(
 fn run_scripts(
     host: &impl ScriptHost,
     scripts: &[(&str, &str)],
+    collection_vars: &[(String, String)],
     mut env: Option<&mut AppEnvironment>,
     mut input: impl FnMut(&ScriptsOutcome, Option<&AppEnvironment>) -> ScriptInput,
 ) -> ScriptsOutcome {
     let mut outcome = ScriptsOutcome::default();
     for (label, source) in scripts.iter().filter(|(_, s)| !s.trim().is_empty()) {
-        let effects = match host.run(source, input(&outcome, env.as_deref())) {
+        let mut script_input = input(&outcome, env.as_deref());
+        script_input.collection_vars = vars_after(collection_vars, &outcome.collection_vars);
+        let effects = match host.run(source, script_input) {
             Ok(effects) => effects,
             Err(e) => {
                 outcome.error = Some(format!("{label} error: {e}"));
@@ -279,10 +353,49 @@ fn run_scripts(
                 Effect::SetBody(body) => outcome.body = Some(body),
                 Effect::Test { name, passed } => outcome.tests.push(TestResult { name, passed }),
                 Effect::Log(text) => outcome.logs.push(text),
+                Effect::UnsetEnv(name) => {
+                    if let Some(env) = env.as_deref_mut()
+                        && env.variables.remove(&name).is_some()
+                    {
+                        outcome.env_changed = true;
+                    }
+                }
+                Effect::SetCollectionVar { name, value } => {
+                    outcome.collection_vars.push((name, Some(value)));
+                }
+                Effect::UnsetCollectionVar(name) => outcome.collection_vars.push((name, None)),
+                Effect::SetUrl(url) => outcome.url = Some(url),
+                Effect::SetMethod(method) => match method.parse() {
+                    Ok(method) => outcome.method = Some(method),
+                    Err(e) => outcome.logs.push(format!("pm.request.method: {e}")),
+                },
+                Effect::RemoveHeader(name) => outcome.removed_headers.push(name),
             }
         }
     }
     outcome
+}
+
+/// The chain's scripts, then the request's own `source` under `own`.
+fn labelled<'a>(chain: &'a ScriptChain, own: &'a str, source: &'a str) -> Vec<(&'a str, &'a str)> {
+    chain
+        .scripts
+        .iter()
+        .map(|s| (s.label.as_str(), s.source.as_str()))
+        .chain(std::iter::once((own, source)))
+        .collect()
+}
+
+/// `vars` with the changes scripts made so far applied in order.
+fn vars_after(vars: &[(String, String)], changes: &[(String, Option<String>)]) -> Vec<(String, String)> {
+    let mut out = vars.to_vec();
+    for (name, value) in changes {
+        out.retain(|(key, _)| key != name);
+        if let Some(value) = value {
+            out.push((name.clone(), value.clone()));
+        }
+    }
+    out
 }
 
 fn env_pairs(env: Option<&AppEnvironment>) -> Vec<(String, String)> {
@@ -359,6 +472,14 @@ pub(crate) mod tests {
         }
     }
 
+    fn pre(source: &str) -> ScriptChain {
+        ScriptChain::single("Global pre-request script", source)
+    }
+
+    fn tst(source: &str) -> ScriptChain {
+        ScriptChain::single("Global test script", source)
+    }
+
     pub(crate) fn env() -> AppEnvironment {
         AppEnvironment {
             id: "e".into(),
@@ -419,7 +540,7 @@ pub(crate) mod tests {
             row("X-Token", "off", false),
         ];
 
-        assert_eq!(prepare(&host, "global", &mut sent, None).error, None);
+        assert_eq!(prepare(&host, &pre("global"), &mut sent, None).error, None);
 
         assert_eq!(
             host.inputs.borrow()[1].1.headers,
@@ -449,7 +570,7 @@ pub(crate) mod tests {
         for kind in [BodyKind::None, BodyKind::Form, BodyKind::Text] {
             let mut sent = request("own", "");
             sent.body.kind = kind;
-            prepare(&host, "global", &mut sent, None);
+            prepare(&host, &pre("global"), &mut sent, None);
             assert_eq!(sent.body.effective(), Body::Text("{\"a\": 1}"), "{kind:?}");
         }
         let mut graphql = request("own", "");
@@ -459,7 +580,7 @@ pub(crate) mod tests {
             ScriptInput::pre_request(&graphql, None).body,
             r#"{"query":"{ me }"}"#
         );
-        prepare(&host, "global", &mut graphql, None);
+        prepare(&host, &pre("global"), &mut graphql, None);
         assert_eq!(
             graphql.body.effective(),
             Body::Json("{\"a\": 1}"),
@@ -494,7 +615,7 @@ pub(crate) mod tests {
 
         run_tests(
             &host,
-            "global",
+            &tst("global"),
             &sent,
             &HttpResponse::default(),
             Some(&mut env),
@@ -525,7 +646,7 @@ pub(crate) mod tests {
         };
         let mut env = env();
 
-        let outcome = run_pre_request(&host, "global", &request("own", ""), Some(&mut env));
+        let outcome = run_pre_request(&host, &pre("global"), &request("own", ""), Some(&mut env));
 
         let inputs = host.inputs.borrow();
         let (_, own) = &inputs[1];
@@ -549,7 +670,7 @@ pub(crate) mod tests {
         };
         let mut env = env();
 
-        let outcome = run_pre_request(&host, "global", &request("fail", ""), Some(&mut env));
+        let outcome = run_pre_request(&host, &pre("global"), &request("fail", ""), Some(&mut env));
         assert_eq!(
             outcome.error.as_deref(),
             Some("Pre-request script error: line 1: boom")
@@ -558,7 +679,7 @@ pub(crate) mod tests {
 
         let outcome = run_tests(
             &host,
-            "fail",
+            &tst("fail"),
             &request("", "never"),
             &HttpResponse::default(),
             None,
@@ -580,7 +701,7 @@ pub(crate) mod tests {
             effects: vec![("own", vec![set_env("token", "new")])],
             ..FakeHost::default()
         };
-        let outcome = run_pre_request(&host, "  \n", &request("own", ""), None);
+        let outcome = run_pre_request(&host, &pre("  \n"), &request("own", ""), None);
         assert_eq!(host.inputs.borrow().len(), 1);
         assert!(!outcome.env_changed);
     }
@@ -604,7 +725,7 @@ pub(crate) mod tests {
         };
         response.headers.insert("x-id".into(), "7".into());
 
-        let outcome = run_tests(&host, "", &request("", "own"), &response, None);
+        let outcome = run_tests(&host, &tst(""), &request("", "own"), &response, None);
 
         let input = &host.inputs.borrow()[0].1;
         assert_eq!(input.headers, [("x-id".to_owned(), "7".to_owned())]);
@@ -613,7 +734,9 @@ pub(crate) mod tests {
             input.response,
             Some(ScriptResponse {
                 status: 201,
-                body: "made".into()
+                body: "made".into(),
+                headers: vec![("x-id".to_owned(), "7".to_owned())],
+                ..ScriptResponse::default()
             })
         );
         assert_eq!(
@@ -653,11 +776,11 @@ pub(crate) mod tests {
             ..FakeHost::default()
         };
         let mut sent = request("own", "");
-        assert!(prepare(&host, "global", &mut sent, None).error.is_none());
+        assert!(prepare(&host, &pre("global"), &mut sent, None).error.is_none());
         assert_eq!(sent.headers.len(), 1);
 
         let mut failed = request("fail", "");
-        assert!(prepare(&host, "global", &mut failed, None).error.is_some());
+        assert!(prepare(&host, &pre("global"), &mut failed, None).error.is_some());
         assert!(failed.headers.is_empty());
     }
 

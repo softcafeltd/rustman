@@ -25,16 +25,15 @@ rustman-core = { path = "crates/rustman-core" }
 rustman-formats = { path = "crates/rustman-formats" }
 rustman-git = { path = "crates/rustman-git" }
 rustman-http = { path = "crates/rustman-http" }
-rustman-script = { path = "crates/rustman-script" }
+rustman-js = { path = "crates/rustman-js" }
 rustman-store = { path = "crates/rustman-store" }
 rustman-testkit = { path = "crates/rustman-testkit" }
-# The pre-request/test scripting language, vendored from rust-man-org/rustman-engine v0.1.1.
-rustman-engine = { path = "vendor/rustman-engine" }
 
 # rustman-http decodes response bodies itself, so the wire headers and size
 # survive and the size cap applies to the decoded body.
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 base64 = "0.23"
+boa_engine = "0.22"
 dirs = "6"
 futures-util = "0.3"
 git2 = { version = "0.21", features = ["vendored-libgit2", "vendored-openssl"] }
@@ -147,8 +146,8 @@ rfd = "0.17"
 # readable text instead of embedding a native web engine.
 calamine = "0.39"
 
-# Pre-request and test scripts, through rustman-engine.
-rustman-script.workspace = true
+# Pre-request and test scripts, in JavaScript through boa.
+rustman-js.workspace = true
 
 [dev-dependencies]
 rustman-testkit.workspace = true

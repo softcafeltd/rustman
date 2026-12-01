@@ -1,4 +1,4 @@
 {
-  "pre_request_script": "env.set(\"run_id\", uuid())\n",
-  "test_script": "test(\"fast\", duration < 2000)\n"
+  "pre_request_script": "pm.environment.set(\"run_id\", \"run-1\");\n",
+  "test_script": "pm.test(\"fast\", () => pm.expect(pm.response.responseTime).to.be.below(2000));\n"
 }

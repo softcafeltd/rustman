@@ -62,6 +62,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::folder_dialog(state)
     } else if state.sidebar.variables_dialog.is_some() {
         dialogs::variables_dialog(state)
+    } else if state.sidebar.auth_dialog.is_some() {
+        dialogs::auth_dialog(state)
     } else if state.save_dialog.is_some() {
         dialogs::save_dialog(state)
     } else if state.curl_modal_open {

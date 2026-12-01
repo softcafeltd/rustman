@@ -444,6 +444,7 @@ mod drop_tests {
             name: id.to_owned(),
             created_at: 0,
             variables: Vec::new(),
+            auth: Default::default(),
             passthrough: Default::default(),
         }
     }
@@ -455,6 +456,7 @@ mod drop_tests {
             parent_is_collection,
             name: id.to_owned(),
             sort_order: order,
+            auth: crate::domain::model::AuthSettings::inheriting(),
         }
     }
 

@@ -76,9 +76,62 @@ impl Variable {
     }
 }
 
+/// Applies what scripts did to a collection's variables, in order: a set
+/// becomes the variable's current value (a new variable is created when
+/// there is none), an unset drops the current value, and drops a variable a
+/// script created altogether.
+pub fn apply_script_changes(variables: &mut Vec<Variable>, changes: &[(String, Option<String>)]) {
+    for (name, value) in changes {
+        let found = variables.iter().position(|v| &v.key == name);
+        match (found, value) {
+            (Some(at), Some(value)) => variables[at].current = Some(value.clone()),
+            (None, Some(value)) => variables.push(Variable {
+                key: name.clone(),
+                current: Some(value.clone()),
+                ..Variable::new_empty()
+            }),
+            (Some(at), None) => {
+                variables[at].current = None;
+                if variables[at].value.is_empty() {
+                    variables.remove(at);
+                }
+            }
+            (None, None) => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_changes_set_unset_and_create_current_values() {
+        let named = |key: &str, value: &str| Variable {
+            key: key.into(),
+            value: value.into(),
+            ..Variable::new_empty()
+        };
+        let mut variables = vec![named("keep", "initial"), named("scratch", "")];
+        apply_script_changes(
+            &mut variables,
+            &[
+                ("keep".into(), Some("now".into())),
+                ("fresh".into(), Some("made".into())),
+                ("scratch".into(), Some("x".into())),
+                ("scratch".into(), None),
+                ("missing".into(), None),
+            ],
+        );
+        let seen: Vec<(&str, &str, Option<&str>)> = variables
+            .iter()
+            .map(|v| (v.key.as_str(), v.value.as_str(), v.current.as_deref()))
+            .collect();
+        assert_eq!(
+            seen,
+            [("keep", "initial", Some("now")), ("fresh", "", Some("made"))]
+        );
+    }
 
     fn variable(value: &str, current: Option<&str>) -> Variable {
         Variable {

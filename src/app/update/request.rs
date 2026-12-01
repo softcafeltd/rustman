@@ -23,7 +23,9 @@ const ASYNC_IMPORT_LEN: usize = 256 * 1024;
 /// asked to keep them.
 fn export_curl(state: &AppState) -> Result<String, String> {
     let env = if state.chrome.curl_keep_variables { None } else { state.effective_env() };
-    curl::export(&state.tabs.active_tab().to_request().resolve(env.as_ref()))
+    let tab = state.tabs.active_tab();
+    let request = state.with_inherited_auth(tab, tab.to_request());
+    curl::export(&request.resolve(env.as_ref()))
 }
 
 /// Sends the active tab unless its URL is empty, and records what went out
@@ -457,6 +459,18 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             tab.jwt_algo = v;
             tab.modified = true;
         }
+        RequestMsg::OAuth2Edited(field, v) => {
+            *tab.oauth2.field_mut(field) = v;
+            tab.modified = true;
+        }
+        RequestMsg::OAuth2GrantChanged(id) => {
+            let grant = crate::domain::oauth2::OAuth2Grant::from_id(&id);
+            if tab.oauth2.grant != grant {
+                tab.oauth2.grant = grant;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::FetchOAuth2Token => return crate::app::request_ops::fetch_oauth2_token(state),
         RequestMsg::FormFieldTypeToggled(i) => {
             use crate::domain::request::FormFieldType;
             if i < tab.form_fields.len() {
@@ -844,6 +858,8 @@ fn edit_class(msg: &RequestMsg) -> EditClass {
         M::JwtSecretChanged(_) => EditClass::Coalesce(K::JwtSecret),
         M::JwtSubjectChanged(_) => EditClass::Coalesce(K::JwtSubject),
         M::JwtAlgoChanged(_) => EditClass::Coalesce(K::JwtAlgo),
+        M::OAuth2Edited(field, _) => EditClass::Coalesce(K::OAuth2(*field)),
+        M::OAuth2GrantChanged(_) => EditClass::Discrete,
         M::HeaderAdded
         | M::HeaderRemoved(_)
         | M::HeaderToggled(_)

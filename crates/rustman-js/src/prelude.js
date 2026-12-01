@@ -1,0 +1,782 @@
+(function (global) {
+  "use strict";
+  const input = JSON.parse(global.__input);
+  delete global.__input;
+  const effects = [];
+  const legacyTests = {};
+
+  function emit(effect) {
+    effects.push(effect);
+  }
+
+  function show(value) {
+    if (typeof value === "string") return JSON.stringify(value);
+    if (typeof value === "function") return "[Function]";
+    if (value === undefined) return "undefined";
+    try {
+      const text = JSON.stringify(value);
+      return text === undefined ? String(value) : text;
+    } catch (error) {
+      return String(value);
+    }
+  }
+
+  function logText(args) {
+    return Array.prototype.map
+      .call(args, (a) => (typeof a === "string" ? a : show(a)))
+      .join(" ");
+  }
+
+  class AssertionError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = "AssertionError";
+    }
+  }
+
+  function deepEqual(a, b) {
+    if (Object.is(a, b)) return true;
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+      return false;
+    }
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every(
+      (key) => Object.prototype.hasOwnProperty.call(b, key) && deepEqual(a[key], b[key])
+    );
+  }
+
+  function typeOf(value) {
+    if (value === null) return "null";
+    if (Array.isArray(value)) return "array";
+    return typeof value;
+  }
+
+  const chainWords = [
+    "to", "be", "been", "is", "that", "which", "and", "has", "have", "with",
+    "at", "of", "same", "but", "does", "still", "also", "all", "any"
+  ];
+
+  class Expectation {
+    constructor(value, flags) {
+      this._value = value;
+      this._flags = flags || {};
+    }
+
+    _flag(name) {
+      return new Expectation(this._value, Object.assign({}, this._flags, { [name]: true }));
+    }
+
+    _assert(passes, failMessage, negatedMessage) {
+      const ok = this._flags.not ? !passes : passes;
+      if (!ok) {
+        throw new AssertionError(this._flags.not ? negatedMessage : failMessage);
+      }
+      return this;
+    }
+
+    get not() {
+      return this._flag("not");
+    }
+
+    get deep() {
+      return this._flag("deep");
+    }
+
+    get nested() {
+      return this._flag("nested");
+    }
+
+    get ok() {
+      return this._assert(
+        !!this._value,
+        `expected ${show(this._value)} to be truthy`,
+        `expected ${show(this._value)} to be falsy`
+      );
+    }
+
+    get true() {
+      return this._assert(
+        this._value === true,
+        `expected ${show(this._value)} to be true`,
+        `expected ${show(this._value)} not to be true`
+      );
+    }
+
+    get false() {
+      return this._assert(
+        this._value === false,
+        `expected ${show(this._value)} to be false`,
+        `expected ${show(this._value)} not to be false`
+      );
+    }
+
+    get null() {
+      return this._assert(
+        this._value === null,
+        `expected ${show(this._value)} to be null`,
+        "expected value not to be null"
+      );
+    }
+
+    get undefined() {
+      return this._assert(
+        this._value === undefined,
+        `expected ${show(this._value)} to be undefined`,
+        "expected value not to be undefined"
+      );
+    }
+
+    get NaN() {
+      return this._assert(
+        Number.isNaN(this._value),
+        `expected ${show(this._value)} to be NaN`,
+        "expected value not to be NaN"
+      );
+    }
+
+    get exist() {
+      return this._assert(
+        this._value !== null && this._value !== undefined,
+        `expected ${show(this._value)} to exist`,
+        `expected ${show(this._value)} not to exist`
+      );
+    }
+
+    get empty() {
+      const value = this._value;
+      let empty;
+      if (typeof value === "string" || Array.isArray(value)) empty = value.length === 0;
+      else if (value && typeof value === "object") empty = Object.keys(value).length === 0;
+      else throw new AssertionError(`.empty was passed non-string primitive ${show(value)}`);
+      return this._assert(
+        empty,
+        `expected ${show(value)} to be empty`,
+        `expected ${show(value)} not to be empty`
+      );
+    }
+
+    equal(expected) {
+      const equal = this._flags.deep ? deepEqual(this._value, expected) : this._value === expected;
+      return this._assert(
+        equal,
+        `expected ${show(this._value)} to equal ${show(expected)}`,
+        `expected ${show(this._value)} not to equal ${show(expected)}`
+      );
+    }
+
+    eql(expected) {
+      return this._assert(
+        deepEqual(this._value, expected),
+        `expected ${show(this._value)} to deeply equal ${show(expected)}`,
+        `expected ${show(this._value)} not to deeply equal ${show(expected)}`
+      );
+    }
+
+    include(needle) {
+      const haystack = this._value;
+      let found;
+      if (typeof haystack === "string") {
+        found = haystack.includes(needle);
+      } else if (Array.isArray(haystack)) {
+        found = haystack.some((item) =>
+          this._flags.deep ? deepEqual(item, needle) : item === needle
+        );
+      } else if (haystack && typeof haystack === "object") {
+        found =
+          needle !== null &&
+          typeof needle === "object" &&
+          Object.keys(needle).every(
+            (key) => Object.prototype.hasOwnProperty.call(haystack, key) && deepEqual(haystack[key], needle[key])
+          );
+      } else {
+        throw new AssertionError(`object tested must be an array, an object, or a string, but ${typeOf(haystack)} given`);
+      }
+      return this._assert(
+        found,
+        `expected ${show(haystack)} to include ${show(needle)}`,
+        `expected ${show(haystack)} not to include ${show(needle)}`
+      );
+    }
+
+    string(needle) {
+      return this._assert(
+        typeof this._value === "string" && this._value.includes(needle),
+        `expected ${show(this._value)} to contain string ${show(needle)}`,
+        `expected ${show(this._value)} not to contain string ${show(needle)}`
+      );
+    }
+
+    match(pattern) {
+      return this._assert(
+        typeof this._value === "string" && pattern.test(this._value),
+        `expected ${show(this._value)} to match ${String(pattern)}`,
+        `expected ${show(this._value)} not to match ${String(pattern)}`
+      );
+    }
+
+    property(name, expected) {
+      const target = this._value;
+      let present = false;
+      let actual;
+      if (target !== null && target !== undefined) {
+        if (this._flags.nested) {
+          let current = target;
+          present = true;
+          for (const part of String(name).replace(/\[(\d+)\]/g, ".$1").split(".")) {
+            if (current === null || current === undefined || !(part in Object(current))) {
+              present = false;
+              break;
+            }
+            current = current[part];
+          }
+          actual = current;
+        } else {
+          present = name in Object(target);
+          actual = present ? target[name] : undefined;
+        }
+      }
+      const has = arguments.length > 1 ? present && actual === expected : present;
+      const detail = arguments.length > 1 ? ` of ${show(expected)}` : "";
+      this._assert(
+        has,
+        `expected ${show(target)} to have property ${show(name)}${detail}`,
+        `expected ${show(target)} not to have property ${show(name)}${detail}`
+      );
+      return new Expectation(actual, {});
+    }
+
+    keys(...names) {
+      const flat = names.length === 1 && Array.isArray(names[0]) ? names[0] : names;
+      const actual = Object.keys(this._value || {});
+      const hasAll = flat.every((key) => actual.includes(key));
+      return this._assert(
+        hasAll && actual.length === flat.length,
+        `expected ${show(actual)} to have keys ${show(flat)}`,
+        `expected ${show(actual)} not to have keys ${show(flat)}`
+      );
+    }
+
+    members(expected) {
+      const actual = this._value;
+      const same =
+        Array.isArray(actual) &&
+        actual.length === expected.length &&
+        expected.every((item) => actual.some((other) => deepEqual(other, item)));
+      return this._assert(
+        same,
+        `expected ${show(actual)} to have the same members as ${show(expected)}`,
+        `expected ${show(actual)} not to have the same members as ${show(expected)}`
+      );
+    }
+
+    oneOf(list) {
+      return this._assert(
+        list.some((item) => item === this._value),
+        `expected ${show(this._value)} to be one of ${show(list)}`,
+        `expected ${show(this._value)} not to be one of ${show(list)}`
+      );
+    }
+
+    satisfy(test) {
+      return this._assert(
+        !!test(this._value),
+        `expected ${show(this._value)} to satisfy the given function`,
+        `expected ${show(this._value)} not to satisfy the given function`
+      );
+    }
+
+    closeTo(expected, delta) {
+      return this._assert(
+        typeof this._value === "number" && Math.abs(this._value - expected) <= delta,
+        `expected ${show(this._value)} to be close to ${expected} +/- ${delta}`,
+        `expected ${show(this._value)} not to be close to ${expected} +/- ${delta}`
+      );
+    }
+
+    a(type) {
+      const actual = typeOf(this._value);
+      return this._assert(
+        actual === String(type).toLowerCase(),
+        `expected ${show(this._value)} to be a ${type}`,
+        `expected ${show(this._value)} not to be a ${type}`
+      );
+    }
+
+    an(type) {
+      return this.a(type);
+    }
+
+    above(limit) {
+      return this._assert(
+        this._value > limit,
+        `expected ${show(this._value)} to be above ${show(limit)}`,
+        `expected ${show(this._value)} not to be above ${show(limit)}`
+      );
+    }
+
+    least(limit) {
+      return this._assert(
+        this._value >= limit,
+        `expected ${show(this._value)} to be at least ${show(limit)}`,
+        `expected ${show(this._value)} not to be at least ${show(limit)}`
+      );
+    }
+
+    below(limit) {
+      return this._assert(
+        this._value < limit,
+        `expected ${show(this._value)} to be below ${show(limit)}`,
+        `expected ${show(this._value)} not to be below ${show(limit)}`
+      );
+    }
+
+    most(limit) {
+      return this._assert(
+        this._value <= limit,
+        `expected ${show(this._value)} to be at most ${show(limit)}`,
+        `expected ${show(this._value)} not to be at most ${show(limit)}`
+      );
+    }
+
+    within(low, high) {
+      return this._assert(
+        this._value >= low && this._value <= high,
+        `expected ${show(this._value)} to be within ${low}..${high}`,
+        `expected ${show(this._value)} not to be within ${low}..${high}`
+      );
+    }
+
+    lengthOf(expected) {
+      const actual = this._value === null || this._value === undefined ? undefined : this._value.length;
+      return this._assert(
+        actual === expected,
+        `expected ${show(this._value)} to have length ${expected} but got ${actual}`,
+        `expected ${show(this._value)} not to have length ${expected}`
+      );
+    }
+
+    get length() {
+      const target = new Expectation(
+        this._value === null || this._value === undefined ? undefined : this._value.length,
+        this._flags
+      );
+      const callable = (expected) => this.lengthOf(expected);
+      Object.setPrototypeOf(callable, target);
+      return callable;
+    }
+  }
+
+  for (const word of chainWords) {
+    Object.defineProperty(Expectation.prototype, word, {
+      get() {
+        return this;
+      },
+      configurable: true,
+    });
+  }
+
+  for (const [alias, original] of [
+    ["equals", "equal"], ["eq", "equal"], ["eqls", "eql"],
+    ["includes", "include"], ["contain", "include"], ["contains", "include"],
+    ["gt", "above"], ["greaterThan", "above"], ["gte", "least"],
+    ["lt", "below"], ["lessThan", "below"], ["lte", "most"],
+  ]) {
+    Object.defineProperty(Expectation.prototype, alias, {
+      value: Expectation.prototype[original],
+      writable: true,
+      configurable: true,
+    });
+  }
+
+  function expect(value) {
+    return new Expectation(value);
+  }
+
+  function replaceIn(text, lookup) {
+    return String(text).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, name) => {
+      const value = lookup(name);
+      return value === undefined ? match : value;
+    });
+  }
+
+  function scopeOf(initial, onSet, onUnset) {
+    const values = new Map(initial.map(([key, value]) => [key, value]));
+    return {
+      get: (name) => values.get(String(name)),
+      set(name, value) {
+        const text = typeof value === "string" ? value : value === undefined ? "undefined" : show(value);
+        values.set(String(name), text);
+        if (onSet) onSet(String(name), text);
+      },
+      has: (name) => values.has(String(name)),
+      unset(name) {
+        if (values.delete(String(name)) && onUnset) onUnset(String(name));
+      },
+      clear() {
+        for (const name of Array.from(values.keys())) this.unset(name);
+      },
+      toObject: () => Object.fromEntries(values),
+      replaceIn: (text) => replaceIn(text, (name) => values.get(name)),
+      _values: values,
+    };
+  }
+
+  const environment = scopeOf(
+    input.env,
+    (name, value) => emit({ t: "env", name, value }),
+    (name) => emit({ t: "unset_env", name })
+  );
+  const collectionVariables = scopeOf(
+    input.collectionVariables,
+    (name, value) => emit({ t: "collection", name, value }),
+    (name) => emit({ t: "unset_collection", name })
+  );
+  const globals = scopeOf([]);
+  const local = scopeOf([]);
+
+  const resolve = (name) => {
+    for (const scope of [local, environment, collectionVariables, globals]) {
+      if (scope.has(name)) return scope.get(name);
+    }
+    return undefined;
+  };
+  const variables = {
+    get: (name) => resolve(String(name)),
+    set: (name, value) => local.set(name, value),
+    has: (name) => resolve(String(name)) !== undefined,
+    unset: (name) => local.unset(name),
+    clear: () => local.clear(),
+    replaceIn: (text) => replaceIn(text, resolve),
+    toObject() {
+      return Object.assign(
+        {},
+        globals.toObject(),
+        collectionVariables.toObject(),
+        environment.toObject(),
+        local.toObject()
+      );
+    },
+  };
+
+  function headerList(pairs, onUpsert, onRemove) {
+    const rows = pairs.map(([key, value]) => ({ key, value }));
+    const find = (name) => rows.find((row) => row.key.toLowerCase() === String(name).toLowerCase());
+    return {
+      get: (name) => (find(name) || {}).value,
+      has: (name) => find(name) !== undefined,
+      all: () => rows.map((row) => Object.assign({}, row)),
+      toObject: () => Object.fromEntries(rows.map((row) => [row.key, row.value])),
+      each(callback) {
+        rows.forEach((row) => callback(Object.assign({}, row)));
+      },
+      count: () => rows.length,
+      upsert(header) {
+        if (!onUpsert) throw new Error("headers are read-only here");
+        const existing = find(header.key);
+        if (existing) existing.value = header.value;
+        else rows.push({ key: header.key, value: header.value });
+        onUpsert(header.key, String(header.value));
+      },
+      add(header) {
+        if (!onUpsert) throw new Error("headers are read-only here");
+        this.upsert(header);
+      },
+      remove(name) {
+        if (!onRemove) throw new Error("headers are read-only here");
+        const index = rows.findIndex((row) => row.key.toLowerCase() === String(name).toLowerCase());
+        if (index >= 0) rows.splice(index, 1);
+        onRemove(String(name));
+      },
+    };
+  }
+
+  function urlObject(raw) {
+    const match = /^(?:([a-zA-Z][a-zA-Z0-9+.-]*):\/\/)?([^\/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(raw) || [];
+    const [, protocol, authority = "", path = "", query = ""] = match;
+    const [host, port] = authority.split(":");
+    return {
+      protocol,
+      host: host ? host.split(".") : [],
+      port,
+      path: path.split("/").filter(Boolean),
+      toString: () => raw,
+      getHost: () => host,
+      getPath: () => path || "/",
+      getQueryString: () => query,
+      getPathWithQuery: () => (path || "/") + (query ? `?${query}` : ""),
+    };
+  }
+
+  const request = {
+    id: undefined,
+    name: input.request.name,
+    get method() {
+      return input.request.method;
+    },
+    set method(value) {
+      input.request.method = String(value).toUpperCase();
+      emit({ t: "method", value: input.request.method });
+    },
+    get url() {
+      return urlObject(input.request.url);
+    },
+    set url(value) {
+      input.request.url = String(value);
+      emit({ t: "url", value: input.request.url });
+    },
+    headers: headerList(
+      input.request.headers,
+      input.phase === "prerequest" ? (name, value) => emit({ t: "header", name, value }) : null,
+      input.phase === "prerequest" ? (name) => emit({ t: "remove_header", name }) : null
+    ),
+    body: {
+      get raw() {
+        return input.request.body;
+      },
+      set raw(value) {
+        input.request.body = String(value);
+        emit({ t: "body", value: input.request.body });
+      },
+      get mode() {
+        return input.request.body ? "raw" : undefined;
+      },
+      toString: () => input.request.body,
+    },
+  };
+
+  function statusMatches(response, expected) {
+    return typeof expected === "number" ? response.code === expected : response.status === expected;
+  }
+
+  function responseAssertions(response) {
+    const fail = (message) => {
+      throw new AssertionError(message);
+    };
+    const have = {
+      status(expected) {
+        if (!statusMatches(response, expected)) {
+          fail(`expected response to have status ${typeof expected === "number" ? "code" : "reason"} ${show(expected)} but got ${show(typeof expected === "number" ? response.code : response.status)}`);
+        }
+      },
+      header(name, value) {
+        const actual = response.headers.get(name);
+        if (actual === undefined) fail(`expected response to have header ${show(name)}`);
+        if (arguments.length > 1 && actual !== value) {
+          fail(`expected response header ${show(name)} to be ${show(value)} but got ${show(actual)}`);
+        }
+      },
+      body(expected) {
+        const text = response.text();
+        const same = expected instanceof RegExp ? expected.test(text) : text === expected;
+        if (!same) fail(`expected response body to match ${show(expected)}`);
+      },
+      jsonBody(path, expected) {
+        let parsed;
+        try {
+          parsed = response.json();
+        } catch (error) {
+          fail("expected response to have a JSON body");
+        }
+        if (arguments.length > 0) {
+          let current = parsed;
+          for (const part of String(path).replace(/\[(\d+)\]/g, ".$1").split(".")) {
+            if (current === null || current === undefined || !(part in Object(current))) {
+              fail(`expected the JSON body to have ${show(path)}`);
+            }
+            current = current[part];
+          }
+          if (arguments.length > 1 && !deepEqual(current, expected)) {
+            fail(`expected ${show(path)} to be ${show(expected)} but got ${show(current)}`);
+          }
+        }
+      },
+      jsonSchema() {
+        fail("jsonSchema is not supported");
+      },
+    };
+    const within = (low, high) => () => {
+      if (!(response.code >= low && response.code <= high)) {
+        fail(`expected response code ${response.code} to be in ${low}..${high}`);
+      }
+    };
+    const be = {};
+    for (const [name, check] of [
+      ["ok", within(200, 299)],
+      ["success", within(200, 299)],
+      ["accepted", () => response.code === 202 || fail("expected status 202")],
+      ["badRequest", () => response.code === 400 || fail("expected status 400")],
+      ["unauthorized", () => response.code === 401 || fail("expected status 401")],
+      ["forbidden", () => response.code === 403 || fail("expected status 403")],
+      ["notFound", () => response.code === 404 || fail("expected status 404")],
+      ["rateLimited", () => response.code === 429 || fail("expected status 429")],
+      ["clientError", within(400, 499)],
+      ["serverError", within(500, 599)],
+      ["error", within(400, 599)],
+      ["info", within(100, 199)],
+      ["redirection", within(300, 399)],
+    ]) {
+      Object.defineProperty(be, name, {
+        get() {
+          check();
+          return true;
+        },
+      });
+    }
+    return { have, be };
+  }
+
+  function buildResponse() {
+    if (!input.response) return undefined;
+    const data = input.response;
+    const response = {
+      code: data.status,
+      status: data.reason,
+      responseTime: data.timeMs,
+      responseSize: data.body.length,
+      headers: headerList(data.headers),
+      text: () => data.body,
+      json() {
+        return JSON.parse(data.body);
+      },
+    };
+    response.to = responseAssertions(response);
+    return response;
+  }
+
+  const response = buildResponse();
+
+  const cookies = (() => {
+    const values = new Map(input.cookies);
+    return {
+      get: (name) => values.get(String(name)),
+      has: (name) => values.has(String(name)),
+      toObject: () => Object.fromEntries(values),
+    };
+  })();
+
+  function runTest(name, body) {
+    let passed = true;
+    try {
+      if (typeof body === "function") body();
+    } catch (error) {
+      passed = false;
+      const message = error && error.message !== undefined ? error.message : String(error);
+      emit({ t: "log", text: `Test "${name}" failed: ${message}` });
+    }
+    emit({ t: "test", name: String(name), passed });
+  }
+
+  function unsupported(feature) {
+    emit({ t: "log", text: `${feature} is not supported and was ignored` });
+  }
+
+  const pm = {
+    info: {
+      eventName: input.phase,
+      iteration: 0,
+      iterationCount: 1,
+      requestName: input.request.name,
+      requestId: input.request.id,
+    },
+    environment,
+    collectionVariables,
+    globals,
+    variables,
+    request,
+    response,
+    cookies,
+    expect,
+    test: runTest,
+    sendRequest(options, callback) {
+      unsupported("pm.sendRequest");
+      if (typeof callback === "function") {
+        callback(new Error("pm.sendRequest is not available offline"), undefined);
+      }
+    },
+    execution: {
+      setNextRequest: () => unsupported("pm.execution.setNextRequest"),
+      skipRequest: () => unsupported("pm.execution.skipRequest"),
+    },
+  };
+  pm.test.skip = (name) => emit({ t: "log", text: `Test "${name}" skipped` });
+  pm.expect.fail = (message) => {
+    throw new AssertionError(message || "expect.fail()");
+  };
+
+  const postman = {
+    setEnvironmentVariable: (name, value) => environment.set(name, value),
+    getEnvironmentVariable: (name) => environment.get(name),
+    clearEnvironmentVariable: (name) => environment.unset(name),
+    setGlobalVariable: (name, value) => globals.set(name, value),
+    getGlobalVariable: (name) => globals.get(name),
+    setNextRequest: () => unsupported("postman.setNextRequest"),
+  };
+
+  const consoleObject = {};
+  for (const level of ["log", "info", "warn", "error", "debug"]) {
+    consoleObject[level] = (...args) => emit({ t: "log", text: logText(args) });
+  }
+
+  const base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  global.btoa = (input) => {
+    const text = String(input);
+    let out = "";
+    for (let i = 0; i < text.length; i += 3) {
+      const a = text.charCodeAt(i);
+      const b = i + 1 < text.length ? text.charCodeAt(i + 1) : NaN;
+      const c = i + 2 < text.length ? text.charCodeAt(i + 2) : NaN;
+      if (a > 255 || b > 255 || c > 255) {
+        throw new Error("btoa: the string has characters outside Latin1");
+      }
+      const triple = (a << 16) | ((b || 0) << 8) | (c || 0);
+      out += base64Alphabet[(triple >> 18) & 63] + base64Alphabet[(triple >> 12) & 63];
+      out += Number.isNaN(b) ? "=" : base64Alphabet[(triple >> 6) & 63];
+      out += Number.isNaN(c) ? "=" : base64Alphabet[triple & 63];
+    }
+    return out;
+  };
+  global.atob = (input) => {
+    const text = String(input).replace(/[\s=]+$/g, "");
+    let out = "";
+    let bits = 0;
+    let length = 0;
+    for (const char of text) {
+      const value = base64Alphabet.indexOf(char);
+      if (value < 0) throw new Error("atob: the string is not valid base64");
+      bits = (bits << 6) | value;
+      length += 6;
+      if (length >= 8) {
+        length -= 8;
+        out += String.fromCharCode((bits >> length) & 255);
+      }
+    }
+    return out;
+  };
+  global.require = (name) => {
+    throw new Error(`require(${show(name)}) is not supported`);
+  };
+
+  Object.defineProperties(global, {
+    pm: { value: pm },
+    postman: { value: postman },
+    console: { value: consoleObject, configurable: true, writable: true },
+    tests: { value: legacyTests },
+    environment: { value: Object.fromEntries(input.env) },
+    globals: { value: {} },
+    responseBody: { value: response ? response.text() : "" },
+    responseCode: { value: response ? { code: response.code, name: response.status } : undefined },
+    responseHeaders: { value: response ? response.headers.toObject() : {} },
+    request: { value: { method: input.request.method, url: input.request.url, headers: request.headers.toObject(), data: input.request.body } },
+    __finish: {
+      value() {
+        for (const [name, passed] of Object.entries(legacyTests)) {
+          effects.push({ t: "test", name, passed: !!passed });
+        }
+        return JSON.stringify(effects);
+      },
+    },
+  });
+})(globalThis);

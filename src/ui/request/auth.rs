@@ -4,9 +4,10 @@ use iced::{
 };
 
 use crate::{
+    domain::oauth2::{OAuth2Auth, OAuth2Field, OAuth2Grant},
     domain::request::AuthType,
     message::{Message, RequestMsg},
-    state::tabs::RequestTabState,
+    state::tabs::{RequestTabState, TokenFetch},
     ui::{
         icons::{self, eye, eye_closed},
         styles::{self, tip},
@@ -34,6 +35,10 @@ impl std::fmt::Display for Choice {
 
 const AUTH_TYPES: &[Choice] = &[
     Choice {
+        id: "inherit",
+        label: "Inherit from parent",
+    },
+    Choice {
         id: "none",
         label: "No Auth",
     },
@@ -54,8 +59,27 @@ const AUTH_TYPES: &[Choice] = &[
         label: "JWT (HS256)",
     },
     Choice {
+        id: "oauth2",
+        label: "OAuth 2.0",
+    },
+    Choice {
         id: "cookie",
         label: "Cookie",
+    },
+];
+
+const GRANTS: &[Choice] = &[
+    Choice {
+        id: "manual",
+        label: "Access token",
+    },
+    Choice {
+        id: "client_credentials",
+        label: "Client credentials",
+    },
+    Choice {
+        id: "password",
+        label: "Password credentials",
     },
 ];
 
@@ -200,12 +224,112 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .spacing(6)
         .into(),
 
+        AuthType::OAuth2 => oauth2_fields(tab),
+
+        AuthType::Inherit => inherit_notice(),
+
         AuthType::None => no_auth(),
     };
 
     let col = column![type_picker, fields].spacing(10);
 
     container(col).padding([12, 14]).width(Length::Fill).into()
+}
+
+fn oauth2_fields(tab: &RequestTabState) -> Element<'_, Message> {
+    let oauth2 = &tab.oauth2;
+    let input = |label, placeholder, field| {
+        labeled_input(label, placeholder, oauth2_value(oauth2, field), move |s| {
+            Message::Request(RequestMsg::OAuth2Edited(field, s))
+        })
+    };
+    let mut fields = column![
+        row![
+            field_label("Grant"),
+            pick_list(
+                GRANTS,
+                choice(GRANTS, oauth2.grant.as_str()),
+                |c: Choice| Message::Request(RequestMsg::OAuth2GrantChanged(c.id.to_owned()))
+            )
+            .text_size(TEXT_SM)
+            .padding([5, 10])
+            .style(styles::pick_list)
+            .width(180),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(6);
+    if oauth2.grant != OAuth2Grant::Manual {
+        fields = fields
+            .push(input("Token URL", "Where the access token is requested", OAuth2Field::TokenUrl))
+            .push(input("Client ID", "Client ID", OAuth2Field::ClientId))
+            .push(input("Client secret", "Client secret", OAuth2Field::ClientSecret))
+            .push(input("Scope", "Space-separated scopes", OAuth2Field::Scope));
+    }
+    if oauth2.grant == OAuth2Grant::Password {
+        fields = fields
+            .push(input("Username", "Username", OAuth2Field::Username))
+            .push(input("Password", "Password", OAuth2Field::Password));
+    }
+    fields = fields
+        .push(input("Access token", "Paste a token or get one below", OAuth2Field::AccessToken))
+        .push(input("Header prefix", "Bearer", OAuth2Field::HeaderPrefix));
+    if oauth2.grant != OAuth2Grant::Manual {
+        let fetching = tab.token_fetch == TokenFetch::Fetching;
+        let get = button(text(if fetching { "Getting token…" } else { "Get token" }).size(TEXT_SM))
+            .on_press_maybe((!fetching).then_some(Message::Request(RequestMsg::FetchOAuth2Token)))
+            .style(styles::ghost_button)
+            .padding([5, 10]);
+        let status: Element<Message> = match &tab.token_fetch {
+            TokenFetch::Idle | TokenFetch::Fetching => Space::new().into(),
+            TokenFetch::Done => text("Token received").size(TEXT_CAPTION).color(Palette::text_muted()).into(),
+            TokenFetch::Failed(error) => text(error.as_str()).size(TEXT_CAPTION).color(Palette::error()).into(),
+        };
+        fields = fields.push(
+            row![Space::new().width(LABEL_WIDTH), get, status]
+                .spacing(8)
+                .align_y(Alignment::Center),
+        );
+    }
+    fields
+        .push(hint("Sent as  Authorization: <prefix> <access token>"))
+        .into()
+}
+
+fn oauth2_value(oauth2: &OAuth2Auth, field: OAuth2Field) -> &str {
+    match field {
+        OAuth2Field::AccessToken => &oauth2.access_token,
+        OAuth2Field::HeaderPrefix => &oauth2.header_prefix,
+        OAuth2Field::TokenUrl => &oauth2.token_url,
+        OAuth2Field::ClientId => &oauth2.client_id,
+        OAuth2Field::ClientSecret => &oauth2.client_secret,
+        OAuth2Field::Scope => &oauth2.scope,
+        OAuth2Field::Username => &oauth2.username,
+        OAuth2Field::Password => &oauth2.password,
+    }
+}
+
+fn inherit_notice() -> Element<'static, Message> {
+    container(
+        column![
+            icons::lock().size(20).color(Palette::text_subtle()),
+            Space::new().height(crate::ui::theme::SPACE_XS),
+            text("This request uses the auth of its folder or collection")
+                .size(TEXT_MD)
+                .color(Palette::text_muted()),
+            text("Change it from Auth… in the collection's or folder's menu. A request that isn't saved yet sends no auth.")
+                .size(TEXT_CAPTION)
+                .color(Palette::text_subtle())
+                .align_x(Alignment::Center),
+        ]
+        .spacing(4)
+        .max_width(420)
+        .align_x(Alignment::Center),
+    )
+    .padding([24, 8])
+    .center_x(Length::Fill)
+    .into()
 }
 
 /// The "No Auth" state: a short explanation instead of a blank panel.
@@ -217,7 +341,7 @@ fn no_auth() -> Element<'static, Message> {
             text("This request does not use authorization")
                 .size(TEXT_MD)
                 .color(Palette::text_muted()),
-            text("Pick a type above to add a bearer token, basic auth, an API key, a signed JWT or a cookie.")
+            text("Pick a type above to add a bearer token, basic auth, an API key, a signed JWT, OAuth 2.0 or a cookie.")
                 .size(TEXT_CAPTION)
                 .color(Palette::text_subtle())
                 .align_x(Alignment::Center),

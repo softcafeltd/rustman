@@ -9,6 +9,8 @@ use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
 use rustman_core::domain::history::HistoryEntry;
+use rustman_core::domain::model::AuthSettings;
+use rustman_core::domain::oauth2::{OAuth2Auth, OAuth2Grant};
 use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
@@ -118,6 +120,8 @@ pub fn every_auth_type() -> Vec<AuthType> {
         AuthType::ApiKey,
         AuthType::JwtUser,
         AuthType::Cookie,
+        AuthType::OAuth2,
+        AuthType::Inherit,
     ];
     for a in &all {
         match a {
@@ -126,7 +130,9 @@ pub fn every_auth_type() -> Vec<AuthType> {
             | AuthType::Bearer
             | AuthType::ApiKey
             | AuthType::JwtUser
-            | AuthType::Cookie => {}
+            | AuthType::Cookie
+            | AuthType::OAuth2
+            | AuthType::Inherit => {}
         }
     }
     all.to_vec()
@@ -194,6 +200,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         jwt_secret: String::new(),
         jwt_subject: String::new(),
         jwt_algo: "HS256".into(),
+        oauth2: OAuth2Auth::default(),
         pre_request_script: String::new(),
         test_script: String::new(),
         path_variables: Vec::new(),
@@ -267,8 +274,19 @@ pub fn full_saved_request() -> SavedRequest {
         jwt_secret: "jwt-signing-secret".into(),
         jwt_subject: "user-42".into(),
         jwt_algo: "HS256".into(),
-        pre_request_script: "env.set(\"started\", now())\n".into(),
-        test_script: "test(\"ok\", status == 200)\n".into(),
+        oauth2: OAuth2Auth {
+            grant: OAuth2Grant::ClientCredentials,
+            access_token: "oauth-token-789".into(),
+            header_prefix: "Token".into(),
+            token_url: "https://example.invalid/oauth/token".into(),
+            client_id: "storefront".into(),
+            client_secret: "oauth-client-secret".into(),
+            scope: "products:write".into(),
+            username: "alice".into(),
+            password: "oauth-password".into(),
+        },
+        pre_request_script: "pm.environment.set(\"started\", String(Date.now()));\n".into(),
+        test_script: "pm.test(\"ok\", () => pm.response.to.have.status(200));\n".into(),
         path_variables: Vec::new(),
     }
 }
@@ -335,6 +353,25 @@ pub fn request_variants() -> Vec<SavedRequest> {
     api_key_query.body_type = BodyType::Json;
     api_key_query.body = "{}".into();
 
+    let mut oauth2 = blank_request("req-oauth2", "Read report");
+    oauth2.url = "{{base_url}}/reports/1".into();
+    oauth2.auth_type = AuthType::OAuth2;
+    oauth2.oauth2 = OAuth2Auth {
+        grant: OAuth2Grant::Password,
+        access_token: "{{access_token}}".into(),
+        token_url: "{{auth_url}}/token".into(),
+        client_id: "{{client_id}}".into(),
+        client_secret: "{{client_secret}}".into(),
+        scope: "reports:read".into(),
+        username: "reader".into(),
+        password: "{{reader_password}}".into(),
+        ..OAuth2Auth::default()
+    };
+
+    let mut inherit = blank_request("req-inherit", "Read profile");
+    inherit.url = "{{base_url}}/me".into();
+    inherit.auth_type = AuthType::Inherit;
+
     let mut out = vec![
         none,
         basic,
@@ -343,6 +380,8 @@ pub fn request_variants() -> Vec<SavedRequest> {
         jwt,
         cookie,
         api_key_query,
+        oauth2,
+        inherit,
     ];
     for (i, r) in out.iter_mut().enumerate() {
         r.sort_order = i64::try_from(i).expect("a handful of variants");
@@ -383,6 +422,7 @@ pub fn sample_collection() -> ImportedCollection {
             name: "Storefront API".into(),
             created_at: 1_785_000_000_000,
             variables: Vec::new(),
+            auth: AuthSettings::default(),
             passthrough: Default::default(),
         },
         requests: vec![root_first, root_second],
@@ -393,6 +433,7 @@ pub fn sample_collection() -> ImportedCollection {
                 parent_is_collection: true,
                 name: "Catalog".into(),
                 sort_order: 0,
+                auth: AuthSettings::inheriting(),
                 requests: vec![catalog_req],
                 groups: vec![ImportedGroup {
                     id: "grp-products".into(),
@@ -400,6 +441,7 @@ pub fn sample_collection() -> ImportedCollection {
                     parent_is_collection: false,
                     name: "Products".into(),
                     sort_order: 0,
+                    auth: AuthSettings::inheriting(),
                     requests: vec![full, upload],
                     groups: Vec::new(),
                 }],
@@ -410,6 +452,7 @@ pub fn sample_collection() -> ImportedCollection {
                 parent_is_collection: true,
                 name: "Empty folder".into(),
                 sort_order: 1,
+                auth: AuthSettings::inheriting(),
                 requests: Vec::new(),
                 groups: Vec::new(),
             },
@@ -427,6 +470,7 @@ pub fn second_collection() -> ImportedCollection {
             name: "Auth service".into(),
             created_at: 1_785_000_100_000,
             variables: Vec::new(),
+            auth: AuthSettings::default(),
             passthrough: Default::default(),
         },
         requests: vec![req],
@@ -434,8 +478,8 @@ pub fn second_collection() -> ImportedCollection {
     }
 }
 
-pub const GLOBAL_PRE_REQUEST_SCRIPT: &str = "env.set(\"run_id\", uuid())\n";
-pub const GLOBAL_TEST_SCRIPT: &str = "test(\"fast\", duration < 2000)\n";
+pub const GLOBAL_PRE_REQUEST_SCRIPT: &str = "pm.environment.set(\"run_id\", \"run-1\");\n";
+pub const GLOBAL_TEST_SCRIPT: &str = "pm.test(\"fast\", () => pm.expect(pm.response.responseTime).to.be.below(2000));\n";
 
 pub fn environments() -> Vec<AppEnvironment> {
     let vars = |pairs: &[(&str, &str)]| -> HashMap<String, String> {

@@ -845,3 +845,29 @@ fn working_diff_is_capped() {
     assert!(diff.len() <= 2 * 1024 * 1024 + 64, "{} bytes", diff.len());
     assert!(diff.ends_with("… diff truncated at 2 MB\n"));
 }
+
+#[test]
+fn collection_and_folder_auth_secrets_stay_local_and_come_back_on_a_pull() {
+    use rustman_core::domain::group::Group;
+    use rustman_core::domain::model::AuthKind;
+    use rustman_git::vcs::keep_local_auth;
+
+    let mut local = rustman_testkit::sample_collection();
+    local.collection.auth.active = AuthKind::Bearer;
+    local.collection.auth.bearer.token = "root-secret".into();
+    local.groups[0].auth.active = AuthKind::Basic;
+    local.groups[0].auth.basic.user = "ada".into();
+    local.groups[0].auth.basic.pass = "folder-secret".into();
+
+    let mut shared = local.clone();
+    rustman_core::secrets::strip_collection_secrets(&mut shared);
+    assert_eq!(shared.collection.auth.bearer.token, "");
+    assert_eq!(shared.groups[0].auth.basic.pass, "");
+    assert_eq!(shared.groups[0].auth.basic.user, "ada");
+
+    let local_groups: Vec<Group> = local.all_groups().into_iter().map(Group::from).collect();
+    let mut pulled = shared;
+    keep_local_auth(&mut pulled, &local.collection.auth, &local_groups);
+    assert_eq!(pulled.collection.auth.bearer.token, "root-secret");
+    assert_eq!(pulled.groups[0].auth.basic.pass, "folder-secret");
+}

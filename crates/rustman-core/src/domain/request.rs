@@ -83,6 +83,9 @@ pub enum AuthType {
     ApiKey,
     JwtUser,
     Cookie,
+    OAuth2,
+    /// Uses the auth of the enclosing folder, or of the collection.
+    Inherit,
 }
 
 impl AuthType {
@@ -95,6 +98,8 @@ impl AuthType {
             Self::ApiKey => "apikey",
             Self::JwtUser => "jwt-user",
             Self::Cookie => "cookie",
+            Self::OAuth2 => "oauth2",
+            Self::Inherit => "inherit",
         }
     }
 }
@@ -110,6 +115,8 @@ impl FromStr for AuthType {
             "apikey" => Self::ApiKey,
             "jwt-user" => Self::JwtUser,
             "cookie" => Self::Cookie,
+            "oauth2" => Self::OAuth2,
+            "inherit" => Self::Inherit,
             _ => Self::None,
         })
     }

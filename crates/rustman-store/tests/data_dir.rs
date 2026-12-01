@@ -14,6 +14,7 @@ fn collection(id: &str) -> Collection {
         name: id.into(),
         created_at: 0,
         variables: Vec::new(),
+        auth: Default::default(),
         passthrough: Default::default(),
     }
 }

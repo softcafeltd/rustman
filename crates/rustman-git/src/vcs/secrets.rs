@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use rustman_core::domain::collection::SavedRequest;
-use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
+use rustman_core::domain::group::{Group, ImportedCollection, ImportedGroup};
+use rustman_core::domain::model::AuthSettings;
 use rustman_core::domain::request::KeyValue;
 use rustman_core::domain::variable::{Variable, VariableKind};
 use rustman_core::secrets::{is_secret_value, strip_secrets};
@@ -34,6 +35,37 @@ pub fn keep_local_secrets(
     });
 }
 
+/// [`keep_local_secrets`] for the auth of the collection and of its folders,
+/// from `local_collection` and `local_groups` as stored now.
+pub fn keep_local_auth(
+    incoming: &mut ImportedCollection,
+    local_collection: &AuthSettings,
+    local_groups: &[Group],
+) {
+    keep_auth(&mut incoming.collection.auth, local_collection);
+    keep_group_auth(&mut incoming.groups, local_groups);
+}
+
+fn keep_group_auth(groups: &mut [ImportedGroup], local: &[Group]) {
+    for group in groups {
+        if let Some(mine) = local.iter().find(|g| g.id == group.id) {
+            keep_auth(&mut group.auth, &mine.auth);
+        }
+        keep_group_auth(&mut group.groups, local);
+    }
+}
+
+fn keep_auth(theirs: &mut AuthSettings, mine: &AuthSettings) {
+    keep(&mut theirs.bearer.token, &mine.bearer.token);
+    keep(&mut theirs.basic.pass, &mine.basic.pass);
+    keep(&mut theirs.api_key.value, &mine.api_key.value);
+    keep(&mut theirs.jwt.secret, &mine.jwt.secret);
+    keep(&mut theirs.cookie.cookies, &mine.cookie.cookies);
+    keep(&mut theirs.oauth2.access_token, &mine.oauth2.access_token);
+    keep(&mut theirs.oauth2.client_secret, &mine.oauth2.client_secret);
+    keep(&mut theirs.oauth2.password, &mine.oauth2.password);
+}
+
 fn keep_local_variables(theirs: &mut [Variable], mine: &[Variable]) {
     for variable in theirs {
         let Some(local) = mine.iter().find(|m| m.id == variable.id) else {
@@ -54,6 +86,9 @@ fn merge(theirs: &mut SavedRequest, mine: &SavedRequest) {
     keep(&mut theirs.api_key_value, &mine.api_key_value);
     keep(&mut theirs.jwt_secret, &mine.jwt_secret);
     keep(&mut theirs.cookie_string, &mine.cookie_string);
+    keep(&mut theirs.oauth2.access_token, &mine.oauth2.access_token);
+    keep(&mut theirs.oauth2.client_secret, &mine.oauth2.client_secret);
+    keep(&mut theirs.oauth2.password, &mine.oauth2.password);
     keep_rows(&mut theirs.headers, &mine.headers, &stripped.headers);
     keep_rows(&mut theirs.cookies, &mine.cookies, &stripped.cookies);
 }

@@ -31,6 +31,15 @@ pub(crate) fn auth_header(
             AUTHORIZATION,
             format!("Bearer {}", make_jwt(&subject, &secret)),
         ),
+        Auth::OAuth2 { prefix, token } if !token.is_empty() => {
+            let prefix = prefix.trim();
+            let value = if prefix.is_empty() {
+                token
+            } else {
+                format!("{prefix} {token}")
+            };
+            (AUTHORIZATION, value)
+        }
         _ => return Ok(None),
     };
     let (name, value) = header;
@@ -105,6 +114,38 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn an_oauth2_token_is_sent_under_its_prefix() {
+        let env = env_with(&[("tok", "abc")]);
+        let mut req = SavedRequest::new_in("c".to_owned(), "r".to_owned());
+        req.auth_type = AuthType::OAuth2;
+        req.oauth2.access_token = "{{tok}}".to_owned();
+        let header = |req: &SavedRequest| {
+            auth_header(req.resolve(Some(&env)).auth)
+                .unwrap()
+                .map(|(k, v)| (k.to_string(), v.to_str().unwrap().to_owned()))
+        };
+        assert_eq!(
+            header(&req),
+            Some(("authorization".to_owned(), "Bearer abc".to_owned()))
+        );
+
+        req.oauth2.header_prefix = "Token".to_owned();
+        assert_eq!(
+            header(&req),
+            Some(("authorization".to_owned(), "Token abc".to_owned()))
+        );
+
+        req.oauth2.header_prefix = " ".to_owned();
+        assert_eq!(
+            header(&req),
+            Some(("authorization".to_owned(), "abc".to_owned()))
+        );
+
+        req.oauth2.access_token.clear();
+        assert_eq!(header(&req), None);
     }
 
     #[test]

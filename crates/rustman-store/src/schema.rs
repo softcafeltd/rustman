@@ -16,6 +16,7 @@ const MIGRATIONS: &[Migration] = &[
     history_by_time,
     collection_variables,
     collection_passthrough,
+    inherited_auth,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -136,6 +137,14 @@ fn collection_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 /// JSON, so it can be exported again.
 fn collection_passthrough(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     add_column(tx, "collections", "passthrough_json", "TEXT NOT NULL DEFAULT '{}'")
+}
+
+/// The auth that requests and folders inside a collection or a folder
+/// inherit, as JSON. Empty means the default: none for a collection, the
+/// parent's for a folder.
+fn inherited_auth(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "collections", "auth_json", "TEXT NOT NULL DEFAULT ''")?;
+    add_column(tx, "groups", "auth_json", "TEXT NOT NULL DEFAULT ''")
 }
 
 /// Adds a column unless it is already there, which it is in databases that

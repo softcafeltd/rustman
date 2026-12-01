@@ -162,6 +162,7 @@ mod tests {
                 name: format!("Collection {c}"),
                 created_at: 0,
                 variables: Vec::new(),
+                auth: Default::default(),
                 passthrough: Default::default(),
             });
             for r in 0..count / 10 {

@@ -186,6 +186,7 @@ impl AppState {
             || self.save_dialog.is_some()
             || self.sidebar.folder_dialog.is_some()
             || self.sidebar.variables_dialog.is_some()
+            || self.sidebar.auth_dialog.is_some()
             || self.sidebar.confirm_delete.is_some()
             || self.sidebar.import_clash.is_some()
             || self.curl_modal_open

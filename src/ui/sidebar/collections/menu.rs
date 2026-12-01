@@ -1,7 +1,7 @@
 use iced::Element;
 
-use crate::message::{FolderDialogMsg, ImportMsg, Message, RequestMsg, SidebarMsg, VariablesDialogMsg};
-use crate::state::sidebar::{DeleteTarget, RenameTarget};
+use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, Message, RequestMsg, SidebarMsg, VariablesDialogMsg};
+use crate::state::sidebar::{AuthTarget, DeleteTarget, RenameTarget};
 use crate::ui::components::menu::{self, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
 use crate::ui::icons;
@@ -35,6 +35,16 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 RenameTarget::Group { id: id.clone() }
             };
             entries.push(rename(target));
+            let auth_target = if parent_is_collection {
+                AuthTarget::Collection(id.clone())
+            } else {
+                AuthTarget::Group(id.clone())
+            };
+            entries.push(
+                Item::new("Auth…", side(SidebarMsg::AuthDialog(AuthDialogMsg::Opened(auth_target))))
+                    .icon(icons::lock())
+                    .into(),
+            );
             if parent_is_collection {
                 entries.push(
                     Item::new("Variables…", side(SidebarMsg::VariablesDialog(VariablesDialogMsg::Opened(id.clone()))))

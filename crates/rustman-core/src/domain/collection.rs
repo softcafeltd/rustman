@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::model::AuthSettings;
+use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
 use super::variable::Variable;
@@ -19,6 +21,9 @@ pub struct Collection {
     /// active environment's value for the same name wins over these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variables: Vec<Variable>,
+    /// The auth requests and folders that inherit it send.
+    #[serde(default, skip_serializing_if = "AuthSettings::is_default")]
+    pub auth: AuthSettings,
     /// What the file this collection was imported from held beyond what
     /// Rustman models, written back on export.
     #[serde(default, skip_serializing_if = "Passthrough::is_empty")]
@@ -44,6 +49,7 @@ impl Collection {
             name,
             created_at: crate::time::now_millis(),
             variables: Vec::new(),
+            auth: AuthSettings::default(),
             passthrough: Passthrough::default(),
         }
     }
@@ -89,6 +95,8 @@ pub struct SavedRequest {
     pub jwt_subject: String,
     #[serde(default = "default_jwt_algo")]
     pub jwt_algo: String,
+    #[serde(default, skip_serializing_if = "OAuth2Auth::is_default")]
+    pub oauth2: OAuth2Auth,
     pub pre_request_script: String,
     pub test_script: String,
 }
@@ -144,6 +152,7 @@ impl SavedRequest {
             jwt_secret: String::new(),
             jwt_subject: String::new(),
             jwt_algo: default_jwt_algo(),
+            oauth2: OAuth2Auth::default(),
             pre_request_script: String::new(),
             test_script: String::new(),
         }

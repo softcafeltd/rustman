@@ -305,3 +305,39 @@ fn renaming_a_request_changes_only_its_name() {
     assert_eq!(as_written(renamed), as_written(&request));
     eprintln!("renaming a request with a 5 MB body: {renaming:?}");
 }
+
+#[test]
+fn collection_and_folder_auth_persist_and_a_folder_defaults_to_inheriting() {
+    use rustman_core::domain::model::{AuthKind, AuthSettings};
+
+    let mut store = store();
+    let sample = sample_collection();
+    store.apply(&added(&sample)).unwrap();
+    let ws = store.load_workspace().unwrap();
+    assert!(ws.groups.iter().all(|g| g.auth.is_inheriting()));
+    assert_eq!(ws.collections[0].auth, AuthSettings::default());
+
+    let mut collection = ws.collections[0].clone();
+    collection.auth.active = AuthKind::Bearer;
+    collection.auth.bearer.token = "{{token}}".into();
+    let mut folder_auth = AuthSettings {
+        active: AuthKind::OAuth2,
+        ..AuthSettings::default()
+    };
+    folder_auth.oauth2.access_token = "abc".into();
+    store
+        .apply(&[
+            Change::PutCollection(collection),
+            Change::SetGroupAuth {
+                id: ws.groups[0].id.clone(),
+                auth: folder_auth.clone(),
+            },
+        ])
+        .unwrap();
+
+    let ws = store.load_workspace().unwrap();
+    assert_eq!(ws.collections[0].auth.active, AuthKind::Bearer);
+    assert_eq!(ws.collections[0].auth.bearer.token, "{{token}}");
+    assert_eq!(ws.groups[0].auth, folder_auth);
+    assert!(ws.groups[1..].iter().all(|g| g.auth.is_inheriting()));
+}

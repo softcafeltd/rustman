@@ -52,6 +52,22 @@ pub enum VariablesDialogMsg {
 }
 
 #[derive(Debug, Clone)]
+pub enum AuthDialogMsg {
+    Opened(crate::state::sidebar::AuthTarget),
+    TypeChanged(String),
+    Edited(crate::domain::model::AuthField, String),
+    ApiKeyLocationChanged(String),
+    GrantChanged(String),
+    FetchToken,
+    TokenFetched {
+        generation: u64,
+        result: Result<String, String>,
+    },
+    Saved,
+    Closed,
+}
+
+#[derive(Debug, Clone)]
 pub enum SidebarMsg {
     PanelSelected(SidebarPanel),
     /// Open the saved request with this id in a tab.
@@ -115,6 +131,7 @@ pub enum SidebarMsg {
     ClearHistory,
     FolderDialog(FolderDialogMsg),
     VariablesDialog(VariablesDialogMsg),
+    AuthDialog(AuthDialogMsg),
     EnvironmentSelected(String),
     EnvironmentCreated,
     EnvironmentDeleted(String),
@@ -227,6 +244,10 @@ pub enum RequestMsg {
     JwtSecretChanged(String),
     JwtSubjectChanged(String),
     JwtAlgoChanged(String),
+    // OAuth 2.0 auth
+    OAuth2Edited(crate::domain::oauth2::OAuth2Field, String),
+    OAuth2GrantChanged(String),
+    FetchOAuth2Token,
     // Form file upload
     FormFieldTypeToggled(usize),
     FormFieldPickFile(usize), // open file dialog for row index
@@ -615,6 +636,12 @@ pub enum AppMsg {
     HttpResponse {
         generation: u64,
         result: HttpResult,
+    },
+
+    OAuth2TokenFetched {
+        generation: u64,
+        tab_id: String,
+        result: Result<String, String>,
     },
 
     ViewerReady {

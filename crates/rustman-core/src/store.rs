@@ -10,6 +10,7 @@ use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::AppEnvironment;
 use crate::domain::group::Group;
 use crate::domain::history::HistoryEntry;
+use crate::domain::model::AuthSettings;
 
 /// Everything a workspace holds.
 #[derive(Debug, Clone, Default)]
@@ -42,6 +43,11 @@ pub enum Change {
     RenameGroup {
         id: String,
         name: String,
+    },
+    /// Replaces the auth of a group's requests and folders.
+    SetGroupAuth {
+        id: String,
+        auth: AuthSettings,
     },
     /// Moves a group under a new parent, at a new position.
     PlaceGroup {

@@ -2,21 +2,24 @@ use std::collections::HashSet;
 
 use rusqlite::{Connection, params};
 use rustman_core::domain::group::Group;
+use rustman_core::domain::model::AuthSettings;
 
 use crate::error::{DbError, atomically};
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<Group>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, parent_id, parent_is_collection, name, sort_order \
+        "SELECT id, parent_id, parent_is_collection, name, sort_order, auth_json \
          FROM groups ORDER BY sort_order ASC, rowid ASC",
     )?;
     let rows = stmt.query_map([], |r| {
+        let auth_json: String = r.get(5)?;
         Ok(Group {
             id: r.get(0)?,
             parent_id: r.get(1)?,
             parent_is_collection: r.get(2)?,
             name: r.get(3)?,
             sort_order: r.get(4)?,
+            auth: serde_json::from_str(&auth_json).unwrap_or_else(|_| AuthSettings::inheriting()),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -24,15 +27,24 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<Group>, DbError> {
 
 pub(crate) fn insert(conn: &Connection, g: &Group) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO groups (id, parent_id, parent_is_collection, name, sort_order) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO groups (id, parent_id, parent_is_collection, name, sort_order, auth_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             g.id,
             g.parent_id,
             g.parent_is_collection,
             g.name,
-            g.sort_order
+            g.sort_order,
+            serde_json::to_string(&g.auth)?
         ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn set_auth(conn: &Connection, id: &str, auth: &AuthSettings) -> Result<(), DbError> {
+    conn.execute(
+        "UPDATE groups SET auth_json=?1 WHERE id=?2",
+        params![serde_json::to_string(auth)?, id],
     )?;
     Ok(())
 }

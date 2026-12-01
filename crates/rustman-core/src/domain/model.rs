@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::collection::SavedRequest;
 use super::ids::{CollectionId, GroupId, RequestId};
+use super::oauth2::OAuth2Auth;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
 
 /// The only JWT algorithm Rustman signs with.
@@ -102,8 +103,9 @@ fn select_body<'a>(
     }
 }
 
-/// Which auth scheme is sent.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Which auth scheme is sent. `Inherit` sends what the enclosing folder or
+/// collection sends; see [`AuthSettings::resolved_against`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AuthKind {
     #[default]
     None,
@@ -112,10 +114,13 @@ pub enum AuthKind {
     ApiKey,
     Cookie,
     Jwt,
+    OAuth2,
+    Inherit,
 }
 
 /// The auth as edited: the active scheme plus what every scheme holds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AuthSettings {
     pub active: AuthKind,
     pub basic: BasicAuth,
@@ -123,37 +128,49 @@ pub struct AuthSettings {
     pub api_key: ApiKeyAuth,
     pub cookie: CookieAuth,
     pub jwt: JwtAuth,
+    pub oauth2: OAuth2Auth,
 }
 
 /// HTTP Basic credentials.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BasicAuth {
     pub user: String,
     pub pass: String,
 }
 
 /// A bearer token, sent as `Authorization: Bearer …`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BearerAuth {
     pub token: String,
 }
 
 /// An API key sent as a header or a query parameter.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ApiKeyAuth {
     pub name: String,
     pub value: String,
     pub location: ApiKeyLocation,
 }
 
+impl Default for ApiKeyAuth {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            value: String::new(),
+            location: ApiKeyLocation::Header,
+        }
+    }
+}
+
 /// A `Cookie` header value, sent as is.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CookieAuth {
     pub cookies: String,
 }
 
 /// An HS256 token signed with `secret` for `subject` when sent.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JwtAuth {
     pub secret: String,
     pub subject: String,
@@ -181,6 +198,10 @@ pub enum Auth<S> {
     Jwt {
         secret: S,
         subject: S,
+    },
+    OAuth2 {
+        prefix: S,
+        token: S,
     },
 }
 
@@ -211,12 +232,68 @@ impl<S> Auth<S> {
                 secret: f(secret),
                 subject: f(subject),
             },
+            Self::OAuth2 { prefix, token } => Auth::OAuth2 {
+                prefix: f(prefix),
+                token: f(token),
+            },
         }
     }
 }
 
+/// One text field of [`AuthSettings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthField {
+    BearerToken,
+    BasicUser,
+    BasicPass,
+    ApiKeyName,
+    ApiKeyValue,
+    JwtSubject,
+    JwtSecret,
+    OAuth2(super::oauth2::OAuth2Field),
+}
+
 impl AuthSettings {
-    /// The auth of the active scheme.
+    pub fn text_mut(&mut self, field: AuthField) -> &mut String {
+        match field {
+            AuthField::BearerToken => &mut self.bearer.token,
+            AuthField::BasicUser => &mut self.basic.user,
+            AuthField::BasicPass => &mut self.basic.pass,
+            AuthField::ApiKeyName => &mut self.api_key.name,
+            AuthField::ApiKeyValue => &mut self.api_key.value,
+            AuthField::JwtSubject => &mut self.jwt.subject,
+            AuthField::JwtSecret => &mut self.jwt.secret,
+            AuthField::OAuth2(field) => self.oauth2.field_mut(field),
+        }
+    }
+
+    /// The settings of a folder that uses its parent's auth.
+    pub fn inheriting() -> Self {
+        Self {
+            active: AuthKind::Inherit,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_inheriting(&self) -> bool {
+        *self == Self::inheriting()
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// These settings, or `parent`'s when they inherit.
+    pub fn resolved_against(&self, parent: &Self) -> Self {
+        if self.active == AuthKind::Inherit {
+            parent.clone()
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The auth of the active scheme. Settings that still inherit send
+    /// nothing: resolve them against their parent first.
     pub fn effective(&self) -> Auth<&str> {
         select_auth(
             self.active,
@@ -230,6 +307,8 @@ impl AuthSettings {
                 cookies: &self.cookie.cookies,
                 jwt_secret: &self.jwt.secret,
                 jwt_subject: &self.jwt.subject,
+                oauth2_prefix: &self.oauth2.header_prefix,
+                oauth2_token: &self.oauth2.access_token,
             },
         )
     }
@@ -247,11 +326,17 @@ struct AuthFields<'a> {
     cookies: &'a str,
     jwt_secret: &'a str,
     jwt_subject: &'a str,
+    oauth2_prefix: &'a str,
+    oauth2_token: &'a str,
 }
 
 fn select_auth(kind: AuthKind, f: AuthFields<'_>) -> Auth<&str> {
     match kind {
-        AuthKind::None => Auth::None,
+        AuthKind::None | AuthKind::Inherit => Auth::None,
+        AuthKind::OAuth2 => Auth::OAuth2 {
+            prefix: f.oauth2_prefix,
+            token: f.oauth2_token,
+        },
         AuthKind::Basic => Auth::Basic {
             user: f.user,
             pass: f.pass,
@@ -285,8 +370,52 @@ impl SavedRequest {
                 cookies: &self.cookie_string,
                 jwt_secret: &self.jwt_secret,
                 jwt_subject: &self.jwt_subject,
+                oauth2_prefix: &self.oauth2.header_prefix,
+                oauth2_token: &self.oauth2.access_token,
             },
         )
+    }
+
+    /// The auth fields as one [`AuthSettings`].
+    pub fn auth_settings(&self) -> AuthSettings {
+        AuthSettings {
+            active: self.auth_type.clone().into(),
+            basic: BasicAuth {
+                user: self.basic_user.clone(),
+                pass: self.basic_pass.clone(),
+            },
+            bearer: BearerAuth {
+                token: self.bearer_token.clone(),
+            },
+            api_key: ApiKeyAuth {
+                name: self.api_key_name.clone(),
+                value: self.api_key_value.clone(),
+                location: self.api_key_location,
+            },
+            cookie: CookieAuth {
+                cookies: self.cookie_string.clone(),
+            },
+            jwt: JwtAuth {
+                secret: self.jwt_secret.clone(),
+                subject: self.jwt_subject.clone(),
+            },
+            oauth2: self.oauth2.clone(),
+        }
+    }
+
+    /// Replaces the auth fields with `auth`.
+    pub fn apply_auth(&mut self, auth: AuthSettings) {
+        self.auth_type = auth.active.into();
+        self.basic_user = auth.basic.user;
+        self.basic_pass = auth.basic.pass;
+        self.bearer_token = auth.bearer.token;
+        self.api_key_name = auth.api_key.name;
+        self.api_key_value = auth.api_key.value;
+        self.api_key_location = auth.api_key.location;
+        self.cookie_string = auth.cookie.cookies;
+        self.jwt_secret = auth.jwt.secret;
+        self.jwt_subject = auth.jwt.subject;
+        self.oauth2 = auth.oauth2;
     }
 
     /// The body of the active kind; see [`BodySettings::effective`].
@@ -306,13 +435,10 @@ impl Default for AuthSettings {
             active: AuthKind::None,
             basic: BasicAuth::default(),
             bearer: BearerAuth::default(),
-            api_key: ApiKeyAuth {
-                name: String::new(),
-                value: String::new(),
-                location: ApiKeyLocation::Header,
-            },
+            api_key: ApiKeyAuth::default(),
             cookie: CookieAuth::default(),
             jwt: JwtAuth::default(),
+            oauth2: OAuth2Auth::default(),
         }
     }
 }
@@ -350,6 +476,8 @@ impl From<AuthType> for AuthKind {
             AuthType::ApiKey => Self::ApiKey,
             AuthType::Cookie => Self::Cookie,
             AuthType::JwtUser => Self::Jwt,
+            AuthType::OAuth2 => Self::OAuth2,
+            AuthType::Inherit => Self::Inherit,
         }
     }
 }
@@ -363,6 +491,8 @@ impl From<AuthKind> for AuthType {
             AuthKind::ApiKey => Self::ApiKey,
             AuthKind::Cookie => Self::Cookie,
             AuthKind::Jwt => Self::JwtUser,
+            AuthKind::OAuth2 => Self::OAuth2,
+            AuthKind::Inherit => Self::Inherit,
         }
     }
 }
@@ -407,6 +537,7 @@ impl From<SavedRequest> for Request {
                     secret: r.jwt_secret,
                     subject: r.jwt_subject,
                 },
+                oauth2: r.oauth2,
             },
             script_cookies: r.cookies,
             scripts: Scripts {
@@ -426,6 +557,7 @@ impl From<Request> for SavedRequest {
             api_key,
             cookie,
             jwt,
+            oauth2,
         } = r.auth;
         Self {
             id: r.id.into(),
@@ -454,6 +586,7 @@ impl From<Request> for SavedRequest {
             jwt_secret: jwt.secret,
             jwt_subject: jwt.subject,
             jwt_algo: JWT_ALGO.to_owned(),
+            oauth2,
             pre_request_script: r.scripts.pre_request,
             test_script: r.scripts.test,
         }
@@ -492,6 +625,8 @@ struct SavedRequestRef<'a> {
     jwt_secret: &'a str,
     jwt_subject: &'a str,
     jwt_algo: &'a str,
+    #[serde(skip_serializing_if = "OAuth2Auth::is_default")]
+    oauth2: &'a OAuth2Auth,
     pre_request_script: &'a str,
     test_script: &'a str,
 }
@@ -526,6 +661,7 @@ impl Serialize for Request {
             jwt_secret: &auth.jwt.secret,
             jwt_subject: &auth.jwt.subject,
             jwt_algo: JWT_ALGO,
+            oauth2: &auth.oauth2,
             pre_request_script: &self.scripts.pre_request,
             test_script: &self.scripts.test,
         }
@@ -556,6 +692,11 @@ mod tests {
             jwt: JwtAuth {
                 secret: "s".into(),
                 subject: "sub".into(),
+            },
+            oauth2: OAuth2Auth {
+                header_prefix: "Token".into(),
+                access_token: "o".into(),
+                ..OAuth2Auth::default()
             },
         }
     }
@@ -589,6 +730,14 @@ mod tests {
                     subject: "sub",
                 },
             ),
+            (
+                AuthKind::OAuth2,
+                Auth::OAuth2 {
+                    prefix: "Token",
+                    token: "o",
+                },
+            ),
+            (AuthKind::Inherit, Auth::None),
         ];
         for (kind, expected) in cases {
             auth.active = kind;
@@ -628,6 +777,8 @@ mod tests {
             AuthKind::ApiKey,
             AuthKind::Cookie,
             AuthKind::Jwt,
+            AuthKind::OAuth2,
+            AuthKind::Inherit,
         ] {
             assert_eq!(AuthKind::from(AuthType::from(kind)), kind);
         }

@@ -1,7 +1,7 @@
 //! Scripts in the app: the shared engine host, and saving what scripts
 //! change.
 
-pub(crate) use rustman_script::Engine;
+pub(crate) use rustman_js::JsHost as Engine;
 
 use rustman_core::script::ScriptsOutcome;
 use rustman_core::store::Change;
@@ -16,6 +16,21 @@ pub(crate) fn save_env_changes(state: &AppState, env_id: Option<&str>, outcome: 
     {
         state.write(vec![Change::PutEnvironment(env.clone())]);
     }
+}
+
+/// Applies the collection variables a script changed to collection
+/// `collection_id` and saves it. They become current values, which stay on
+/// this machine.
+pub(crate) fn save_collection_changes(state: &mut AppState, collection_id: Option<&str>, outcome: &ScriptsOutcome) {
+    if outcome.collection_vars.is_empty() {
+        return;
+    }
+    let Some(collection) = state.collections.iter_mut().find(|c| Some(c.id.as_str()) == collection_id) else {
+        return;
+    };
+    rustman_core::domain::variable::apply_script_changes(&mut collection.variables, &outcome.collection_vars);
+    let changed = collection.clone();
+    state.write(vec![Change::PutCollection(changed)]);
 }
 
 #[cfg(test)]

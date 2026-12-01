@@ -14,6 +14,7 @@ fn app() -> (AppState, TempDir) {
             name: id.into(),
             created_at: 0,
             variables: Vec::new(),
+            auth: Default::default(),
             passthrough: Default::default(),
         };
         storage::create_collection(&state.db(), &collection).unwrap();

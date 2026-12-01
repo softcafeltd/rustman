@@ -18,6 +18,7 @@ fn app() -> (AppState, TempDir) {
             name: cid.into(),
             created_at: 0,
             variables: Vec::new(),
+            auth: Default::default(),
             passthrough: Default::default(),
         };
         storage::create_collection(&state.db(), &collection).unwrap();
@@ -368,6 +369,7 @@ fn bench_tree_view() {
             name: format!("Collection {c}"),
             created_at: 0,
             variables: Vec::new(),
+            auth: Default::default(),
             passthrough: Default::default(),
         });
         state.sidebar.expanded.insert(cid.clone());

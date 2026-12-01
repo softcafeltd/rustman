@@ -102,7 +102,7 @@ jobs:
       # cleanup lands.
       LIB_CRATES: >-
         -p rustman-cli -p rustman-core -p rustman-formats -p rustman-git
-        -p rustman-http -p rustman-script -p rustman-store -p rustman-testkit
+        -p rustman-http -p rustman-js -p rustman-store -p rustman-testkit
     steps:
       - uses: actions/checkout@v4
 

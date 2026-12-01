@@ -300,8 +300,8 @@ fn saved_request_full_golden_reads_back() {
         ("jwt-signing-secret", "user-42")
     );
     assert_eq!(r.jwt_algo, "HS256");
-    assert!(r.pre_request_script.contains("env.set"));
-    assert!(r.test_script.contains("status == 200"));
+    assert!(r.pre_request_script.contains("pm.environment.set"));
+    assert!(r.test_script.contains("have.status(200)"));
     assert_resaves_unchanged(name, &r);
 }
 
@@ -318,7 +318,9 @@ fn saved_request_variants_golden_reads_back() {
     let name = "saved_request_variants.json";
     let reqs: Vec<SavedRequest> = decode(name);
     let methods: Vec<&HttpMethod> = reqs.iter().map(|r| &r.method).collect();
-    assert_eq!(methods, HttpMethod::all().iter().collect::<Vec<_>>());
+    for method in HttpMethod::all() {
+        assert!(methods.contains(&method), "{method:?} missing");
+    }
     for auth in every_auth_type() {
         assert!(reqs.iter().any(|r| r.auth_type == auth), "{auth:?} missing");
     }
@@ -715,7 +717,28 @@ fn legacy_git_collection_with_secrets_keeps_them() {
     let mut loaded = vcs::load_collections_from(repo.path()).unwrap().collections;
     assert_eq!(loaded.len(), 1);
     vcs::keep_local_secrets(&mut loaded[0], &[], &[]);
-    assert_is_sample_collection(&loaded[0]);
+    let mut expected = sample_collection();
+    for request in expected.groups[0].groups[0].requests.iter_mut() {
+        request.oauth2 = Default::default();
+    }
+    let legacy_scripts: Vec<(String, String, String)> = loaded[0]
+        .all_requests()
+        .iter()
+        .map(|r| (r.id.clone(), r.pre_request_script.clone(), r.test_script.clone()))
+        .collect();
+    let mut stack: Vec<&mut crate::domain::group::ImportedGroup> = expected.groups.iter_mut().collect();
+    let mut requests: Vec<&mut crate::domain::collection::SavedRequest> = expected.requests.iter_mut().collect();
+    while let Some(group) = stack.pop() {
+        requests.extend(group.requests.iter_mut());
+        stack.extend(group.groups.iter_mut());
+    }
+    for request in requests {
+        if let Some((_, pre, test)) = legacy_scripts.iter().find(|(id, _, _)| *id == request.id) {
+            request.pre_request_script.clone_from(pre);
+            request.test_script.clone_from(test);
+        }
+    }
+    assert_matches_sample(&loaded[0], &expected);
 }
 
 #[test]

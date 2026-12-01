@@ -34,6 +34,13 @@
       "not_null": true,
       "default": "'{}'",
       "primary_key": false
+    },
+    {
+      "name": "auth_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
     }
   ],
   "environments": [
@@ -100,6 +107,13 @@
       "type": "INTEGER",
       "not_null": true,
       "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "auth_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
       "primary_key": false
     }
   ],

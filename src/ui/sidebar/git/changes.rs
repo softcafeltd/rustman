@@ -220,6 +220,7 @@ mod tests {
             name: "Acme API".into(),
             created_at: 0,
             variables: Vec::new(),
+            auth: Default::default(),
             passthrough: Default::default(),
         }];
         let removed = HashMap::from([("c2".to_owned(), "Old API".to_owned())]);
