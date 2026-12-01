@@ -65,13 +65,13 @@ Status: IN PROGRESS · Blocks: all · Depends on: none · Est: 2-3 days
 
 - [x] S1.1 Remove `rustman-update` dependency and `self-update` feature, UI card, banner, boot check (`Cargo.toml`, `src/app/update/updater.rs`, `src/ui/settings/about.rs`)
 - [x] S1.2 Remove or no-op `AppMsg::OpenUrl` and any link-opening in UI (`src/app/update/app_msg.rs:237`); keep file open only if user confirms
-- [ ] S1.3 `cargo tree -e normal` review; run `cargo audit` and `cargo deny` (advisories, bans, sources); record results in this file
+- [ ] S1.3 `cargo tree -e normal` review; run `cargo audit` and `cargo deny` (advisories, bans, sources); record results in this file (tree review done and recorded in docs/SECURITY_AUDIT.md; cargo audit/deny pending: needs advisory DB from a connected machine)
 - [ ] S1.4 Vendor `rustman-engine` and `iced-code-editor` fork; remove git deps and `[patch.crates-io]`; build with `--offline`
 - [ ] S1.5 Decide git remote ops (clone/fetch/pull/push): keep as explicit user action, label as network, or disable via feature (ask user)
 - [ ] S1.6 Egress test: run app logic with a local listener plus network-denied sandbox; assert only the user's request URL is contacted (extends `crates/rustman-http/tests/wire.rs` pattern)
 - [ ] S1.7 Review secret storage; evaluate encrypting auth secrets at rest (OS keyring `keyring` crate or SQLCipher) and record decision
 - [ ] S1.8 Review TLS options, redirect handling (`crates/rustman-http/src/redirect.rs`), cookie jar scope, script sandbox limits
-- [ ] S1.9 Write `docs/SECURITY_AUDIT.md` with findings, severity, fix status
+- [~] S1.9 Write `docs/SECURITY_AUDIT.md` with findings, severity, fix status
 
 ## 1. Backend Architecture
 - Delete crate `rustman-update` and its call sites; `self-update` feature removed rather than default-off.
