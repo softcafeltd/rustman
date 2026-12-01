@@ -13,6 +13,7 @@ pub enum Message {
     Import(ImportMsg),
     App(AppMsg),
     Settings(SettingsMsg),
+    Runner(RunnerMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
     /// Keyboard modifiers changed. Tracked so a Shift+click in a plain
@@ -50,6 +51,37 @@ pub enum VariablesDialogMsg {
     Appended(KvField, String),
     Saved,
     Closed,
+}
+
+/// What a run's scripts left behind, to keep when it ends.
+#[derive(Debug, Clone)]
+pub struct RunChanges {
+    pub env: crate::domain::environment::AppEnvironment,
+    pub globals: Vec<crate::domain::variable::Variable>,
+    /// The run's collection's variables, when a request of it ran.
+    pub collection_vars: Option<Vec<crate::domain::variable::Variable>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum RunnerMsg {
+    /// Open the runner on a collection or a folder.
+    Opened(crate::state::sidebar::AuthTarget),
+    Closed,
+    Started,
+    FailedRerun,
+    Stopped,
+    StepStarted { generation: u64, index: usize },
+    StepDone { generation: u64, index: usize, result: Box<crate::state::runner::RunResult> },
+    Finished { generation: u64, changes: Box<RunChanges> },
+    Selected(usize),
+    DelayChanged(String),
+    StopOnFailureToggled,
+    KeepChangesToggled,
+    FilterChanged(String),
+    /// An environment id; empty runs without one.
+    EnvironmentChosen(String),
+    ExportRequested,
+    Exported(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]

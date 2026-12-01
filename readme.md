@@ -72,6 +72,10 @@ The app makes no network call you didn't ask for. There is no update check and n
 - **Code editor.** Syntax highlighting and line numbers for the request body and the response, with full text selection.
 - **Scripting.** Pre-request and test scripts in JavaScript with the Postman `pm.*` API. See [Scripting](#scripting).
 
+### Collection runner
+
+- **Run…** in a collection's or folder's menu sends its requests in order, with the chosen environment, an optional delay, stop at first failure and a name filter. Each request shows its status, time and tests, and the selected one its response, console and undefined variables. Stop, run the failed ones again, and save the results as the same JSON `rustman-cli run --json` prints. What scripts set carries over to the next request and is kept after the run unless you turn that off.
+
 ### Import and export
 
 - **cURL import.** Paste a command into the URL bar, or press Ctrl/Cmd+I to import one from the clipboard. "Copy as cURL" from Chrome, Firefox and Edge works in its bash, Windows cmd and PowerShell forms. Anything that can't be imported, such as a `-d @file` body, `-k`, digest auth or a proxy, is listed in a note rather than dropped. HTTPie commands import the same way.

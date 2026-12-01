@@ -3,6 +3,7 @@
 //! [`script::ScriptHost`] and the [`store`] traits. Nothing here performs
 //! I/O.
 
+pub mod batch;
 pub mod domain;
 pub mod dynamic;
 pub mod jwt;

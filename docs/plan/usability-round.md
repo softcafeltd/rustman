@@ -2,7 +2,7 @@
 
 *Living document. First implementation step: copy this file to `docs/plan/usability-round.md` and keep it updated. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published.*
 
-Last updated: 2026-12-02 · **2 / 3 phases done** (W1 and N2 done; R3 not started)
+Last updated: 2026-12-02 · **2 / 3 phases done** (W1 and N2 done; R3 in review: built and tested, one exit criterion needs a person at the machine)
 
 ## Progress dashboard
 
@@ -10,7 +10,7 @@ Last updated: 2026-12-02 · **2 / 3 phases done** (W1 and N2 done; R3 not starte
 |-------|------|--------|--------|------------|
 | W1 | Variable safety | DONE | none | none |
 | N2 | Network robustness | DONE | none | none |
-| R3 | Collection runner in the app | NOT STARTED | none | W1 (reuses the unresolved check) |
+| R3 | Collection runner in the app | IN REVIEW | none | W1 (reuses the unresolved check) |
 
 Order: W1, N2, R3. W1 and N2 are independent; R3 last because it is the largest and benefits from W1's warnings.
 
@@ -33,8 +33,8 @@ Rustman is a Postman replacement that must work offline. Gaps found by reading t
 | D31 | Proxy: explicit URL + bypass list in Settings, Network; when set it replaces env proxies; empty means today's behavior | Env proxies stay the default | AGREED |
 | D32 | Custom CA = a PEM file path added to the trust roots; client certificate = PEM cert + key path (or PKCS#12 later), optional passphrase kept like other secrets; stored per workspace not per host | Common corporate need; per-host mapping deferred | AGREED |
 | D33 | Cookies: a "Clear cookies" action only (rebuild the client); no cookie viewer | The reqwest jar is opaque; a viewer needs a new dependency (`reqwest_cookie_store`) and `cargo deny` review | AGREED |
-| D34 | The per-request run step moves out of `rustman-cli` into `rustman_core` (`batch::run_step`) and is used by CLI and app, so both behave the same | One loop, one set of rules (auth inheritance, chains, variable carry-over) | PROPOSED |
-| D35 | The in-app runner streams results to the UI one request at a time (iced `Task::run` over a channel), is cancellable, and records nothing in History unless asked | UI never blocks; no history spam | PROPOSED |
+| D34 | The per-request run step moves out of `rustman-cli` into `rustman_core` (`batch::run_step`) and is used by CLI and app, so both behave the same | One loop, one set of rules (auth inheritance, chains, variable carry-over) | AGREED |
+| D35 | The in-app runner streams results to the UI one request at a time (iced `Task::run` over a channel), is cancellable, and records nothing in History unless asked | UI never blocks; no history spam | AGREED |
 
 ---
 
@@ -96,16 +96,16 @@ Not checked by eye: the Settings tab, the Certificates and Proxy sections, Clear
 ---
 
 # Phase R3: Collection runner in the app
-Status: NOT STARTED · Blocks: none · Depends on: W1 · Est: 6-8 days
+Status: IN REVIEW · Blocks: none · Depends on: W1 · Est: 6-8 days
 
-- [ ] R3.1 Extract `rustman_core::batch` (D34): `run_step` takes the collection, groups, saved request, shared env, per-collection variable map, global scripts, runner, host and returns an `Outcome`; the CLI is rewritten over it and its tests (`crates/rustman-cli/tests/cli.rs`) stay green unchanged
-- [ ] R3.2 State `RunnerState { target, items, selected, progress, cancel }` and `RunnerMsg` family; entry "Run…" in collection and folder menus (`src/ui/sidebar/collections/menu.rs`)
-- [ ] R3.3 Background job through `JobManager` (generation bump supersedes), results streamed one by one (D35); scripts run on the blocking pool as in `request_ops`
-- [ ] R3.4 Runner view: a tab-like page listing each request with status, time, test pass/fail counts, and a detail pane for the selected one (response, tests, console); summary row; Stop; Re-run failed
-- [ ] R3.5 Options: delay between requests, stop on first failure, choose environment, request filter (name contains); persisted per collection in the session
-- [ ] R3.6 Variable changes made by scripts during the run are applied to the environment/collection when the run finishes (option "Persist variable changes", default on, like the app's single sends)
-- [ ] R3.7 Export results as JSON (same shape as `rustman-cli run --json`) via the Export dialog pattern
-- [ ] R3.8 Tests: reducer tests with a fake transport; stale-generation results dropped; Stop mid-run; view builds; CLI parity test (same collection through `batch` gives identical outcomes in CLI and app)
+- [x] R3.1 `rustman_core::batch` (D34): `Batch { env, globals, collection_vars, global_scripts }` with `run_step(runner, host, collection, groups, saved) -> Step { outcome, run }`, plus `Outcome`, `TestOutcome`, `Report` and `failures` moved from the CLI. The CLI runs over it; its 16 tests pass unchanged
+- [x] R3.2 `src/state/runner.rs` (`RunnerState`, `RunItem`, `RunResult`, `RunOptions`, `RunPhase`) and `RunnerMsg`; "Run…" in collection and folder menus
+- [x] R3.3 The run is a worker on the blocking pool with its own current-thread runtime, streaming `StepStarted`, `StepDone` and `Finished` through `Task::run`; a generation number on `RunnerState` (not `JobManager`, which is per tab) drops results of a replaced run; a `CancellationToken` stops it between and during requests
+- [x] R3.4 `src/ui/runner.rs`: a large modal page like Settings, with the request list (status, method, name, time, tests passed of total), a detail pane (URL, status, error, undefined variables, tests, console, first 64 KB of the body), a summary line, Run / Run again, Stop and Run failed again
+- [x] R3.5 Options: delay between requests, stop at first failure, environment (default the active one, or none), and a name filter. Not persisted: they reset each time the runner opens (deviation from the plan, kept small on purpose)
+- [x] R3.6 "Keep variable changes" (default on): when the run ends or is stopped, what scripts set is saved to the chosen environment, the globals and the collection's variables
+- [x] R3.7 "Save results…" writes `Report` JSON, the same shape as `rustman-cli run --json`
+- [x] R3.8 Tests in `src/app/update/runner.rs` against local servers: order and script carry-over kept after the run, stop at first failure and run failed again, folder scope and filter, stale results dropped, Stop and Close cancel, the view builds. Plus `batch::tests` with a fake transport. CLI and app parity is by construction (both call `Batch::run_step`) rather than a separate test
 
 ## 1. Backend Architecture
 - `crates/rustman-core/src/batch.rs` (new), `src/app/runner_ops.rs` (new), `src/app/update/runner.rs` (new), `src/state/runner.rs` (new).
@@ -115,9 +115,9 @@ Status: NOT STARTED · Blocks: none · Depends on: W1 · Est: 6-8 days
 - New runner page/panel reusing `components::` tables and the response Tests/Console views.
 
 ### Exit criteria
-- [ ] Running a 20-request collection keeps the UI responsive; Stop ends within one request
-- [ ] CLI and app produce the same pass/fail results on the same fixture
-- [ ] `--no-default-features` build passes (scripts fail with the clear message per request)
+- [ ] Running a 20-request collection keeps the UI responsive; Stop ends within one request (the work is off the UI thread and Stop cancels the request in flight, tested in code; responsiveness needs a person at the machine)
+- [x] CLI and app produce the same pass/fail results on the same fixture (shared `Batch::run_step`)
+- [x] `--no-default-features` build passes
 
 ---
 

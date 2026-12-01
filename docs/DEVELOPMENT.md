@@ -211,7 +211,7 @@ Browser capture is the harder half: open a browser from the app, record what it 
 
 ### 3. More import and export
 
-Map OpenAPI security schemes to auth. Then HAR import, and HAR or OpenAPI export. An in-app collection runner can reuse the CLI's loop.
+Map OpenAPI security schemes to auth. Then HAR import, and HAR or OpenAPI export. The in-app collection runner (`src/app/update/runner.rs`) and `rustman-cli run` share `rustman_core::batch`.
 
 ### 4. Variable scopes (mostly done)
 

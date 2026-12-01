@@ -1,0 +1,621 @@
+//! The collection runner: sends a collection's or folder's requests in
+//! order on a worker thread, streaming each result back as it lands.
+
+use std::time::Duration;
+
+use iced::Task;
+use iced::futures::SinkExt;
+use rustman_core::batch::{Batch, Report};
+use rustman_core::domain::collection::{Collection, SavedRequest};
+use rustman_core::domain::environment::AppEnvironment;
+use rustman_core::domain::group::{Group, ImportedGroup};
+use rustman_core::domain::model::Scripts;
+use rustman_core::run::{Runner, SendOptions};
+use rustman_core::store::Change;
+use tokio_util::sync::CancellationToken;
+
+use crate::app::AppState;
+use crate::message::{Message, RunChanges, RunnerMsg};
+use crate::services::http::ReqwestTransport;
+use crate::state::runner::{BODY_KEPT, RunItem, RunOptions, RunPhase, RunResult, RunnerState};
+use crate::state::sidebar::AuthTarget;
+
+pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
+    match msg {
+        RunnerMsg::Opened(target) => open(state, target),
+        RunnerMsg::Closed => {
+            if let Some(runner) = state.runner.take()
+                && let Some(cancel) = runner.cancel
+            {
+                cancel.cancel();
+            }
+        }
+        RunnerMsg::Started => {
+            let indices = state.runner.as_ref().map(RunnerState::shown).unwrap_or_default();
+            return start(state, indices);
+        }
+        RunnerMsg::FailedRerun => {
+            let indices = state.runner.as_ref().map(failed_indices).unwrap_or_default();
+            return start(state, indices);
+        }
+        RunnerMsg::Stopped => {
+            if let Some(runner) = state.runner.as_mut()
+                && runner.is_running()
+            {
+                if let Some(cancel) = &runner.cancel {
+                    cancel.cancel();
+                }
+                runner.phase = RunPhase::Stopped;
+                for item in &mut runner.items {
+                    item.running = false;
+                }
+            }
+        }
+        RunnerMsg::StepStarted { generation, index } => {
+            if let Some(item) = current(state, generation).and_then(|r| r.items.get_mut(index)) {
+                item.running = true;
+            }
+        }
+        RunnerMsg::StepDone { generation, index, result } => {
+            if let Some(runner) = current(state, generation) {
+                if let Some(item) = runner.items.get_mut(index) {
+                    item.running = false;
+                    item.result = Some(result);
+                }
+                runner.selected.get_or_insert(index);
+            }
+        }
+        RunnerMsg::Finished { generation, changes } => finish(state, generation, *changes),
+        RunnerMsg::Selected(index) => {
+            if let Some(runner) = state.runner.as_mut() {
+                runner.selected = Some(index);
+            }
+        }
+        RunnerMsg::DelayChanged(text) => edit_options(state, |o| {
+            if text.chars().all(|c| c.is_ascii_digit()) {
+                o.delay_text = text;
+            }
+        }),
+        RunnerMsg::StopOnFailureToggled => edit_options(state, |o| o.stop_on_failure = !o.stop_on_failure),
+        RunnerMsg::KeepChangesToggled => edit_options(state, |o| o.keep_changes = !o.keep_changes),
+        RunnerMsg::FilterChanged(text) => edit_options(state, |o| o.filter = text),
+        RunnerMsg::EnvironmentChosen(id) => edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id)),
+        RunnerMsg::ExportRequested => return export(state),
+        RunnerMsg::Exported(result) => {
+            state.status_message = Some(match result {
+                Ok(path) => format!("Saved the run's results to {path}"),
+                Err(e) => format!("Couldn't save the run's results: {e}"),
+            });
+        }
+    }
+    Task::none()
+}
+
+/// The runner, when its current run is `generation`.
+fn current(state: &mut AppState, generation: u64) -> Option<&mut RunnerState> {
+    state.runner.as_mut().filter(|r| r.generation == generation)
+}
+
+fn edit_options(state: &mut AppState, edit: impl FnOnce(&mut RunOptions)) {
+    if let Some(runner) = state.runner.as_mut()
+        && !runner.is_running()
+    {
+        edit(&mut runner.options);
+    }
+}
+
+fn failed_indices(runner: &RunnerState) -> Vec<usize> {
+    runner
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.result.as_ref().is_some_and(|r| !r.outcome.passed))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The requests of `group`'s subtree, in the order the sidebar lists them.
+fn requests_in<'a>(group: &'a ImportedGroup, out: &mut Vec<&'a SavedRequest>) {
+    out.extend(&group.requests);
+    for child in &group.groups {
+        requests_in(child, out);
+    }
+}
+
+fn find_group<'a>(groups: &'a [ImportedGroup], id: &str) -> Option<&'a ImportedGroup> {
+    groups
+        .iter()
+        .find_map(|g| if g.id == id { Some(g) } else { find_group(&g.groups, id) })
+}
+
+/// The collection a folder sits in, walking up its parents.
+fn collection_of_group(groups: &[Group], id: &str) -> Option<String> {
+    let mut current = groups.iter().find(|g| g.id == id)?;
+    for _ in 0..=groups.len() {
+        if current.parent_is_collection {
+            return Some(current.parent_id.clone());
+        }
+        current = groups.iter().find(|g| g.id == current.parent_id)?;
+    }
+    None
+}
+
+fn open(state: &mut AppState, target: AuthTarget) {
+    state.sidebar.context_menu = None;
+    let (collection_id, group_id) = match target {
+        AuthTarget::Collection(id) => (id, None),
+        AuthTarget::Group(id) => match collection_of_group(&state.groups, &id) {
+            Some(collection_id) => (collection_id, Some(id)),
+            None => return,
+        },
+    };
+    if let Some(previous) = state.runner.take()
+        && let Some(cancel) = previous.cancel
+    {
+        cancel.cancel();
+    }
+    let Some(collection) = state.collections.iter().find(|c| c.id == collection_id) else {
+        return;
+    };
+    let tree = crate::app::tree::collection_from_state(state, collection);
+    let mut requests: Vec<&SavedRequest> = Vec::new();
+    let title = match group_id.as_deref() {
+        None => {
+            requests = tree.all_requests();
+            collection.name.clone()
+        }
+        Some(id) => {
+            let Some(group) = find_group(&tree.groups, id) else {
+                return;
+            };
+            requests_in(group, &mut requests);
+            format!("{} / {}", collection.name, group.name)
+        }
+    };
+    let items = requests
+        .into_iter()
+        .map(|r| RunItem {
+            request_id: r.id.clone(),
+            name: r.name.clone(),
+            method: r.method.as_str(),
+            running: false,
+            result: None,
+        })
+        .collect();
+    state.runner = Some(RunnerState {
+        collection_id,
+        title,
+        items,
+        selected: None,
+        options: RunOptions {
+            delay_text: String::new(),
+            stop_on_failure: false,
+            keep_changes: true,
+            filter: String::new(),
+            env_id: state.active_env().map(|e| e.id.clone()),
+        },
+        phase: RunPhase::Ready,
+        generation: 0,
+        cancel: None,
+    });
+}
+
+/// What a run needs, copied out of the app so the worker owns it.
+struct Job {
+    generation: u64,
+    cancel: CancellationToken,
+    collection: Collection,
+    groups: Vec<Group>,
+    requests: Vec<(usize, SavedRequest)>,
+    batch: Batch,
+    runner: Runner<ReqwestTransport>,
+    delay: Duration,
+    stop_on_failure: bool,
+}
+
+fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
+    let client = match state.http() {
+        Ok(client) => client.clone(),
+        Err(e) => {
+            state.status_message = Some(format!("Couldn't set up the HTTP client: {e}"));
+            return Task::none();
+        }
+    };
+    let timeout = state.request_timeout();
+    let env = state
+        .runner
+        .as_ref()
+        .and_then(|r| r.options.env_id.as_ref())
+        .and_then(|id| state.environments.iter().find(|e| &e.id == id))
+        .cloned()
+        .unwrap_or_else(|| AppEnvironment {
+            id: String::new(),
+            name: String::new(),
+            variables: std::collections::HashMap::new(),
+            is_active: false,
+        });
+    let global_scripts = Scripts {
+        pre_request: state.global_pre_request_editor.text(),
+        test: state.global_test_editor.text(),
+    };
+    let globals = state.globals.clone();
+    let groups = state.groups.clone();
+    let Some(runner_state) = state.runner.as_ref() else {
+        return Task::none();
+    };
+    let Some(collection) = state.collections.iter().find(|c| c.id == runner_state.collection_id).cloned() else {
+        return Task::none();
+    };
+    let saved = state.requests.get(&collection.id).map_or(&[][..], Vec::as_slice);
+    let requests: Vec<(usize, SavedRequest)> = indices
+        .iter()
+        .filter_map(|&index| {
+            let id = &runner_state.items.get(index)?.request_id;
+            saved.iter().find(|r| &r.id == id).map(|r| (index, r.clone()))
+        })
+        .collect();
+    if requests.is_empty() {
+        return Task::none();
+    }
+    let Some(runner_state) = state.runner.as_mut() else {
+        return Task::none();
+    };
+    if let Some(previous) = runner_state.cancel.take() {
+        previous.cancel();
+    }
+    runner_state.generation += 1;
+    runner_state.phase = RunPhase::Running;
+    let cancel = CancellationToken::new();
+    runner_state.cancel = Some(cancel.clone());
+    for (index, _) in &requests {
+        if let Some(item) = runner_state.items.get_mut(*index) {
+            item.result = None;
+        }
+    }
+    let mut batch = Batch::new(env);
+    batch.globals = globals;
+    batch.global_scripts = global_scripts;
+    let job = Job {
+        generation: runner_state.generation,
+        cancel,
+        collection,
+        groups,
+        requests,
+        batch,
+        runner: Runner::new(ReqwestTransport::new(client), SendOptions { timeout, ..SendOptions::default() }),
+        delay: Duration::from_millis(runner_state.options.delay_ms()),
+        stop_on_failure: runner_state.options.stop_on_failure,
+    };
+    let stream = iced::stream::channel(16, async move |mut out: iced::futures::channel::mpsc::Sender<RunnerMsg>| {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        let worker = tokio::task::spawn_blocking(move || work(job, &sender));
+        while let Some(msg) = receiver.recv().await {
+            if out.send(msg).await.is_err() {
+                break;
+            }
+        }
+        let _ = worker.await;
+    });
+    Task::run(stream, Message::Runner)
+}
+
+/// Sends the job's requests one after another until they are done, the run
+/// is stopped, or one fails under "stop on failure".
+fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
+    let generation = job.generation;
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("rustman: the collection runner couldn't start: {e}");
+            let _ = out.send(RunnerMsg::Finished { generation, changes: Box::new(changes(&job)) });
+            return;
+        }
+    };
+    let host = crate::app::scripting::Engine;
+    let count = job.requests.len();
+    for (position, (index, saved)) in job.requests.iter().enumerate() {
+        if job.cancel.is_cancelled() {
+            break;
+        }
+        let _ = out.send(RunnerMsg::StepStarted { generation, index: *index });
+        let step = runtime.block_on(async {
+            tokio::select! {
+                biased;
+                () = job.cancel.cancelled() => None,
+                step = job.batch.run_step(&job.runner, &host, &job.collection, &job.groups, saved) => Some(step),
+            }
+        });
+        let Some(step) = step else {
+            break;
+        };
+        let passed = step.outcome.passed;
+        let _ = out.send(RunnerMsg::StepDone { generation, index: *index, result: Box::new(result_of(step)) });
+        if job.stop_on_failure && !passed {
+            break;
+        }
+        if position + 1 < count && !job.delay.is_zero() {
+            runtime.block_on(async {
+                tokio::select! {
+                    () = job.cancel.cancelled() => {}
+                    () = tokio::time::sleep(job.delay) => {}
+                }
+            });
+        }
+    }
+    let _ = out.send(RunnerMsg::Finished { generation, changes: Box::new(changes(&job)) });
+}
+
+fn changes(job: &Job) -> RunChanges {
+    RunChanges {
+        env: job.batch.env.clone(),
+        globals: job.batch.globals.clone(),
+        collection_vars: job.batch.collection_vars.get(&job.collection.id).cloned(),
+    }
+}
+
+fn result_of(step: rustman_core::batch::Step) -> RunResult {
+    let response = step.run.response.unwrap_or_default();
+    let (body, body_cut) = if response.is_binary {
+        (format!("Binary body, {} bytes", response.body_size), false)
+    } else {
+        let kept = rustman_core::text::head_capped(&response.body, BODY_KEPT);
+        (kept.to_owned(), kept.len() < response.body.len())
+    };
+    let logs = step.run.pre_request.logs.into_iter().chain(step.run.tests.logs).collect();
+    RunResult { outcome: step.outcome, body, body_cut, logs }
+}
+
+/// Ends the run `generation` and, when asked, keeps what its scripts set:
+/// in the chosen environment, the globals and the collection's variables.
+fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
+    let Some(runner) = current(state, generation) else {
+        return;
+    };
+    runner.cancel = None;
+    for item in &mut runner.items {
+        item.running = false;
+    }
+    if runner.phase == RunPhase::Running {
+        runner.phase = RunPhase::Finished;
+    }
+    if !runner.options.keep_changes {
+        return;
+    }
+    let collection_id = runner.collection_id.clone();
+    let mut writes = Vec::new();
+    if let Some(env) = state.environments.iter_mut().find(|e| !changes.env.id.is_empty() && e.id == changes.env.id)
+        && env.variables != changes.env.variables
+    {
+        env.variables = changes.env.variables;
+        writes.push(Change::PutEnvironment(env.clone()));
+    }
+    if state.globals != changes.globals {
+        state.globals = changes.globals;
+        writes.push(Change::PutGlobals(state.globals.clone()));
+    }
+    if let Some(vars) = changes.collection_vars
+        && let Some(collection) = state.collections.iter_mut().find(|c| c.id == collection_id)
+        && collection.variables != vars
+    {
+        collection.variables = vars;
+        writes.push(Change::PutCollection(collection.clone()));
+    }
+    if !writes.is_empty() {
+        state.sidebar.sync_env_rows(&state.environments);
+        state.write(writes);
+    }
+}
+
+fn export(state: &AppState) -> Task<Message> {
+    let Some(runner) = state.runner.as_ref() else {
+        return Task::none();
+    };
+    let outcomes: Vec<_> = runner.items.iter().filter_map(|i| i.result.as_ref().map(|r| r.outcome.clone())).collect();
+    let json = match serde_json::to_string_pretty(&Report::of(&outcomes)) {
+        Ok(json) => json,
+        Err(e) => return Task::done(Message::Runner(RunnerMsg::Exported(Err(e.to_string())))),
+    };
+    let file_name = format!("{}.run.json", runner.title.replace(['/', '\\'], "-"));
+    Task::perform(
+        async move {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("JSON", &["json"])
+                .set_file_name(file_name)
+                .set_title("Save the run's results")
+                .save_file()
+                .await?;
+            Some(
+                std::fs::write(file.path(), json)
+                    .map(|()| file.path().display().to_string())
+                    .map_err(|e| e.to_string()),
+            )
+        },
+        |saved| match saved {
+            Some(result) => Message::Runner(RunnerMsg::Exported(result)),
+            None => Message::App(crate::message::AppMsg::Noop),
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread::{self, JoinHandle};
+
+    use super::*;
+    use crate::domain::request::KeyValue;
+    use crate::message::RunnerMsg;
+    use crate::test_support::{TempDir, complete};
+
+    /// Answers one request per status, in order, returning their heads.
+    fn serve(statuses: &'static [u16]) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = thread::spawn(move || {
+            statuses
+                .iter()
+                .map(|status| {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                    let mut raw = Vec::new();
+                    let mut buf = [0; 4096];
+                    while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = stream.read(&mut buf).unwrap();
+                        assert!(n > 0);
+                        raw.extend_from_slice(&buf[..n]);
+                    }
+                    let reply = format!("HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                    stream.write_all(reply.as_bytes()).unwrap();
+                    String::from_utf8_lossy(&raw).to_ascii_lowercase()
+                })
+                .collect()
+        });
+        (base, handle)
+    }
+
+    fn request(collection: &Collection, name: &str, path: &str, order: i64) -> SavedRequest {
+        let mut request = SavedRequest::new_in(collection.id.clone(), name.into());
+        request.url = format!("{{{{base}}}}{path}");
+        request.sort_order = order;
+        request
+    }
+
+    fn state_with(base: &str, requests: Vec<SavedRequest>, collection: Collection) -> (AppState, TempDir) {
+        let dir = TempDir::new("runner");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.environments = vec![AppEnvironment {
+            id: "env".into(),
+            name: "Local".into(),
+            variables: [("base".to_owned(), base.to_owned())].into(),
+            is_active: true,
+        }];
+        state.requests.insert(collection.id.clone(), requests);
+        state.collections.push(collection);
+        (state, dir)
+    }
+
+    fn send(state: &mut AppState, msg: RunnerMsg) {
+        let task = crate::app::update::update(state, Message::Runner(msg));
+        complete(state, task);
+    }
+
+    fn statuses(state: &AppState) -> Vec<Option<u16>> {
+        let runner = state.runner.as_ref().unwrap();
+        runner.items.iter().map(|i| i.result.as_ref().map(|r| r.outcome.status)).collect()
+    }
+
+    #[test]
+    fn a_collection_runs_in_order_and_what_its_scripts_set_carries_over_and_is_kept() {
+        let (base, server) = serve(&[200, 200]);
+        let collection = Collection::new("Shop".into());
+        let mut first = request(&collection, "First", "/one", 0);
+        let mut second = request(&collection, "Second", "/two", 1);
+        if cfg!(feature = "js-scripts") {
+            first.test_script = "pm.environment.set(\"seen\", \"yes\");".into();
+        }
+        second.headers = vec![KeyValue { key: "X-Seen".into(), value: "{{seen}}".into(), ..KeyValue::new_empty() }];
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with(&base, vec![first, second], collection);
+
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        assert!(state.modal_open());
+        std::hint::black_box(crate::ui::layout::view(&state));
+        send(&mut state, RunnerMsg::Started);
+
+        let heads = server.join().unwrap();
+        assert!(heads[0].starts_with("get /one"), "{}", heads[0]);
+        assert!(heads[1].starts_with("get /two"), "{}", heads[1]);
+        assert_eq!(statuses(&state), [Some(200), Some(200)]);
+        let runner = state.runner.as_ref().unwrap();
+        assert_eq!(runner.phase, RunPhase::Finished);
+        assert_eq!(runner.selected, Some(0));
+        std::hint::black_box(crate::ui::layout::view(&state));
+        if cfg!(feature = "js-scripts") {
+            assert!(heads[1].contains("x-seen: yes"), "{}", heads[1]);
+            assert_eq!(state.environments[0].variables["seen"], "yes", "kept after the run");
+        } else {
+            let second = &state.runner.as_ref().unwrap().items[1];
+            assert_eq!(second.result.as_ref().unwrap().outcome.unresolved, ["seen"]);
+        }
+    }
+
+    #[test]
+    fn stop_at_first_failure_sends_nothing_after_it_and_failed_ones_run_again() {
+        let (base, server) = serve(&[500]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let requests = vec![request(&collection, "Broken", "/fail", 0), request(&collection, "Next", "/next", 1)];
+        let (mut state, _dir) = state_with(&base, requests, collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, RunnerMsg::StopOnFailureToggled);
+        send(&mut state, RunnerMsg::Started);
+        server.join().unwrap();
+        assert_eq!(statuses(&state), [Some(500), None]);
+        assert_eq!(state.runner.as_ref().unwrap().counts(), (1, 1));
+
+        let (base, server) = serve(&[200]);
+        state.environments[0].variables.insert("base".into(), base);
+        send(&mut state, RunnerMsg::FailedRerun);
+        server.join().unwrap();
+        assert_eq!(statuses(&state), [Some(200), None], "only the failed request ran again");
+    }
+
+    #[test]
+    fn a_folder_runs_only_its_requests_and_the_filter_narrows_them() {
+        let collection = Collection::new("Shop".into());
+        let folder = Group::new(collection.id.clone(), true, "Admin".into(), 0);
+        let mut inside = request(&collection, "List users", "/users", 0);
+        inside.group_id = Some(folder.id.clone());
+        let mut also_inside = request(&collection, "Delete user", "/users/1", 1);
+        also_inside.group_id = Some(folder.id.clone());
+        let outside = request(&collection, "Health", "/health", 0);
+        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![outside, inside, also_inside], collection);
+        state.groups.push(folder.clone());
+
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Group(folder.id)));
+        let runner = state.runner.as_ref().unwrap();
+        let names: Vec<&str> = runner.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["List users", "Delete user"]);
+        assert!(runner.title.ends_with("/ Admin"));
+
+        send(&mut state, RunnerMsg::FilterChanged("DELETE".into()));
+        assert_eq!(state.runner.as_ref().unwrap().shown(), [1]);
+    }
+
+    #[test]
+    fn results_of_a_replaced_run_are_dropped_and_stopping_and_closing_cancel() {
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        let token = CancellationToken::new();
+        {
+            let runner = state.runner.as_mut().unwrap();
+            runner.generation = 2;
+            runner.phase = RunPhase::Running;
+            runner.cancel = Some(token.clone());
+        }
+        let run = rustman_core::run::Run {
+            request: SavedRequest::new_in(String::new(), "One".into()).into(),
+            pre_request: rustman_core::script::ScriptsOutcome::default(),
+            response: None,
+            tests: rustman_core::script::ScriptsOutcome::default(),
+        };
+        let stale = RunResult {
+            outcome: rustman_core::batch::Outcome::new("One", String::new(), &run),
+            body: String::new(),
+            body_cut: false,
+            logs: Vec::new(),
+        };
+        send(&mut state, RunnerMsg::StepDone { generation: 1, index: 0, result: Box::new(stale) });
+        assert_eq!(statuses(&state), [None]);
+
+        send(&mut state, RunnerMsg::Stopped);
+        assert!(token.is_cancelled());
+        assert_eq!(state.runner.as_ref().unwrap().phase, RunPhase::Stopped);
+        send(&mut state, RunnerMsg::Closed);
+        assert!(state.runner.is_none());
+        assert!(!state.modal_open());
+    }
+}

@@ -5,6 +5,7 @@ pub mod icons;
 pub mod layout;
 pub mod request;
 pub mod response;
+pub mod runner;
 pub mod settings;
 pub mod start;
 pub mod sidebar;

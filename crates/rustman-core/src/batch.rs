@@ -1,0 +1,337 @@
+//! Running saved requests one after another, as `rustman-cli run` and the
+//! app's collection runner do: each request inherits its auth, runs the
+//! script chain of its collection and folders, and what its scripts set
+//! carries over to the requests after it.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::domain::collection::{Collection, SavedRequest};
+use crate::domain::environment::{AppEnvironment, layered_with_globals};
+use crate::domain::group::{Group, inherited_auth};
+use crate::domain::model::{Request, Scripts};
+use crate::domain::variable::{Variable, apply_script_changes};
+use crate::run::{Clock, HttpTransport, Run, Runner};
+use crate::script::ScriptHost;
+use crate::script_chain::{Listen, build_chain, variable_pairs};
+
+/// The shortest timeout a request may set for itself; shorter ones use the
+/// run's.
+const MIN_OWN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// What lives for a whole run: the environment, the globals, each
+/// collection's variables, and the global scripts.
+#[derive(Debug, Clone)]
+pub struct Batch {
+    pub env: AppEnvironment,
+    pub globals: Vec<Variable>,
+    /// Each collection's variables as the run changed them, by collection id,
+    /// from the first request of that collection on.
+    pub collection_vars: HashMap<String, Vec<Variable>>,
+    pub global_scripts: Scripts,
+}
+
+/// One request's run, and how it is reported.
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub outcome: Outcome,
+    pub run: Run,
+}
+
+impl Batch {
+    /// A run in `env`, with no globals, collection variables or global
+    /// scripts yet.
+    pub fn new(env: AppEnvironment) -> Self {
+        Self {
+            env,
+            globals: Vec::new(),
+            collection_vars: HashMap::new(),
+            global_scripts: Scripts::default(),
+        }
+    }
+
+    /// Sends `saved`, a request of `collection` among `groups`, through
+    /// `runner` (or a copy with the request's own timeout), and carries what
+    /// its scripts set into this batch.
+    pub async fn run_step<T, C>(
+        &mut self,
+        runner: &Runner<T, C>,
+        host: &impl ScriptHost,
+        collection: &Collection,
+        groups: &[Group],
+        saved: &SavedRequest,
+    ) -> Step
+    where
+        T: HttpTransport + Clone,
+        C: Clock + Clone,
+    {
+        let group_id = saved.group_id.as_deref();
+        let parent_auth = inherited_auth(collection, groups, group_id);
+        let mut request = Request::from(saved.clone());
+        request.auth = request.auth.resolved_against(&parent_auth);
+
+        let vars = self
+            .collection_vars
+            .entry(collection.id.clone())
+            .or_insert_with(|| collection.variables.clone());
+        let mut current = collection.clone();
+        current.variables.clone_from(vars);
+        let chain = |global: &str, listen| {
+            let mut chain = build_chain(global, &current, groups, group_id, listen);
+            chain.globals = variable_pairs(&self.globals);
+            chain
+        };
+        let pre = chain(&self.global_scripts.pre_request, Listen::PreRequest);
+        let test = chain(&self.global_scripts.test, Listen::Test);
+
+        let mut scope = layered_with_globals(&self.globals, &current.variables, Some(&self.env))
+            .unwrap_or_else(|| self.env.clone());
+        let before = scope.variables.clone();
+        let own = saved
+            .timeout_ms
+            .map(Duration::from_millis)
+            .filter(|own| *own >= MIN_OWN_TIMEOUT)
+            .map(|own| runner.with_timeout(own));
+        let run = own
+            .as_ref()
+            .unwrap_or(runner)
+            .run(host, &pre, &test, request, Some(&mut scope))
+            .await;
+
+        apply_script_changes(vars, &run.pre_request.collection_vars);
+        apply_script_changes(vars, &run.tests.collection_vars);
+        apply_script_changes(&mut self.globals, &run.pre_request.globals);
+        apply_script_changes(&mut self.globals, &run.tests.globals);
+        let url = run.request.resolve(Some(&scope)).full_url();
+        let unresolved = run.request.unresolved(Some(&scope));
+        self.env.variables.extend(
+            scope
+                .variables
+                .iter()
+                .filter(|(k, v)| before.get(*k) != Some(*v))
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+        let mut outcome = Outcome::new(&saved.name, url, &run);
+        outcome.unresolved = unresolved;
+        Step { outcome, run }
+    }
+}
+
+/// How one request went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Outcome {
+    pub name: String,
+    pub method: &'static str,
+    pub url: String,
+    /// `0` when no response came back.
+    pub status: u16,
+    pub duration_ms: u64,
+    pub size: usize,
+    /// Why nothing came back, or why a script didn't run to the end.
+    pub error: Option<String>,
+    pub tests: Vec<TestOutcome>,
+    /// `{{names}}` sent as written because nothing defined them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unresolved: Vec<String>,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TestOutcome {
+    pub name: String,
+    pub passed: bool,
+}
+
+impl Outcome {
+    /// A request fails when nothing came back, a script failed, its status
+    /// is 400 or more, or one of its tests failed.
+    pub fn new(name: &str, url: String, run: &Run) -> Self {
+        let response = run.response.clone().unwrap_or_default();
+        let error = response
+            .error
+            .or_else(|| run.pre_request.error.clone())
+            .or_else(|| run.tests.error.clone());
+        let tests: Vec<TestOutcome> = run
+            .tests
+            .tests
+            .iter()
+            .map(|t| TestOutcome {
+                name: t.name.clone(),
+                passed: t.passed,
+            })
+            .collect();
+        Self {
+            name: name.to_owned(),
+            method: run.request.method.as_str(),
+            url,
+            status: response.status,
+            duration_ms: response.duration_ms,
+            size: response.body_size,
+            passed: error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed),
+            error,
+            tests,
+            unresolved: Vec::new(),
+        }
+    }
+
+    /// Fails the request when it was sent with an undefined `{{name}}`.
+    #[must_use]
+    pub fn strict(mut self) -> Self {
+        if !self.unresolved.is_empty() {
+            self.passed = false;
+        }
+        self
+    }
+}
+
+/// How many of `outcomes` failed.
+pub fn failures(outcomes: &[Outcome]) -> usize {
+    outcomes.iter().filter(|o| !o.passed).count()
+}
+
+/// A run's outcomes as `rustman-cli run --json` prints them.
+#[derive(Debug, Serialize)]
+pub struct Report<'a> {
+    pub requests: &'a [Outcome],
+    pub total: usize,
+    pub failed: usize,
+}
+
+impl<'a> Report<'a> {
+    pub fn of(outcomes: &'a [Outcome]) -> Self {
+        Self {
+            requests: outcomes,
+            total: outcomes.len(),
+            failed: failures(outcomes),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::future::ready;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    use super::*;
+    use crate::domain::headers::Headers;
+    use crate::domain::request::KeyValue;
+    use crate::domain::resolved::ResolvedRequest;
+    use crate::run::{BodySize, Response, SendOptions, TransportError};
+    use crate::script::tests::{FakeHost, set_env};
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = pin!(future);
+        let mut cx = Context::from_waker(Waker::noop());
+        loop {
+            if let Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+                return out;
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct Echo;
+
+    impl HttpTransport for Echo {
+        fn send(
+            &self,
+            request: ResolvedRequest<'_>,
+            _options: &SendOptions,
+        ) -> impl Future<Output = Result<Response, TransportError>> + Send {
+            let token = request
+                .headers
+                .get("x-token")
+                .unwrap_or_default()
+                .to_owned();
+            ready(Ok(Response {
+                status: if token.is_empty() { 401 } else { 200 },
+                reason: String::new(),
+                headers: Headers::default(),
+                body: token.into_bytes(),
+                truncated: false,
+                size: BodySize::default(),
+                redirects: Vec::new(),
+            }))
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Still(Cell<u64>);
+
+    impl Clock for Still {
+        fn now(&self) -> Duration {
+            Duration::from_millis(self.0.get())
+        }
+    }
+
+    fn env() -> AppEnvironment {
+        AppEnvironment {
+            id: "env".into(),
+            name: "env".into(),
+            variables: HashMap::new(),
+            is_active: true,
+        }
+    }
+
+    fn saved(collection: &Collection, name: &str, token: &str) -> SavedRequest {
+        let mut request = SavedRequest::new_in(collection.id.clone(), name.into());
+        request.url = "http://api.test/x".into();
+        request.headers = vec![KeyValue {
+            key: "X-Token".into(),
+            value: token.into(),
+            ..KeyValue::new_empty()
+        }];
+        request
+    }
+
+    #[test]
+    fn what_one_request_s_scripts_set_the_next_one_sends() {
+        let collection = Collection::new("c".into());
+        let mut login = saved(&collection, "login", "");
+        login.test_script = "set token".into();
+        let profile = saved(&collection, "profile", "{{token}}");
+        let runner = Runner::with_clock(Echo, Still::default(), SendOptions::default());
+        let host = FakeHost {
+            effects: vec![("set token", vec![set_env("token", "t0k")])],
+            ..FakeHost::default()
+        };
+        let mut batch = Batch::new(env());
+
+        let first = block_on(batch.run_step(&runner, &host, &collection, &[], &login));
+        let second = block_on(batch.run_step(&runner, &host, &collection, &[], &profile));
+
+        assert_eq!(first.outcome.status, 401);
+        assert!(!first.outcome.passed);
+        assert_eq!(second.outcome.status, 200);
+        assert_eq!(second.run.response.unwrap().body, "t0k");
+        assert_eq!(batch.env.variables["token"], "t0k");
+        assert_eq!(failures(&[first.outcome, second.outcome.clone()]), 1);
+        assert!(second.outcome.unresolved.is_empty());
+    }
+
+    #[test]
+    fn an_undefined_name_is_reported_and_fails_only_under_strict() {
+        let collection = Collection::new("c".into());
+        let request = saved(&collection, "r", "{{missing}}");
+        let runner = Runner::with_clock(Echo, Still::default(), SendOptions::default());
+        let host = FakeHost::default();
+        let step = block_on(Batch::new(env()).run_step(&runner, &host, &collection, &[], &request));
+        assert_eq!(step.outcome.unresolved, ["missing"]);
+        assert!(
+            step.outcome.passed,
+            "the literal text was sent and answered"
+        );
+        assert!(!step.outcome.clone().strict().passed);
+        let outcomes = [step.outcome];
+        let report = serde_json::to_value(Report::of(&outcomes)).unwrap();
+        assert_eq!(report["requests"][0]["unresolved"][0], "missing");
+        assert_eq!(
+            (report["total"].as_u64(), report["failed"].as_u64()),
+            (Some(1), Some(0))
+        );
+    }
+}

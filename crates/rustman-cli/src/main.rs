@@ -5,17 +5,12 @@ mod args;
 mod report;
 mod source;
 
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::process::ExitCode;
-use std::time::Duration;
 
+use rustman_core::batch::Batch;
 use rustman_core::domain::collection::SavedRequest;
-use rustman_core::domain::environment::layered_with_globals;
-use rustman_core::domain::group::{Group, ImportedCollection, inherited_auth};
-use rustman_core::domain::variable::{Variable, apply_script_changes};
-use rustman_core::script_chain::{Listen, build_chain, variable_pairs};
-use rustman_core::domain::model::Request;
+use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{
@@ -27,7 +22,6 @@ use rustman_js::JsHost as Engine;
 use rustman_core::script::DisabledHost as Engine;
 
 use crate::args::{Command, RunOptions, USAGE};
-use crate::report::Outcome;
 
 fn main() -> ExitCode {
     match args::parse(std::env::args().skip(1)) {
@@ -142,56 +136,15 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     let host = Scripting {
         enabled: options.scripts,
     };
-    let mut env = loaded.env;
-    let mut globals = loaded.globals;
+    let mut batch = Batch::new(loaded.env);
+    batch.globals = loaded.globals;
+    batch.global_scripts = loaded.global;
     let mut out = io::stdout().lock();
     let mut outcomes = Vec::with_capacity(requests.len());
-    let mut collection_vars: HashMap<String, Vec<Variable>> = HashMap::new();
     for (saved, ic) in requests {
         let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
-        let parent_auth = inherited_auth(&ic.collection, &groups, saved.group_id.as_deref());
-        let mut request = Request::from(saved.clone());
-        request.auth = request.auth.resolved_against(&parent_auth);
-        let vars = collection_vars
-            .entry(ic.collection.id.clone())
-            .or_insert_with(|| ic.collection.variables.clone());
-        let mut collection = ic.collection.clone();
-        collection.variables.clone_from(vars);
-        let group_id = saved.group_id.as_deref();
-        let chain = |global: &str, listen| build_chain(global, &collection, &groups, group_id, listen);
-        let mut pre = chain(&loaded.global.pre_request, Listen::PreRequest);
-        let mut test = chain(&loaded.global.test, Listen::Test);
-        pre.globals = variable_pairs(&globals);
-        test.globals = variable_pairs(&globals);
-        let mut scope = layered_with_globals(&globals, &collection.variables, Some(&env))
-            .unwrap_or_else(|| env.clone());
-        let before = scope.variables.clone();
-        let own_timeout = saved
-            .timeout_ms
-            .map(Duration::from_millis)
-            .filter(|own| *own >= Duration::from_secs(1));
-        let request_runner = own_timeout.map(|own| runner.with_timeout(own));
-        let run = runtime.block_on(request_runner.as_ref().unwrap_or(&runner).run(
-            &host,
-            &pre,
-            &test,
-            request,
-            Some(&mut scope),
-        ));
-        apply_script_changes(vars, &run.pre_request.collection_vars);
-        apply_script_changes(vars, &run.tests.collection_vars);
-        apply_script_changes(&mut globals, &run.pre_request.globals);
-        apply_script_changes(&mut globals, &run.tests.globals);
-        let url = run.request.resolve(Some(&scope)).full_url();
-        let unresolved = run.request.unresolved(Some(&scope));
-        env.variables.extend(
-            scope
-                .variables
-                .iter()
-                .filter(|(k, v)| before.get(*k) != Some(*v))
-                .map(|(k, v)| (k.clone(), v.clone())),
-        );
-        let outcome = Outcome::new(&saved.name, url, run).with_unresolved(unresolved, options.strict);
+        let step = runtime.block_on(batch.run_step(&runner, &host, &ic.collection, &groups, saved));
+        let outcome = if options.strict { step.outcome.strict() } else { step.outcome };
         if !options.json {
             report::line(&mut out, &outcome).map_err(output_error)?;
         }

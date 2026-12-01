@@ -105,6 +105,8 @@ pub struct AppState {
     pub palette_results: crate::ui::command_palette::Results,
     /// The open Settings page; `None` when Settings is closed.
     pub settings_page: Option<crate::ui::settings::Page>,
+    /// The collection runner, while open.
+    pub runner: Option<crate::state::runner::RunnerState>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
     pub git_log: Vec<crate::services::vcs::CommitInfo>,
@@ -202,6 +204,7 @@ impl AppState {
             || self.curl_modal_open
             || self.import_dialog_open
             || self.settings_page.is_some()
+            || self.runner.is_some()
     }
 
     /// The timeout requests are sent with: the typed one, or the stock one

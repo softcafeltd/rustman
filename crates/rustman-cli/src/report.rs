@@ -1,73 +1,8 @@
 use std::io::{self, Write};
 
-use rustman_core::run::Run;
+use rustman_core::batch::Report;
+pub(crate) use rustman_core::batch::{Outcome, failures};
 use rustman_core::text::human_size;
-use serde::Serialize;
-
-/// How one request went.
-#[derive(Debug, Serialize)]
-pub(crate) struct Outcome {
-    pub(crate) name: String,
-    pub(crate) method: &'static str,
-    pub(crate) url: String,
-    /// `0` when no response came back.
-    pub(crate) status: u16,
-    pub(crate) duration_ms: u64,
-    pub(crate) size: usize,
-    /// Why nothing came back, or why a script didn't run to the end.
-    pub(crate) error: Option<String>,
-    pub(crate) tests: Vec<TestOutcome>,
-    /// `{{names}}` sent as written because nothing defined them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) unresolved: Vec<String>,
-    pub(crate) passed: bool,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct TestOutcome {
-    pub(crate) name: String,
-    pub(crate) passed: bool,
-}
-
-impl Outcome {
-    /// A request fails when nothing came back, a script failed, its status
-    /// is 400 or more, or one of its tests failed.
-    pub(crate) fn new(name: &str, url: String, run: Run) -> Self {
-        let response = run.response.unwrap_or_default();
-        let error = response.error.or(run.pre_request.error).or(run.tests.error);
-        let tests: Vec<TestOutcome> = run
-            .tests
-            .tests
-            .into_iter()
-            .map(|t| TestOutcome {
-                name: t.name,
-                passed: t.passed,
-            })
-            .collect();
-        Self {
-            name: name.to_owned(),
-            method: run.request.method.as_str(),
-            url,
-            status: response.status,
-            duration_ms: response.duration_ms,
-            size: response.body_size,
-            passed: error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed),
-            error,
-            tests,
-            unresolved: Vec::new(),
-        }
-    }
-
-    /// Records the `{{names}}` the request went out with as written; under
-    /// `strict` they fail it.
-    pub(crate) fn with_unresolved(mut self, unresolved: Vec<String>, strict: bool) -> Self {
-        if strict && !unresolved.is_empty() {
-            self.passed = false;
-        }
-        self.unresolved = unresolved;
-        self
-    }
-}
 
 /// `STATUS  TIME  SIZE  METHOD NAME`, the error after it if any, then a line
 /// per failed test.
@@ -115,29 +50,15 @@ pub(crate) fn summary(out: &mut impl Write, outcomes: &[Outcome]) -> io::Result<
 }
 
 pub(crate) fn json(out: &mut impl Write, outcomes: &[Outcome]) -> io::Result<()> {
-    #[derive(Serialize)]
-    struct Report<'a> {
-        requests: &'a [Outcome],
-        total: usize,
-        failed: usize,
-    }
-    let report = Report {
-        requests: outcomes,
-        total: outcomes.len(),
-        failed: failures(outcomes),
-    };
-    serde_json::to_writer_pretty(&mut *out, &report)?;
+    serde_json::to_writer_pretty(&mut *out, &Report::of(outcomes))?;
     writeln!(out)
-}
-
-pub(crate) fn failures(outcomes: &[Outcome]) -> usize {
-    outcomes.iter().filter(|o| !o.passed).count()
 }
 
 #[cfg(test)]
 mod tests {
     use rustman_core::domain::collection::SavedRequest;
     use rustman_core::domain::response::HttpResponse;
+    use rustman_core::run::Run;
     use rustman_core::script::{ScriptsOutcome, TestResult};
 
     use super::*;
@@ -165,7 +86,7 @@ mod tests {
                 ..ScriptsOutcome::default()
             },
         };
-        Outcome::new("List items", "https://x.io/items".into(), run)
+        Outcome::new("List items", "https://x.io/items".into(), &run)
     }
 
     fn printed(write: impl Fn(&mut Vec<u8>) -> io::Result<()>) -> String {

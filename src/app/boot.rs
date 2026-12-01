@@ -142,6 +142,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         palette_selected: 0,
         palette_results: Default::default(),
         settings_page: None,
+        runner: None,
         export_dialog_collection: None,
         save_dialog: None,
         git_log: Vec::new(),
