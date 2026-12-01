@@ -28,7 +28,7 @@ Rustman is free and open source, and it will stay that way.
 - No telemetry or analytics.
 - Your collections, history and environments live on your machine.
 
-The app makes no network call you didn't ask for. The one you can turn on is the update check: **Check on launch** under Settings → About → Updates, off by default. The **Check for updates** button there works any time. Everything else happens on demand: your requests, and whatever you sync or download.
+The app makes no network call you didn't ask for. There is no update check and no link that opens a browser. The only traffic is on demand: the requests you send, an OAuth 2.0 token you ask for with **Get token**, and whatever you sync with Git. `docs/SECURITY_AUDIT.md` lists what was reviewed, and a test (`tests/offline_guard.rs`) fails if an outside host or a telemetry crate is added.
 
 ## Why Rustman
 
@@ -43,7 +43,7 @@ The app makes no network call you didn't ask for. The one you can turn on is the
 | WebSocket support | Yes | Yes | No |
 | Git for collections | Yes (local + remote) | No | Yes |
 | Command palette | Yes | Yes | Yes |
-| Pre/post scripts | Yes (own Rust language, not JS) | Yes | Yes |
+| Pre/post scripts | Yes (JavaScript, `pm.*` subset) | Yes | Yes |
 | Command line runner | Yes (`rustman-cli`) | Yes (Newman) | Yes (Bruno CLI) |
 | Large response viewer | Yes | No | No |
 
@@ -54,7 +54,7 @@ The app makes no network call you didn't ask for. The one you can turn on is the
 - **Native GUI.** Built with [iced](https://github.com/iced-rs/iced) and drawn with wgpu. No webview, no Electron, no JavaScript runtime.
 - **The 0.4.0 layout.** Underline tabs, one URL field with the method inside it, and the response status, time and size in the response tab bar. Loading and error states have a Retry button. The title bar has a search box; **Use system title bar** in Settings → General switches to your desktop's window frame.
 - **Command palette.** Ctrl/Cmd+K (or Ctrl/Cmd+P) searches open tabs, saved requests, history and commands, shown in groups.
-- **Settings pages.** General (title bar, request timeout, global scripts), Appearance (theme, layout, zoom), Network & TLS, Git, Shortcuts, and About (version and updates).
+- **Settings pages.** General (title bar, request timeout, global scripts), Appearance (theme, layout, zoom), Network & TLS, Git, Shortcuts, and About (version and a note that nothing leaves the machine).
 - **Themes.** Violet, Amber, Midnight, Nord, Dracula, Kanagawa, Solarized and Light, picked from preview cards in Settings → Appearance.
 - **Sessions.** Open tabs, unsaved edits included, are saved in the background 1.5 s after you stop typing and come back on the next launch, with the layout, split, zoom and sidebar.
 - **Portable Linux build.** No WebKitGTK, GTK or pdfium dependency, so one binary runs on Debian, Arch, NixOS, immutable distros and minimal systems. HTML responses show as readable text.
@@ -65,18 +65,18 @@ The app makes no network call you didn't ask for. The one you can turn on is the
 - **Large responses.** Bodies up to 10 MB are kept; past that, the first 10 MB is shown. The viewer pages through the body, and search covers all of it.
 - **Network & TLS.** Send HTTP/1.1 only, ignore certificate errors (the status bar shows a **TLS checks off** chip while that is on), or force TLS 1.2 or 1.3.
 - **Timeout.** Settings → General → Request timeout applies to every request. The default is 30 s.
-- **Auth.** Bearer, Basic, API key (header or query), Cookie, and JWT (HS256).
+- **Auth.** Bearer, Basic, API key (header or query), Cookie, JWT (HS256) and OAuth 2.0 (an access token, or **Get token** for the client credentials and password grants). A request, folder or collection can **inherit** from its parent. Digest, AWS Sigv4, Hawk and NTLM are not supported.
 - **Bodies.** JSON, Text, GraphQL (query and variables), and forms. A form goes out URL-encoded, or as multipart once a field holds a file; the file gets a Content-Type guessed from its extension. A text body is sent as `text/plain` unless you set a `Content-Type`.
 - **Environment variables.** `{{variable}}` from the active environment works in the URL, params, headers, auth fields, form fields, the body and WebSocket URLs. The URL bar shows the expanded URL under the field.
 - **WebSocket.** Type a `ws://` or `wss://` URL and the panel switches to WebSocket mode. Binary frames show as size and hex, and the message list keeps the newest 1,000.
 - **Code editor.** Syntax highlighting and line numbers for the request body and the response, with full text selection.
-- **Scripting.** Pre-request and test scripts in a small language written in Rust. See [Scripting](#scripting).
+- **Scripting.** Pre-request and test scripts in JavaScript with the Postman `pm.*` API. See [Scripting](#scripting).
 
 ### Import and export
 
 - **cURL import.** Paste a command into the URL bar, or press Ctrl/Cmd+I to import one from the clipboard. "Copy as cURL" from Chrome, Firefox and Edge works in its bash, Windows cmd and PowerShell forms. Anything that can't be imported, such as a `-d @file` body, `-k`, digest auth or a proxy, is listed in a note rather than dropped. HTTPie commands import the same way.
 - **cURL export.** Ctrl/Cmd+E copies the request as a cURL command, with `{{variables}}` filled in, or kept as written with **Keep {{variables}}**.
-- **Postman.** Import v2.0 and v2.1 collections with their folders, auth (inherited auth too), text and XML bodies, URL-encoded and form-data bodies with file fields, and disabled rows. Export a collection as Postman v2.1, or as Rustman JSON, which imports back without loss. **Include secrets** in the export dialog is off by default: passwords, tokens, API keys, cookies and credential headers are left out of the file, and `{{variables}}` are always kept.
+- **Postman.** Import v2.0 and v2.1 collections with their folders, auth (inherited auth too), text and XML bodies, URL-encoded and form-data bodies with file fields, disabled rows, descriptions, URL path variables, collection variables, and collection, folder and request scripts. Postman environment files import and export. Export a collection as Postman v2.1, or as Rustman JSON, which imports back without loss. **Include secrets** in the export dialog is off by default: passwords, tokens, API keys, cookies and credential headers are left out of the file, and `{{variables}}` are always kept.
 - **OpenAPI.** Import a JSON or YAML spec from the file picker.
 - Import errors and warnings name the item at fault. Importing a collection you already have asks whether to replace it, skip it or import a copy.
 
@@ -108,28 +108,19 @@ Ctrl on Linux and Windows, Cmd on macOS. Settings → Shortcuts has the same lis
 | Go to tab 1–9 | Alt+1 to Alt+9 |
 | Zoom in, out, reset | Ctrl/Cmd+=, Ctrl/Cmd+-, Ctrl/Cmd+0 |
 
-### Self update
-
-Settings → About → Updates checks GitHub releases and installs a newer one in place. The download is checked against the release's `SHA256SUMS`, and an older version is never installed. Package builds leave the updater out (see [Build from source](#build-from-source)).
-
 ## Scripting
 
 ![Rustman Scripting](docs/rustman-scripting.png)
 
-Pre-request and test scripts run on [**rustman-engine**](https://github.com/rust-man-org/rustman-engine), a small scripting language written in Rust for this app: not JavaScript, no `pm.*` API, no embedded runtime. A test script's assertions land in the response's **Tests** tab, with a selectable **Console** for anything you `print(...)`. **Global scripts** (Settings → General) run before every request's own scripts, so common setup isn't copied into each request.
+Pre-request and test scripts are JavaScript with the Postman `pm.*` API, run by [boa](https://github.com/boa-dev/boa), a pure Rust engine, so a script from a Postman collection runs unchanged and offline. A test script's assertions land in the response's **Tests** tab, with a selectable **Console** for `console.log` and friends. Scripts run in order: **global scripts** (Settings → General), then the collection's, then each folder's from the outermost in, then the request's own. They run off the UI thread, with a loop limit and a 15 second deadline, and have no file or network access.
 
-A pre-request script's `set_env` applies to the request it runs for, so a `{{token}}` it sets is the one that is sent. In a test script, `body()` returns the body that was sent, including `set_body` changes.
-
-You get `env`/`set_env`, `header`/`headers`/`set_header`, `cookie`, `body`/`set_body`, `url`, `test`, `print`, `contains`, base64, `jwt_decode`, `json_parse`/`json_stringify`, and AES-256-GCM. `==` compares lists and objects by content. `contains` covers keyword checks:
-
-```
-test("no stack trace leaked", !contains(response.text(), "panicked at"))
-test("user is an admin", contains(response.json().roles, "admin"))
+```js
+pm.test("no stack trace leaked", () => pm.expect(pm.response.text()).to.not.include("panicked at"));
+pm.test("user is an admin", () => pm.expect(pm.response.json().roles).to.include("admin"));
+pm.environment.set("token", pm.response.json().token);
 ```
 
-It is a substring test on a string, a membership test on a list and a key test on an object. `haystack.contains(needle)` is the same function.
-
-Full grammar, built-ins, limits, and a copy-pasteable **LLM prompt** that writes scripts for you: [rust-man-org.github.io/rustman/scripting.html](https://rust-man-org.github.io/rustman/scripting.html).
+A pre-request script's `pm.environment.set` applies to the request it runs for, so a `{{token}}` it sets is the one that is sent. `pm.collectionVariables`, `pm.variables`, `pm.request` and `pm.response` work as in Postman, and `require('crypto-js')` (hashes, HMACs and encoders) and `require('uuid')` are built in. Not available: `pm.sendRequest` (it would be a network call the user didn't enter), `setNextRequest`, lodash, moment and the other libraries Postman bundles, and the CryptoJS ciphers. The full list is in [docs/plan/offline-postman.md](docs/plan/offline-postman.md).
 
 ## Command line
 
@@ -164,7 +155,7 @@ A few things are still missing.
 - **Git commits are manual.** Nothing commits on save. Merge conflicts aren't resolved in the app: resolve them with git, and Rustman reads the result back.
 - **Query params are not treated as secrets.** Git commits and exports blank auth fields, cookies and credential headers, but a key typed into a query param stays in the file.
 - **No per-request timeout.** The one timeout in Settings → General applies to every request.
-- **The CLI doesn't save what scripts change.** `set_env` in a `rustman-cli` run lasts for that run only.
+- **The CLI doesn't save what scripts change.** `pm.environment.set` in a `rustman-cli` run lasts for that run only.
 
 ## Download
 
@@ -190,7 +181,7 @@ You need:
 - A C compiler and CMake. git2 builds vendored libgit2 and OpenSSL, and rusqlite bundles SQLite, all from source.
 - On Linux, the system libraries listed below.
 
-The scripting engine and the editor fork come from `rust-man-org` repos on GitHub. Cargo fetches them, so there is nothing extra to clone.
+The editor fork is vendored in `vendor/` and the script engine comes from crates.io, so there is nothing extra to clone.
 
 ```sh
 git clone https://github.com/rust-man-org/rustman
@@ -200,13 +191,7 @@ cargo build --release
 
 The app ends up at `target/release/rustman`. `cargo build --release -p rustman-cli` builds the command line runner at `target/release/rustman-cli`. The longer guide is [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-Package managers should build with `--no-default-features`:
-
-```sh
-cargo build --release --no-default-features
-```
-
-That compiles the in-app updater out: no launch check, no Updates card in Settings → About, no update banner, and none of the code that replaces the running binary. The package manager stays the only thing that changes the installed executable. The default build keeps the updater.
+`cargo build --release --no-default-features` leaves the JavaScript engine out (the `js-scripts` feature): scripts still import and export, but one with code fails with a message saying the build has no engine.
 
 ### Linux system dependencies
 
@@ -233,22 +218,21 @@ cargo test --workspace
 - **WebSocket.** tokio-tungstenite.
 - **Storage.** rusqlite with bundled SQLite, the source of truth for your data.
 - **Collection version control.** git2 (vendored libgit2 and OpenSSL) for local commits, and your system git for remotes.
-- **Code editor and highlighting.** Rustman's [iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman) fork (upstream by LuDog71), pinned to a tag and backed by syntect.
-- **Self update.** self-replace.
-- **Scripting.** [rustman-engine](https://github.com/rust-man-org/rustman-engine), its own crate, not JS or QuickJS.
+- **Code editor and highlighting.** Rustman's [iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman) fork (upstream by LuDog71), vendored in `vendor/` and backed by syntect.
+- **Scripting.** JavaScript on [boa](https://github.com/boa-dev/boa), with the `pm.*` API in a small prelude.
 
 ## Documentation
 
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): building, the workspace crates, the app's architecture, persistence and testing.
-- [rust-man-org.github.io/rustman/scripting.html](https://rust-man-org.github.io/rustman/scripting.html): the scripting reference, with worked examples and an LLM prompt you can copy.
+- [docs/plan/offline-postman.md](docs/plan/offline-postman.md): the plan and status of the offline, Postman-compatible work, including which `pm.*` APIs are supported.
+- [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): the network and data-collection audit.
 - [rust-man-org.github.io/rustman/#roadmap](https://rust-man-org.github.io/rustman/#roadmap): what I am building next.
 
 ## Thanks
 
-Two things Rustman relies on live in their own repos under [rust-man-org](https://github.com/rust-man-org), pinned by tag and fetched by cargo.
+One thing Rustman relies on lives in its own repo under [rust-man-org](https://github.com/rust-man-org) and is vendored here.
 
 - **[iced-code-editor](https://github.com/LuDog71FR/iced-code-editor)** by **LuDog71** is the editor behind the request body and the response viewer. Rustman uses its own MIT-licensed fork, [iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman), so it can be patched without waiting on a release. Thank you for building it.
-- **[rustman-engine](https://github.com/rust-man-org/rustman-engine)** is the scripting language, written for Rustman.
 
 Rustman also stands on [iced](https://github.com/iced-rs/iced), [reqwest](https://github.com/seanmonstar/reqwest), [tokio](https://github.com/tokio-rs/tokio), [syntect](https://github.com/trishume/syntect), [rusqlite](https://github.com/rusqlite/rusqlite) and [git2-rs](https://github.com/rust-lang/git2-rs).
 

@@ -1,36 +1,35 @@
 # Rustman development notes
 
-This is the doc I keep for myself about how Rustman is built, what is solid, and what is still rough. Rustman is an [iced](https://iced.rs) API client in a Cargo workspace: the app in `src/` (about 34k lines) and library crates in `crates/` (about 22k), tests included, plus [rustman-engine](https://github.com/rust-man-org/rustman-engine) for scripting. The app's entry point is `src/main.rs`, which calls `app::run` in `src/app/mod.rs`.
+This is the doc I keep for myself about how Rustman is built, what is solid, and what is still rough. Rustman is an [iced](https://iced.rs) API client in a Cargo workspace: the app in `src/` (about 34k lines) and library crates in `crates/` (about 22k), tests included. Scripts are JavaScript, run by the `rustman-js` crate on boa. The app's entry point is `src/main.rs`, which calls `app::run` in `src/app/mod.rs`.
 
 Where something is stubbed or half wired, I say so.
 
 ## Toolchain
 
-You need Rust 1.88 or newer: the code is edition 2024 and uses let chains, and several dependencies (wgpu, image, zip, time) need 1.88. The latest stable Rust works. Two dependencies come from `rust-man-org` repos on GitHub (the engine and the editor fork) and cargo fetches them. You also need a C compiler and CMake, because git2 builds vendored libgit2 and OpenSSL and rusqlite bundles SQLite, all from source. On Linux add the X, xkb and dbus dev packages: `libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential`.
+You need Rust 1.88 or newer: the code is edition 2024 and uses let chains, and several dependencies (wgpu, image, zip, time) need 1.88. The latest stable Rust works. The editor fork is vendored in `vendor/iced-code-editor`, so there are no git dependencies. You also need a C compiler and CMake, because git2 builds vendored libgit2 and OpenSSL and rusqlite bundles SQLite, all from source. On Linux add the X, xkb and dbus dev packages: `libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential`.
 
 - `cargo build --release` builds the app at `target/release/rustman`. A plain `cargo build` in the root builds only the app package.
 - `cargo build --release -p rustman-cli` builds the command line runner at `target/release/rustman-cli`.
 - `cargo run` for day to day work.
 
-For distro packaging, build with `--no-default-features`. That compiles out the in-app updater (the launch check, the Updates card in Settings → About, the update banner, and the binary-swapping code), so the package manager is the only thing that delivers updates.
+This fork has no self-update and never opens a browser, so there is nothing to compile out for packaging. `--no-default-features` builds without the JavaScript engine (the `js-scripts` feature): scripts still import and export, but a script with code fails with a message saying the build has no engine. `cargo deny check` covers advisories, licenses and sources, and `tests/offline_guard.rs` fails if a hard-coded outside host, a git dependency or an updater or telemetry crate appears.
 
 ## Workspace layout
 
-The root package is the `rustman` app (iced). Everything below the UI lives in library crates under `crates/`, and none of them depends on iced. Dependencies point one way. `rustman-core` and `rustman-update` depend on no other Rustman crate, the other libraries depend on core alone, and only the app and `rustman-cli` combine several. Each crate in the table depends only on crates above it.
+The root package is the `rustman` app (iced). Everything below the UI lives in library crates under `crates/`, and none of them depends on iced. Dependencies point one way. `rustman-core` depends on no other Rustman crate, the other libraries depend on core alone, and only the app and `rustman-cli` combine several. Each crate in the table depends only on crates above it.
 
 | Crate | What it owns | Depends on |
 |-------|--------------|------------|
-| `rustman-core` | The domain model, pure helpers and ports, no I/O. `domain::{collection, group, request, model, resolved, headers, ids, response, environment, history}`: `model::Request` keeps every auth scheme's and body kind's settings, and `effective()` is what is sent; `resolved::ResolvedRequest` is a request with its variables expanded, the one input to transports and exporters. `run` (`Runner`, the `HttpTransport` and `Clock` ports, `Response`, `SendOptions`), `script` (the `ScriptHost` port; `prepare` runs the pre-request scripts and `run_tests` the test scripts), `store` (`Workspace`, `Change`, and the `WorkspaceStore`/`HistoryStore`/`SessionStore` ports), `secrets` (which saved values are credentials, and `strip_secrets`), `template` (`substitute`, `resolve_url`), `text`, `url`, `time`, `jwt`. | serde, serde_json, uuid, base64, hmac, sha2 |
+| `rustman-core` | The domain model, pure helpers and ports, no I/O. `domain::{collection, group, request, model, resolved, headers, ids, response, environment, history}`: `model::Request` keeps every auth scheme's and body kind's settings, and `effective()` is what is sent; `resolved::ResolvedRequest` is a request with its variables expanded, the one input to transports and exporters. `run` (`Runner`, the `HttpTransport` and `Clock` ports, `Response`, `SendOptions`), `script` (the `ScriptHost` port, `DisabledHost`, `ScriptChain`; `prepare` runs the pre-request scripts and `run_tests` the test scripts), `script_chain` (builds the chain from the global script, the collection and its folders), `dynamic` (`{{$guid}}` and the other generated variables), `domain::oauth2` and `domain::variable`, `store` (`Workspace`, `Change`, and the `WorkspaceStore`/`HistoryStore`/`SessionStore` ports), `secrets` (which saved values are credentials, and `strip_secrets`), `template` (`substitute`, `resolve_url`), `text`, `url`, `time`, `jwt`. | serde, serde_json, uuid, base64, hmac, sha2 |
 | `rustman-formats` | Import and export. `curl` (shell → options → parser, and `export` from a `ResolvedRequest`), `import` (`FormatRegistry` ranking HTTPie, Postman, OpenAPI/Swagger and the native format by how sure each is; `import_collection` returns the collections with their warnings; `classify_pasted_command`; `ExportOptions` with `include_secrets`), and `html` (readable text from HTML responses). Fixtures live in `crates/rustman-formats/tests/fixtures/`. | core, serde_json, serde_yaml |
 | `rustman-http` | The transport. `ReqwestTransport` implements `HttpTransport`; it decodes gzip, deflate, br and zstd itself, so the size cap applies to the decoded body and the response keeps its wire headers and wire size. `TlsOptions` with `TlsPin`, `build_client_with`, `make_jwt`, and `websocket` (tokio-tungstenite). | core, reqwest, async-compression, tokio |
-| `rustman-script` | `Engine`, the one `ScriptHost`, over `rustman-engine`. The app and the CLI share it. | core, rustman-engine |
+| `rustman-js` | `JsHost`, the one `ScriptHost`, over `boa_engine`. Each run gets a worker thread and a fresh context, a loop and recursion limit and a 15 second deadline, and no file or network access. `prelude.js` defines `pm`, `expect`, `console`, the legacy `postman.*` globals, `btoa`/`atob`, `CryptoJS` and `require` for `crypto-js` and `uuid`; `native.rs` supplies the hashes, HMACs and UUIDs. The app and the CLI share it behind the `js-scripts` feature. | core, boa_engine, sha1, sha2, md-5, hmac, uuid |
 | `rustman-store` | SQLite persistence (rusqlite). `SqliteStore` implements the core storage ports, and `StoreThread` runs one on its own thread, jobs in order. Also free functions over a `Connection`, the interface the app still uses: collections, groups, requests, environments, history (with `history_summaries` that never read requests, and bodies over 10 MiB left out), and the session blob, generic over its type. Numbered migrations tracked in `PRAGMA user_version`; multi-statement writes run in a savepoint. `data_dir` holds the lock that lets one process write a data directory. | core, rusqlite, tokio (sync) |
 | `rustman-git` | `vcs` (the git working tree with one JSON file per collection, via git2 and your system git: history, branches, remotes, identity, and keeping local secrets on read-back) and `repos` (the `git_repos.json` registry). Writes are atomic. | core, git2 |
-| `rustman-update` | The in-app self-update: `check` and `install` against the GitHub releases, verified against the release's `SHA256SUMS`, and `restart`. The app depends on it only with the `self-update` feature. | reqwest, self-replace, sha2, flate2/tar (zip on Windows) |
-| `rustman-cli` | The `rustman-cli` binary. `rustman-cli run <SOURCE>` sends a collection's requests from a Rustman or Postman file, or from the app's saved data, with `--env`/`--var`, a table or `--json`, and exit status 1 when a request fails: no response, a status from 400, or a failed test. It runs the pre-request and test scripts (plus the app's global ones for a saved collection) unless `--no-scripts`, and what one request's scripts set, the next one reads. | core, formats, http, script, store |
+| `rustman-cli` | The `rustman-cli` binary. `rustman-cli run <SOURCE>` sends a collection's requests from a Rustman or Postman file, or from the app's saved data, with `--env`/`--var`, a table or `--json`, and exit status 1 when a request fails: no response, a status from 400, or a failed test. It runs the pre-request and test scripts (plus the app's global ones for a saved collection) unless `--no-scripts`, and what one request's scripts set, the next one reads. | core, formats, http, js, store |
 | `rustman-testkit` | Dev-only: deterministic fixture builders, JSON comparison, and self-cleaning temp dirs, shared by every crate's tests and by the app's golden tests. | core |
 
-The app depends on core, formats, git, http, script and store, and on update behind `self-update`.
+The app depends on core, formats, git, http, js and store.
 
 Each library crate uses a typed `thiserror` error. At the boundary the ports report `TransportError`, `ScriptError` and `StoreError`, and the older free functions `Result<_, String>`; all carry text worded for the user.
 
@@ -42,7 +41,7 @@ Inside the app, `src/` splits into six concerns.
 |--------|------------------|
 | `domain/` | Re-exports `rustman_core::domain`, so `crate::domain::…` paths keep working. |
 | `state/` | Mutable runtime state. `RequestTabState` and `TabSnapshot` (`tabs.rs`), `AppSession` (`session.rs`), sidebar and Git panel state. This is the in-memory model the UI draws and the reducers change. |
-| `services/` | `curl`, `import`, `websocket`, `vcs` and `repos` re-export the crates above, and `http` re-exports `rustman-http` plus the app's `HttpResult`. `storage` re-exports `rustman-store` and fixes the session type to `AppSession`. `update` re-exports `rustman-update` when the `self-update` feature is on. The app's own: `format.rs` (response search and paging, plus re-exports of `rustman_core::text::pretty_json` and `rustman_formats::html`), `files.rs` (reading picked files without trusting their reported size, so `/dev/zero` and FIFOs are refused), and `spreadsheet.rs`. |
+| `services/` | `curl`, `import`, `websocket`, `vcs` and `repos` re-export the crates above, and `http` re-exports `rustman-http` plus the app's `HttpResult`. `storage` re-exports `rustman-store` and fixes the session type to `AppSession`. The app's own: `format.rs` (response search and paging, plus re-exports of `rustman_core::text::pretty_json` and `rustman_formats::html`), `files.rs` (reading picked files without trusting their reported size, so `/dev/zero` and FIFOs are refused), and `spreadsheet.rs`. |
 | `app/` | The core. `mod.rs` holds `AppState` and the `update()` entry, `boot.rs` builds the first state from SQLite, `session.rs` persists the session (debounced, written on the store thread), `store.rs` queues writes on the storage thread, `request_ops.rs` sends the active tab, `scripting.rs` saves what scripts change, `subscription.rs` wires events, and `update/` holds the per-message reducers. |
 | `ui/` | View code only. It reads `AppState` and emits messages. It never mutates state. |
 | `jobs/` | Background task bookkeeping. `JobManager` (`manager.rs`) is a per-tab generation and cancellation slot table keyed by `JobKind`. |
@@ -51,7 +50,7 @@ Inside the app, `src/` splits into six concerns.
 
 It is a normal iced Elm app. One `AppState`, one `Message` enum (`src/message.rs`), one `update(&mut AppState, Message) -> Task<Message>` reducer, and one `view(&AppState) -> Element<Message>`. The reducer fans out by message family into the handlers under `src/app/update/`.
 
-Side effects never run inline in the reducer. They go out as `Task::perform(future, map_to_message)` and come back into `update()` as a new message when they finish. Sending a request, connecting a WebSocket, Git work and downloading an update are all tasks; SQLite writes go to the store thread (see Persistence).
+Side effects never run inline in the reducer. They go out as `Task::perform(future, map_to_message)` and come back into `update()` as a new message when they finish. Sending a request, running its scripts, connecting a WebSocket and Git work are all tasks; SQLite writes go to the store thread (see Persistence).
 
 `src/app/subscription.rs` wires the rest: the global key listener (only window close while a dialog is open, so keys can't act behind it), Tab focus cycling, modifier tracking, a WebSocket stream per connected tab, the autosave tick while the session has unsaved changes, the store thread's failure feed, a 33 ms frame tick only while a request is loading, and the tree drag gesture events only while a drag is in progress. The key guard widget (`ui/widgets/key_guard.rs`) takes Ctrl/Cmd+Enter, L, K, S, `/`, Tab and PageUp/PageDown before a text field or code editor sees them, so Ctrl/Cmd+Enter sends instead of inserting a newline in the body.
 
@@ -61,9 +60,9 @@ Background jobs are superseded, not raced. `JobManager::start` cancels the slot'
 
 `request_ops::send_request` does what `Runner::run` does, split where the app has to touch its state:
 
-1. `tab.to_request()` builds a `Request`, and `prepare` runs the global and then the request's pre-request script on it. Environment changes are saved at once. A failed script stops here and shows its error as the response.
-2. `model.resolve(env)` expands `{{variables}}` after the scripts, so a value `set_env` wrote is the one sent, and `Runner::execute` sends it as a task.
-3. When `AppMsg::HttpResponse` arrives with a current generation, `run_tests` runs the test scripts against the request as sent, and the request goes into history as sent, under a new id.
+1. `tab.to_request()` builds a `Request`, with the auth it inherits filled in from its folders and collection (`with_inherited_auth`). `send_request` marks the tab loading and runs `prepare` on a blocking task: the global script, the collection's, each folder's from the outermost in, then the request's own, each on its own worker. The task works on copies of the active environment and the request, and returns `AppMsg::PreRequestDone`.
+2. `finish_pre_request` copies the changed environment variables back by id, applies collection variable changes (they become current values and stay local) and, unless a script failed or the send was replaced, resolves `{{variables}}` after the scripts, so a value `set_env` wrote is the one sent, and `Runner::execute` sends it as a task. A failed script shows its error as the response.
+3. When `AppMsg::HttpResponse` arrives with a current generation, the request goes into history as sent, under a new id, and the test scripts run on a blocking task against the request as sent, returning `AppMsg::TestsDone`. A response with no test scripts starts no task. Environment and collection changes from the scripts are applied even if a newer send has replaced this one; the Tests view only shows the current send's results.
 
 `rustman-cli` calls `Runner::run`, which does all three in one call.
 
@@ -105,7 +104,7 @@ Never bless to make a refactor pass.
 
 ### Fuzz and property tests
 
-`crates/rustman-formats/tests/fuzz_curl.rs`, `fuzz_import.rs` and `fuzz_html.rs`, and `crates/rustman-core/tests/fuzz_template.rs`, drive the parsers with a seeded generator, so every run is deterministic. They check three properties: no input panics (release builds abort on panic), large inputs parse in linear time, and a request exported as cURL imports back as the same request. `RUSTMAN_FUZZ_CASES` scales the case counts up for long runs; the defaults keep each test under two seconds in a debug build. rustman-engine has its own fuzz tests in its repo.
+`crates/rustman-formats/tests/fuzz_curl.rs`, `fuzz_import.rs` and `fuzz_html.rs`, and `crates/rustman-core/tests/fuzz_template.rs`, drive the parsers with a seeded generator, so every run is deterministic. They check three properties: no input panics (release builds abort on panic), large inputs parse in linear time, and a request exported as cURL imports back as the same request. `RUSTMAN_FUZZ_CASES` scales the case counts up for long runs; the defaults keep each test under two seconds in a debug build.
 
 ### Wire tests
 
@@ -122,23 +121,14 @@ The other integration suites are `rustman-store/tests/` (storage, workspace, dat
 
 ## Decisions worth remembering
 
-### The editor fork and the engine live in their own repos
+### The editor fork is vendored, the script engine is boa
 
-Two dependencies are separate repos under [rust-man-org](https://github.com/rust-man-org), used as Cargo dependencies pinned by tag. Contributors clone only this repo; cargo fetches both on the first build.
+- **`vendor/iced-code-editor`** is the [rust-man-org fork](https://github.com/rust-man-org/iced-code-editor-rustman) (v0.3.13) of [LuDog71's widget](https://github.com/LuDog71FR/iced-code-editor), copied into the repository and left out of the workspace. It carries Rustman's patches (text buffer and canvas performance, cursor, selection and theme fixes) and a trimmed iced feature set without `highlighter`, so `two-face` and its embedded syntax and theme assets aren't built. The editor highlights with syntect on pure Rust `fancy-regex`, so there is no oniguruma C dependency. Its `locales/` dir is load bearing for its i18n; its benches and the `criterion` dev-dependency were dropped. The root manifest depends on it by path.
+- **Scripts run on [boa](https://github.com/boa-dev/boa)** (`boa_engine` from crates.io, pure Rust) through `rustman-js`. Postman scripts are JavaScript, so imported ones run unchanged, offline. The `pm` object and `expect` are a small JavaScript prelude over plain JSON in and an effects list out, not native objects; the hashes, HMACs and UUIDs behind `CryptoJS` and `require` are native Rust.
 
-- **[iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman)** is a fork of [LuDog71's widget](https://github.com/LuDog71FR/iced-code-editor). It carries Rustman's patches (text buffer and canvas performance, cursor, selection and theme fixes) and a trimmed iced feature set without `highlighter`, so `two-face` and its embedded syntax and theme assets aren't built. The editor highlights with syntect on pure Rust `fancy-regex`, so there is no oniguruma C dependency. Its `locales/` dir is load bearing for its i18n. Rustman declares the crates.io dependency and redirects it with `[patch.crates-io] iced-code-editor = { git = ..., tag = "v0.3.13" }`, so every build compiles the fork, never the registry version.
-- **[rustman-engine](https://github.com/rust-man-org/rustman-engine)** is the scripting language, a git dependency pinned to `tag = "v0.1.1"`.
+There are no git dependencies and no `[patch]` section, so a clean checkout builds without reaching GitHub. For a machine with no network at all, run `scripts/vendor.sh` (or `scripts/vendor.ps1`) once on a connected machine: it vendors the registry crates (about 1.1 GB, gitignored) into `vendor-crates/`, and `cargo --config .cargo/offline.toml build --release` then builds from them with the network off. Copy the folder along with the checkout. Keep it that way: no submodules, no git dependencies, no committed sibling path dependencies. A newer upstream editor has to be re-forked and copied into `vendor/` by hand, and no test pins the fork's API, so a re-fork that changes the `Style` fields or the `Message` type could break `ui/theme.rs` and the editor message wiring.
 
-A build only moves when a tag in `Cargo.toml` moves. To bump either: push the change to its repo, tag it, update the tag here, and build once so `Cargo.lock` records the new commit (`cargo update -p rustman-engine`, or `-p iced-code-editor`, refreshes just that entry).
-
-For local work against a checkout, override the pin instead of editing the dependency: swap the `iced-code-editor` entry in `[patch.crates-io]` to `{ path = "../rust-man-org/iced-code-editor-rustman" }`, and add:
-
-```toml
-[patch."https://github.com/rust-man-org/rustman-engine"]
-rustman-engine = { path = "../rust-man-org/rustman-engine" }
-```
-
-Things to watch. A newer upstream editor has to be re-forked and re-tagged by hand; `cargo update` never bumps it. No test pins the fork's API, so a re-fork that changes the `Style` fields or the `Message` type could break `ui/theme.rs` and the editor message wiring. The engine evolves with the app: a new built-in is a commit there, a new tag, and a tag bump here. Keep both as plain Cargo dependencies, with no submodules and no committed sibling path deps, or clone-and-build breaks for contributors.
+boa has a loop iteration limit and a recursion limit but no wall clock or memory cap, and a `Context` is not `Send`. So each script run gets its own thread with a 15 second deadline; a run that overruns is abandoned and reported as timed out, never waited on from the UI thread.
 
 ### Large responses
 
@@ -187,17 +177,17 @@ The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no lite
 | WebSocket | works | A `ws://` or `wss://` URL switches the panel to WebSocket mode. Events stream in over a subscription per connected tab; binary frames show as size and hex; the list keeps the newest 1,000 messages. The URL comes back with the session, but the connection doesn't. |
 | Import cURL | works | Shell splitting for bash, Windows cmd and PowerShell, option grammar and flag handling in `rustman-formats` (`curl/`). Pasted into the URL bar, or Ctrl/Cmd+I from the clipboard. Unsupported options are reported as notes. Unit and fuzz tested. |
 | Import HTTPie | works | Detected from the URL bar like cURL. |
-| Import Postman v2.0/v2.1 | works, lossy | Folders, auth including inherited auth, raw (text, XML, JSON), URL-encoded, form-data with file fields, GraphQL, and disabled rows. Scripts (JavaScript) and collection variables are not imported. |
+| Import Postman v2.0/v2.1 | works | Folders, auth (including OAuth 2.0 access tokens and live inheritance from folders and the collection), raw (text, XML, JSON), URL-encoded, form-data with file fields, GraphQL, disabled rows, row descriptions, URL path variables, collection variables (with type and description), and collection, folder and request scripts. A request's scripts open in its Script tabs; collection and folder scripts and fields Rustman has no model for are kept and written back on export. Postman environment files import too. Digest, AWS Sigv4, Hawk and NTLM auth import as no auth, with a warning. |
 | Import OpenAPI | works, partial | JSON or YAML, both offered by the file picker. No security scheme to auth mapping. |
-| Export cURL | works | Method, URL, headers, cookies, body, and every auth type, shell escaped, in a copyable dialog. `{{variables}}` filled in by default, or kept. A GET with a body stays a GET; a GraphQL body is exported compiled, with the Content-Type the app sends. |
-| Export Postman v2.1 | works, lossy | Folders, params (disabled ones too), headers, auth, and bodies. Cookie auth goes out as a `Cookie` header. Scripts are not exported. Secrets are left out unless "Include secrets" is on. |
+| Export cURL | works | Method, URL, headers, cookies, body, and every auth type, shell escaped (bash quoting), in a copyable dialog. The command starts with `--location` because a send follows redirects, and a HEAD request is written `--head`. `{{variables}}` filled in by default, or kept. A GET with a body stays a GET; a GraphQL body is exported compiled, with the Content-Type the app sends. Pinned per row by `crates/rustman-formats/tests/fixtures/curl_matrix.txt`. |
+| Export Postman v2.1 | works | Folders, params (disabled ones too), headers, auth (with the parent auth blocks), bodies, variables, scripts at every level, and everything kept from the import. Cookie auth goes out as a `Cookie` header. Secrets, and current values of variables, are left out unless "Include secrets" is on. Environments export from their menu. |
 | Export Rustman JSON | works | Lossless; one collection or all of them. Same "Include secrets" switch. |
 | Git for collections | works | Source Control panel with manual commit, log, restore with a confirmation, branches with a safe checkout, working diff, multiple repos, and clone, fetch, pull and push through system git. Secrets stripped from commits and kept locally. SQLite stays the source of truth. |
 | Git identity | works | Settings → Git override, else the repo's resolved git config. No hardcoded fallback. |
-| Pre-request and test scripts | works | `rustman_core::script::prepare` and `run_tests` run the global script, then the request's own, through the `rustman-script` `Engine`, and apply the effects (`SetHeader`, `SetBody`, `SetEnv`, `Test`, `Log`). Variables are expanded after the pre-request scripts. Results and the Console show in the Tests tab. |
-| Scripting built-ins | works | `env`, `set_env`, `header`, `headers`, `set_header`, `cookie`, `body`, `set_body`, `url`, `test`, `print`, `contains`, base64, `jwt_decode`, `json_parse`, `json_stringify`, and AES-256-GCM. Structural `==`, nesting capped at 256, strings at 16 MiB. No loops, no user-defined functions, no regex. |
+| Pre-request and test scripts | works | JavaScript with the Postman `pm.*` API. `rustman_core::script::prepare` and `run_tests` run the global script, then the collection's, each folder's from the outermost in, then the request's own, each on its own, off the UI thread (see Sending a request). Variables are expanded after the pre-request scripts. Results and the Console show in the Tests tab. |
+| `pm.*` coverage | works, partial | `pm.environment`, `pm.collectionVariables`, `pm.variables` and `pm.globals` (the last two last for one run), `pm.request`, `pm.response`, `pm.test`, `pm.expect` (a chai-style subset), `pm.info`, `pm.cookies` (read), the legacy `postman.*`, `tests[...]` and `responseBody`, `console`, `btoa`/`atob`, `CryptoJS` (MD5, SHA family, HMACs, encoders) and `require` of `crypto-js` and `uuid`. Not available: `pm.sendRequest` (it would break the no-outbound-traffic guarantee), `setNextRequest`, `jsonSchema`, `iterationData`, `vault`, `visualizer`, cookie writes, `setTimeout`, `Buffer`, `URL`, and libraries such as lodash and moment. The full list is in `docs/plan/offline-postman.md`. |
 | Command line runner | works | `rustman-cli run`; see the crate table. Not in the release archives yet. |
-| Self update | works | Checks GitHub releases, verifies the archive against `SHA256SUMS`, refuses a version that isn't newer, swaps the binary with `self_replace`, then offers a restart. |
+| Auth | works | None, Bearer, Basic, API key, Cookie, JWT, OAuth 2.0 (access token, plus "Get token" for the client credentials and password grants against a token URL the user enters), and inherit from the parent folder or collection. Nothing is fetched or refreshed automatically. |
 | Content-Type suggestions | works | A header row named `Content-Type` offers a list of 29 common values. |
 | Duplicate a request | works | "Duplicate" in a request's sidebar menu saves a copy into the same collection as `<name> copy` (numbered when taken), opens it, and starts a rename. `SavedRequest::duplicate_in` copies every field but the id. |
 
@@ -226,7 +216,7 @@ Map OpenAPI security schemes to auth. Then HAR import, and HAR or OpenAPI export
 
 ### 4. Variable scopes
 
-`AppEnvironment` is the only scope. Add collection and global stores merged with the active environment, dynamic values like `{{$guid}}` and `{{$timestamp}}`, and recursive, deterministic resolution. Flagging unresolved `{{tokens}}` before a send would help.
+Collection variables, dynamic values like `{{$guid}}` and `{{$timestamp}}`, and path variables exist. Still missing: a global scope, and recursive, deterministic resolution. Flagging unresolved `{{tokens}}` before a send would help.
 
 ### 5. Per-request timeout
 
@@ -234,7 +224,7 @@ Add a `timeout_ms` to `SavedRequest` and the tab, a control to edit it, and have
 
 ### 6. Grow the scripting engine
 
-The additions scripts keep needing: loops and list helpers (there is no way to walk a JSON array), regex, arithmetic beyond `+` and `-`, and standalone hash and HMAC built-ins. Each one is a change in [rustman-engine](https://github.com/rust-man-org/rustman-engine), a new tag there, a tag bump here, a row in the built-ins table, and a line in the LLM prompt on `docs/scripting.html`. The prompt is what an LLM gets as context, so a built-in missing from it doesn't exist as far as generated scripts go.
+More of the Postman sandbox, in the order scripts need it: `pm.response.to.have.jsonSchema`, `pm.iterationData`, and the rest of the CryptoJS ciphers (AES). Each is a change in `crates/rustman-js` (the prelude or `native.rs`), a test in `crates/rustman-js/tests/pm.rs`, and a line in the unsupported list in `docs/plan/offline-postman.md` when it lands.
 
 ### Hygiene
 
