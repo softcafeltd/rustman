@@ -2,17 +2,17 @@
 
 *Living document: update it as work lands. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published, so commits and PRs can cite them (`S1.4`, `P3.9`). To resume, read the dashboard and take the next unblocked phase.*
 
-Last updated: 2026-12-01 · **0 / 7 phases done** (3 in review, 0 in progress, 4 not started)
+Last updated: 2026-12-01 · **3 / 7 phases done** (0 in review, 0 in progress, 4 not started)
 
-Next unblocked work: A4 and C6, which can run in parallel. J5 needs P3 accepted (it is in review). P3.8 and P3.9 are coded and tested but not committed yet.
+Next unblocked work: A4 and C6, which can run in parallel, and J5 (P3 is done). A4.2 waits on the answer to the auth-types question below.
 
 ## Progress dashboard
 
 | Phase | Name | Status | Blocks | Depends on |
 |-------|------|--------|--------|------------|
-| S1 | Security and network audit, lockdown | IN REVIEW | all | none |
-| V2 | Collection variables and resolution order | IN REVIEW | P3, J5, C6 | S1 |
-| P3 | Postman v2.1 lossless import/export (variables, events, auth) | IN REVIEW | J5, Q7 | V2 |
+| S1 | Security and network audit, lockdown | DONE | all | none |
+| V2 | Collection variables and resolution order | DONE | P3, J5, C6 | S1 |
+| P3 | Postman v2.1 lossless import/export (variables, events, auth) | DONE | J5, Q7 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | Q7 | S1 |
 | J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | Q7 | P3, V2 |
 | C6 | cURL generation parity | NOT STARTED | Q7 | V2 |
@@ -36,6 +36,7 @@ Commits so far:
 | `dcf258b` | Clear advisories, cargo-deny config, offline guard test, remove sample request | S1.3, S1.5-S1.9 |
 | `9c40717` | Collection variables, dynamic variables, Variables dialog, migration 4 | V2.1-V2.6 |
 | `e5549af` | Postman passthrough, environment import/export, migration 5 | P3.1-P3.7 |
+| `bb70b9d` | Row descriptions, URL path variables, typed collection variables | P3.8, P3.9 |
 
 ## Context
 
@@ -89,7 +90,7 @@ The full audit with severities is in `docs/SECURITY_AUDIT.md`. This table is the
 ---
 
 # Phase S1: Security and network audit, lockdown
-Status: IN REVIEW · Blocks: all · Depends on: none · Est: 2-3 days
+Status: DONE · Blocks: all · Depends on: none · Est: 2-3 days
 
 - [x] S1.1 Remove `rustman-update` dependency and `self-update` feature, UI card, banner, boot check (`Cargo.toml`, `src/app/update/updater.rs`, `src/ui/settings/about.rs`)
 - [x] S1.2 Remove `AppMsg::OpenUrl` and every link-opening in the UI (`src/app/update/app_msg.rs`); opening a saved response file stays
@@ -122,7 +123,7 @@ Left over from S1: `cargo vendor` for registry crates on a fresh offline machine
 ---
 
 # Phase V2: Collection variables and resolution order
-Status: IN REVIEW · Blocks: P3, J5, C6 · Depends on: S1 · Est: 3-4 days
+Status: DONE · Blocks: P3, J5, C6 · Depends on: S1 · Est: 3-4 days
 
 - [x] V2.1 `variables` on `Collection` (`crates/rustman-core/src/domain/collection.rs`); a `Vec<KeyValue>` then, a `Vec<Variable>` since P3.8
 - [x] V2.2 Resolution order: environment (script-set values land there) over collection, via `domain::environment::layered`, used by send, cURL copy, URL preview, WebSocket URL and `rustman-cli`. Multi-pass substitution and a global scope are deferred (D7)
@@ -151,7 +152,7 @@ Not checked by eye: the dialog's layout (a test confirms it builds).
 ---
 
 # Phase P3: Postman v2.1 lossless import/export
-Status: IN REVIEW · Blocks: J5, Q7 · Depends on: V2 · Est: 4-5 days
+Status: DONE · Blocks: J5, Q7 · Depends on: V2 · Est: 4-5 days
 
 - [x] P3.1 Import collection `variable[]` into collection variables (value as text, `disabled` kept)
 - [x] P3.2 Import `event[]` at collection, folder and request level, kept verbatim in the collection's passthrough and written back on export. Not run until J5; the import summary says so (D8)
