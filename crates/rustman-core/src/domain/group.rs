@@ -193,6 +193,7 @@ mod tests {
             id: "c".into(),
             name: "c".into(),
             created_at: 0,
+            variables: Vec::new(),
         };
         let tree = ImportedCollection::from_parts(collection, &groups, &requests);
 

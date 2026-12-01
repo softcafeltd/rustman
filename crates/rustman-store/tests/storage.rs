@@ -4,7 +4,8 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::domain::history::{HISTORY_BODY_LIMIT, OmittedContent, OmittedPart};
-use rustman_core::domain::request::FormFieldType;
+use rustman_core::domain::request::{FormFieldType, KeyValue};
+use rustman_core::store::{Change, WorkspaceStore};
 use rustman_store::history_entry as history_entry_by_id;
 use rustman_store::*;
 use rustman_testkit::{
@@ -65,11 +66,13 @@ fn collections_round_trip_in_creation_order() {
         id: "b".into(),
         name: "Newer".into(),
         created_at: 20,
+        variables: Vec::new(),
     };
     let older = Collection {
         id: "a".into(),
         name: "Older".into(),
         created_at: 10,
+        variables: Vec::new(),
     };
     create_collection(&conn, &newer).unwrap();
     create_collection(&conn, &older).unwrap();
@@ -80,6 +83,37 @@ fn collections_round_trip_in_creation_order() {
     update_collection(&conn, "a", "Renamed").unwrap();
     assert_eq!(get_collections(&conn).unwrap()[0].name, "Renamed");
     assert!(create_collection(&conn, &got[0]).is_err(), "ids are unique");
+}
+
+#[test]
+fn collection_variables_are_saved_and_replaced() {
+    let mut collection = Collection::new("Vars".into());
+    collection.variables = vec![
+        KeyValue { id: "1".into(), key: "base".into(), value: "https://a.test".into(), enabled: true },
+        KeyValue { id: "2".into(), key: "off".into(), value: "x".into(), enabled: false },
+    ];
+    let mut store = SqliteStore::open_in_memory().unwrap();
+    store.apply(&[Change::PutCollection(collection.clone())]).unwrap();
+    assert_eq!(store.load_workspace().unwrap().collections[0].variables, collection.variables);
+
+    collection.variables.truncate(1);
+    store.apply(&[Change::PutCollection(collection.clone())]).unwrap();
+    assert_eq!(store.load_workspace().unwrap().collections[0].variables, collection.variables);
+}
+
+#[test]
+fn a_database_from_before_collection_variables_still_opens_with_none() {
+    let dir = TempDir::new("pre-variables");
+    {
+        let conn = open(dir.path()).expect("open db");
+        create_collection(&conn, &Collection::new("Old".into())).unwrap();
+        conn.execute_batch("ALTER TABLE collections DROP COLUMN variables_json; PRAGMA user_version = 3;")
+            .unwrap();
+    }
+    let conn = open(dir.path()).expect("reopen migrates");
+    let collections = get_collections(&conn).unwrap();
+    assert_eq!(collections.len(), 1);
+    assert!(collections[0].variables.is_empty());
 }
 
 #[test]

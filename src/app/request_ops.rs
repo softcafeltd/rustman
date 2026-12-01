@@ -71,7 +71,7 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
         fail_before_sending(state, error);
         return Task::none();
     }
-    let active_env = state.active_env().cloned();
+    let active_env = state.effective_env();
     let client = match state.http() {
         Ok(client) => client.clone(),
         Err(e) => {
@@ -320,5 +320,37 @@ mod tests {
         assert_eq!(tab.script_error, None);
         let results: Vec<_> = tab.test_results.iter().map(|t| (t.name.as_str(), t.passed)).collect();
         assert_eq!(results, [("saw the sent body", true)], "body() in a test is the body sent");
+    }
+
+    #[test]
+    fn collection_variables_reach_the_wire_and_the_environment_wins_a_clash() {
+        let dir = TempDir::new("send-with-collection-variables");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let mut collection = crate::domain::collection::Collection::new("API".into());
+        collection.variables = ["from_collection", "shared"]
+            .map(|key| KeyValue { id: key.into(), key: key.into(), value: format!("collection-{key}"), enabled: true })
+            .to_vec();
+        let collection_id = collection.id.clone();
+        state.collections.push(collection);
+        state.environments = vec![AppEnvironment {
+            id: "env".into(),
+            name: "env".into(),
+            variables: [("shared".to_owned(), "environment".to_owned())].into(),
+            is_active: true,
+        }];
+        let (url, server) = serve_once();
+        let tab = state.tabs.active_tab_mut();
+        tab.saved_as = Some((collection_id, "request".into()));
+        tab.url = url;
+        tab.headers = ["from_collection", "shared"]
+            .map(|key| KeyValue { id: key.into(), key: format!("X-{key}"), value: format!("{{{{{key}}}}}"), enabled: true })
+            .to_vec();
+
+        let task = send_request(&mut state);
+        complete(&mut state, task);
+
+        let wire = server.join().unwrap().to_ascii_lowercase();
+        assert!(wire.contains("x-from_collection: collection-from_collection"), "{wire}");
+        assert!(wire.contains("x-shared: environment"), "{wire}");
     }
 }

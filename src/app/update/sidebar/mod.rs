@@ -3,6 +3,7 @@ mod environments;
 mod folder_dialog;
 mod history;
 mod tree;
+mod variables_dialog;
 
 use iced::Task;
 use rustman_core::store::HistoryStore;
@@ -20,6 +21,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::HistoryEntryOpened(id) => return history::open(state, id),
         SidebarMsg::HistoryRequestLoaded(result) => history::loaded(state, result),
         SidebarMsg::FolderDialog(msg) => return folder_dialog::handle(state, msg),
+        SidebarMsg::VariablesDialog(msg) => return variables_dialog::handle(state, msg),
         SidebarMsg::ClearHistory => {
             state.history.clear();
             if let Some(store) = &state.store {

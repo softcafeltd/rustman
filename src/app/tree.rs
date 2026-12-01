@@ -441,6 +441,7 @@ mod drop_tests {
             id: id.to_owned(),
             name: id.to_owned(),
             created_at: 0,
+            variables: Vec::new(),
         }
     }
 

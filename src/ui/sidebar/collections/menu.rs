@@ -1,6 +1,6 @@
 use iced::Element;
 
-use crate::message::{FolderDialogMsg, ImportMsg, Message, RequestMsg, SidebarMsg};
+use crate::message::{FolderDialogMsg, ImportMsg, Message, RequestMsg, SidebarMsg, VariablesDialogMsg};
 use crate::state::sidebar::{DeleteTarget, RenameTarget};
 use crate::ui::components::menu::{self, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
@@ -36,6 +36,11 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
             };
             entries.push(rename(target));
             if parent_is_collection {
+                entries.push(
+                    Item::new("Variables…", side(SidebarMsg::VariablesDialog(VariablesDialogMsg::Opened(id.clone()))))
+                        .icon(icons::braces())
+                        .into(),
+                );
                 entries.push(
                     Item::new("Export…", Message::Import(ImportMsg::OpenExportDialog(id.clone())))
                         .icon(icons::export())

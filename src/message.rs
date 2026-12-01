@@ -37,6 +37,18 @@ pub enum FolderDialogMsg {
 }
 
 #[derive(Debug, Clone)]
+pub enum VariablesDialogMsg {
+    Opened(String),
+    Toggled(String),
+    KeyChanged(String, String),
+    ValueChanged(String, String),
+    Removed(String),
+    Appended(KvField, String),
+    Saved,
+    Closed,
+}
+
+#[derive(Debug, Clone)]
 pub enum SidebarMsg {
     PanelSelected(SidebarPanel),
     /// Open the saved request with this id in a tab.
@@ -99,6 +111,7 @@ pub enum SidebarMsg {
     HistoryRequestLoaded(Result<Option<crate::domain::history::HistoryEntry>, String>),
     ClearHistory,
     FolderDialog(FolderDialogMsg),
+    VariablesDialog(VariablesDialogMsg),
     EnvironmentSelected(String),
     EnvironmentCreated,
     EnvironmentDeleted(String),

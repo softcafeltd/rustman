@@ -10,7 +10,12 @@ type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// One step per schema version, in order. A database's `user_version` counts
 /// the steps already applied.
-const MIGRATIONS: &[Migration] = &[initial_tables, request_placement, history_by_time];
+const MIGRATIONS: &[Migration] = &[
+    initial_tables,
+    request_placement,
+    history_by_time,
+    collection_variables,
+];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
 /// schema up to date. The database holds credentials, so it and its
@@ -119,6 +124,11 @@ fn request_placement(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 /// History is listed newest first.
 fn history_by_time(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch("CREATE INDEX IF NOT EXISTS history_by_time ON history (timestamp DESC)")
+}
+
+/// A collection's own `{{variables}}`, kept as a JSON list of rows.
+fn collection_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "collections", "variables_json", "TEXT NOT NULL DEFAULT '[]'")
 }
 
 /// Adds a column unless it is already there, which it is in databases that

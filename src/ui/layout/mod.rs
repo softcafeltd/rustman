@@ -60,6 +60,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::delete_confirm_dialog(state)
     } else if state.sidebar.folder_dialog.is_some() {
         dialogs::folder_dialog(state)
+    } else if state.sidebar.variables_dialog.is_some() {
+        dialogs::variables_dialog(state)
     } else if state.save_dialog.is_some() {
         dialogs::save_dialog(state)
     } else if state.curl_modal_open {
@@ -234,7 +236,15 @@ fn icon_btn(
 fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     let active_tab = state.tabs.active_tab();
     let active_env = state.environments.iter().find(|e| e.is_active);
-    let url_bar = request::url_bar::view(active_tab, active_env, &state.environments, state.chrome.open_menu, t);
+    let preview_env = state.effective_env();
+    let url_bar = request::url_bar::view(
+        active_tab,
+        active_env,
+        preview_env.as_ref(),
+        &state.environments,
+        state.chrome.open_menu,
+        t,
+    );
 
     // Any *currently visible* code editor having focus means Cmd+Z/Cmd+Shift+Z
     // should stay scoped to that editor's own undo/redo, not the app-level

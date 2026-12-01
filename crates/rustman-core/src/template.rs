@@ -5,21 +5,20 @@ use std::ops::Range;
 
 use crate::domain::environment::AppEnvironment;
 
-/// `text` with every `{{name}}` that `env` defines replaced by its value.
+/// `text` with every `{{name}}` that `env` defines replaced by its value, and
+/// every built-in `{{$name}}` generated.
 /// Whitespace inside the braces is ignored; unknown names and unclosed
 /// braces stay literal. As in Postman, a name holds no braces, so a stray
 /// `{{` can't swallow the placeholder after it, and `{{{a}}}` is `{`, `a`'s
 /// value, then `}`.
 pub fn substitute(text: &str, env: Option<&AppEnvironment>) -> String {
-    let Some(env) = env else {
-        return text.to_owned();
-    };
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((span, name)) = next_placeholder(rest) {
         out.push_str(&rest[..span.start]);
-        match env.variables.get(name) {
-            Some(value) => out.push_str(value),
+        let defined = env.and_then(|env| env.variables.get(name).cloned());
+        match defined.or_else(|| crate::dynamic::resolve(name)) {
+            Some(value) => out.push_str(&value),
             None => out.push_str(&rest[span.clone()]),
         }
         rest = &rest[span.end..];
@@ -122,6 +121,19 @@ mod tests {
                 .collect(),
             is_active: true,
         }
+    }
+
+    #[test]
+    fn dynamic_variables_expand_with_or_without_an_environment() {
+        let guid = substitute("id={{$guid}}", None);
+        assert!(guid.starts_with("id=") && !guid.contains("{{"), "{guid}");
+        assert_eq!(substitute("{{ $timestamp }}", Some(&env(&[]))).len(), 10);
+        assert_eq!(substitute("{{$unknown}}", None), "{{$unknown}}");
+    }
+
+    #[test]
+    fn a_defined_variable_beats_a_dynamic_one() {
+        assert_eq!(substitute("{{$guid}}", Some(&env(&[("$guid", "fixed")]))), "fixed");
     }
 
     #[test]

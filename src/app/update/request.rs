@@ -22,8 +22,8 @@ const ASYNC_IMPORT_LEN: usize = 256 * 1024;
 /// active environment, so the command runs as copied, unless the user
 /// asked to keep them.
 fn export_curl(state: &AppState) -> Result<String, String> {
-    let env = if state.chrome.curl_keep_variables { None } else { state.active_env() };
-    curl::export(&state.tabs.active_tab().to_request().resolve(env))
+    let env = if state.chrome.curl_keep_variables { None } else { state.effective_env() };
+    curl::export(&state.tabs.active_tab().to_request().resolve(env.as_ref()))
 }
 
 /// Sends the active tab unless its URL is empty, and records what went out
@@ -31,7 +31,7 @@ fn export_curl(state: &AppState) -> Result<String, String> {
 /// Moves the focus into `field` of the row an append just made, cursor at
 /// the end, so typing carries on there: the placeholder the first key went
 /// into is a row further down by the next frame.
-fn focus_cell(row_id: &str, field: crate::message::KvField) -> Task<Message> {
+pub(in crate::app::update) fn focus_cell(row_id: &str, field: crate::message::KvField) -> Task<Message> {
     let id = crate::ui::components::kv_table::input_id(row_id, field);
     iced::widget::operation::focus(id.clone()).chain(iced::widget::operation::move_cursor_to_end(id))
 }
@@ -78,9 +78,9 @@ fn send(state: &mut AppState) -> Task<Message> {
     }
     let task = send_request(state);
     let timeout_ms = state.default_timeout_ms;
-    let env = state.environments.iter().find(|e| e.is_active);
+    let env = state.effective_env();
     let tab = state.tabs.active_tab_mut();
-    let url = rustman_core::template::resolve_url(&tab.url, env);
+    let url = rustman_core::template::resolve_url(&tab.url, env.as_ref());
     tab.sent = Some(crate::state::response_view::Sent::new(&tab.method, &url, std::time::Instant::now()));
     if !tab.is_loading
         && let Some(resp) = tab.response.take()
@@ -465,9 +465,9 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         }
         RequestMsg::WsMessageChanged(v) => tab.ws.draft = v,
         RequestMsg::WsConnect => {
-            let env = state.environments.iter().find(|e| e.is_active);
+            let env = state.effective_env();
             let tab = state.tabs.active_tab_mut();
-            tab.ws.url = rustman_core::template::resolve_url(&tab.url, env);
+            tab.ws.url = rustman_core::template::resolve_url(&tab.url, env.as_ref());
             tab.ws.connecting = true;
             tab.ws.connected = false;
             tab.ws.messages.clear();

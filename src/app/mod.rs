@@ -185,6 +185,7 @@ impl AppState {
             || self.export_dialog_collection.is_some()
             || self.save_dialog.is_some()
             || self.sidebar.folder_dialog.is_some()
+            || self.sidebar.variables_dialog.is_some()
             || self.sidebar.confirm_delete.is_some()
             || self.sidebar.import_clash.is_some()
             || self.curl_modal_open
@@ -207,6 +208,19 @@ impl AppState {
 
     pub(crate) fn active_env(&self) -> Option<&AppEnvironment> {
         self.environments.iter().find(|e| e.is_active)
+    }
+
+    /// What `{{variables}}` resolve against for the active tab: its
+    /// collection's variables under the active environment's.
+    pub(crate) fn effective_env(&self) -> Option<AppEnvironment> {
+        let collection_variables = self
+            .tabs
+            .active_tab()
+            .saved_as
+            .as_ref()
+            .and_then(|(collection_id, _)| self.collections.iter().find(|c| &c.id == collection_id))
+            .map_or(&[][..], |c| c.variables.as_slice());
+        crate::domain::environment::layered(collection_variables, self.active_env())
     }
 
     /// Queues `changes` on the storage thread, as one transaction.

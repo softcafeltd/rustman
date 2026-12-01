@@ -26,6 +26,7 @@ Static review of the app, the workspace crates and the two vendored dependencies
 | F14 | Cookies | The HTTP client keeps one in-memory cookie store for the process, shared by all requests, like a browser jar. | Low | Accepted |
 | F15 | Script sandbox | The current scripting language has no file, network or process access, caps string length and nesting depth. The JavaScript engine planned in phase J5 needs its own limits (task J5.8). | Info | Verified for current engine |
 | F16 | Opening files | `open::that` hands a saved response file to the OS default application. Local only, user initiated. | Low | Accepted |
+| F17 | Collection variables | Collection variable values are saved with the collection, so they are included in Git commits and exports, unlike auth fields. Dynamic variables (`{{$guid}}` and similar) are generated locally. | Low | Accepted: matches Postman; keep secrets in an environment (not committed) |
 
 ## Decision: secrets at rest (S1.7)
 

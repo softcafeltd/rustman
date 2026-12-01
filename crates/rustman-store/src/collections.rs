@@ -1,36 +1,45 @@
 use rusqlite::{Connection, params};
 use rustman_core::domain::collection::Collection;
+use rustman_core::domain::request::KeyValue;
 
 use crate::error::{DbError, atomically};
 use crate::groups;
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<Collection>, DbError> {
-    let mut stmt =
-        conn.prepare("SELECT id, name, created_at FROM collections ORDER BY created_at ASC")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, name, created_at, variables_json FROM collections ORDER BY created_at ASC",
+    )?;
     let rows = stmt.query_map([], |r| {
+        let variables_json: String = r.get(3)?;
         Ok(Collection {
             id: r.get(0)?,
             name: r.get(1)?,
             created_at: r.get(2)?,
+            variables: serde_json::from_str(&variables_json).unwrap_or_default(),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+fn variables_json(variables: &[KeyValue]) -> Result<String, DbError> {
+    Ok(serde_json::to_string(variables)?)
+}
+
 pub(crate) fn insert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at) VALUES (?1, ?2, ?3)",
-        params![c.id, c.name, c.created_at],
+        "INSERT INTO collections (id, name, created_at, variables_json) VALUES (?1, ?2, ?3, ?4)",
+        params![c.id, c.name, c.created_at, variables_json(&c.variables)?],
     )?;
     Ok(())
 }
 
-/// Inserts `c`, or renames the collection with its id.
+/// Inserts `c`, or renames the collection with its id and replaces its
+/// variables.
 pub(crate) fn upsert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at) VALUES (?1, ?2, ?3) \
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name",
-        params![c.id, c.name, c.created_at],
+        "INSERT INTO collections (id, name, created_at, variables_json) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, variables_json = excluded.variables_json",
+        params![c.id, c.name, c.created_at, variables_json(&c.variables)?],
     )?;
     Ok(())
 }

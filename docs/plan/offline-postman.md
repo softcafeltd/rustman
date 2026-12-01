@@ -9,7 +9,7 @@ Last updated: 2026-12-01 · **0 / 7 phases done**
 | Phase | Name | Status | Blocks | Depends on |
 |-------|------|--------|--------|------------|
 | S1 | Security and network audit, lockdown | IN REVIEW | all | none |
-| V2 | Collection variables and resolution order | NOT STARTED | S4, S5 | S1 |
+| V2 | Collection variables and resolution order | IN REVIEW | S4, S5 | S1 |
 | P3 | Postman v2.1 lossless import/export (variables, events, auth) | NOT STARTED | S4, S5 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | none | S1 |
 | J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | S6 | P3, V2 |
@@ -56,6 +56,7 @@ Network and data-collection audit (static, so far):
 | D3 | Fidelity = v2.1 lossless round-trip plus behavioral parity; UI stays Rustman's | User choice | AGREED |
 | D4 | Remove self-update and browser-opening at compile level, not just by default | Hard guarantee of no outbound calls | AGREED |
 | D5 | Vendor `rustman-engine` and `iced-code-editor` fork into repo (`vendor/`) | Offline builds, supply chain control | NOT YET DISCUSSED |
+| D7 | Collection variables stored as a JSON column, not a table; only environment > collection layering now; scripts read environment values only until J5 adds `pm.collectionVariables` | Matches how requests are stored; scope kept small | AGREED |
 | D6 | Schema changes as numbered rusqlite migrations in `crates/rustman-store/src/schema.rs` (`MIGRATIONS`) | Repo convention overrides Flyway rule; no Flyway in this stack | NOT YET DISCUSSED |
 
 ---
@@ -92,28 +93,28 @@ Status: IN REVIEW · Blocks: all · Depends on: none · Est: 2-3 days
 ---
 
 # Phase V2: Collection variables and resolution order
-Status: NOT STARTED · Blocks: S4, S5 · Depends on: S1 · Est: 3-4 days
+Status: IN REVIEW · Blocks: S4, S5 · Depends on: S1 · Est: 3-4 days
 
-- [ ] V2.1 Add `variables: Vec<KeyValue>` to `Collection` (`crates/rustman-core/src/domain/collection.rs:11`)
-- [ ] V2.2 Resolution order like Postman: local (script-set) > environment > collection > global; multi-pass substitution (`crates/rustman-core/src/template.rs`)
-- [ ] V2.3 Dynamic variables `{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}` (offline, local RNG)
-- [ ] V2.4 Variable `type`, `disabled`, initial vs current value kept separate
-- [ ] V2.5 Collection variable editor UI (new `src/ui/...` component folder per one-component-one-folder rule)
-- [ ] V2.6 Persist: store migration plus golden-test update
+- [x] V2.1 Add `variables: Vec<KeyValue>` to `Collection` (`crates/rustman-core/src/domain/collection.rs:11`)
+- [x] V2.2 Resolution order: environment (script-set values land there) > collection, via `domain::environment::layered`, used by send, cURL copy, URL preview and `rustman-cli`. Multi-pass substitution and a global scope are deferred (D7)
+- [x] V2.3 Dynamic variables `{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}` (offline, local RNG)
+- [x] V2.4 Variable enabled flag. `type` and initial vs current value moved to P3.8 (Postman import needs them, not the editor)
+- [x] V2.5 Collection variable editor: "Variables…" in a collection's menu opens a dialog built on the shared `kv_table` (`src/ui/layout/dialogs/variables.rs`)
+- [x] V2.6 Persist: migration 4 adds `collections.variables_json`; `db_schema.json` and `db_rows.json` goldens blessed
 
 ## 1. Backend Architecture
 - `ResolvedRequest` build takes a scope stack (`resolved.rs`); `Runner::execute` receives collection variables.
 
 ## 2. Database Schema & Flyway Migrations
-- New step appended to `MIGRATIONS` in `crates/rustman-store/src/schema.rs`: `collection_variables(collection_id TEXT, key TEXT, value TEXT, enabled INTEGER, PRIMARY KEY(collection_id, key))`, FK to collections, ON DELETE CASCADE.
+- Migration 4 in `crates/rustman-store/src/schema.rs` adds `collections.variables_json TEXT NOT NULL DEFAULT '[]'`, a JSON list of rows like request data (D7). `PutCollection` replaces name and variables.
 
 ## 3. Frontend Integration Requirements
 - `Collection.variables: [{key, value, enabled}]`; editor in collection settings; URL bar expanded-URL preview must use the full scope.
 
 ### Exit criteria
-- [ ] Unit tests for each precedence pair
-- [ ] Golden fixtures blessed deliberately with `legacy/` copy
-- [ ] Old DB opens and migrates
+- [x] Unit tests for each precedence pair (`environment::tests`), plus send-to-wire and CLI tests
+- [x] Golden fixtures blessed deliberately (only the two DB goldens changed; the legacy database case is covered in code by `AUG_2026_SCHEMA` and a pre-variables test, so no `legacy/` file applies; file formats are unchanged because empty variables are not serialized)
+- [x] Old DB opens and migrates
 
 ---
 
@@ -127,6 +128,7 @@ Status: NOT STARTED · Blocks: S4, S5 · Depends on: V2 · Est: 4-5 days
 - [ ] P3.5 Export v2.1 with variables, events, auth, folders (`postman.rs` export path ~line 852)
 - [ ] P3.6 Postman environment file import/export (`*.postman_environment.json`)
 - [ ] P3.7 Fixture round-trip tests using real Postman exports in `crates/rustman-formats/tests/fixtures/`
+- [ ] P3.8 Variable `type` (default, secret) and separate initial and current values, carried through import and export
 
 ## 1. Backend Architecture
 - Extend `ImportedCollection`/`ImportedGroup` (`crates/rustman-core/src/domain/group.rs:39,65`) with variables and scripts.

@@ -79,6 +79,7 @@ fn collection() -> (Collection, Vec<SavedRequest>) {
         id: "col-cli".into(),
         name: "Shop".into(),
         created_at: 0,
+        variables: Vec::new(),
     };
     let requests = vec![
         request(&collection, "Healthy", "/ok", 0),
@@ -112,6 +113,34 @@ fn stdout(output: &Output) -> String {
 
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn collection_file_with_variables(dir: &TempDir, base: &str) -> String {
+    let (mut collection, requests) = collection();
+    collection.variables = [("base", base), ("token", "from-collection")]
+        .map(|(key, value)| KeyValue { id: key.into(), key: key.into(), value: value.into(), enabled: true })
+        .to_vec();
+    let path = dir.path().join("shop-with-variables.json");
+    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn collection_variables_fill_in_and_a_var_flag_overrides_them() {
+    let dir = TempDir::new("cli-collection-variables");
+    let (base, server) = serve();
+    let file = collection_file_with_variables(&dir, &base);
+
+    let output = cli(&["run", &file, "--request", "Healthy"]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let sent = heads(&server);
+    assert!(sent[0].to_ascii_lowercase().contains("x-token: from-collection"), "{}", sent[0]);
+
+    let output = cli(&["run", &file, "--request", "Healthy", "--var", "token=cli"]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let sent = heads(&server);
+    assert!(sent[0].to_ascii_lowercase().contains("x-token: cli"), "{}", sent[0]);
 }
 
 #[test]

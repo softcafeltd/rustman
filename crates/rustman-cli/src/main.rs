@@ -9,7 +9,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use rustman_core::domain::collection::SavedRequest;
-use rustman_core::domain::group::ImportedCollection;
+use rustman_core::domain::environment::layered;
+use rustman_core::domain::request::KeyValue;
 use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
@@ -63,11 +64,14 @@ impl ScriptHost for Scripting {
 /// how many failed.
 fn run(options: &RunOptions) -> Result<usize, String> {
     let loaded = source::load(options)?;
-    let requests: Vec<&SavedRequest> = loaded
+    let requests: Vec<(&SavedRequest, &[KeyValue])> = loaded
         .collections
         .iter()
-        .flat_map(ImportedCollection::all_requests)
-        .filter(|r| {
+        .flat_map(|ic| {
+            let variables = ic.collection.variables.as_slice();
+            ic.all_requests().into_iter().map(move |request| (request, variables))
+        })
+        .filter(|(r, _)| {
             options
                 .request
                 .as_ref()
@@ -104,10 +108,14 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     let mut env = loaded.env;
     let mut out = io::stdout().lock();
     let mut outcomes = Vec::with_capacity(requests.len());
-    for saved in requests {
+    for (saved, collection_variables) in requests {
         let request = Request::from(saved.clone());
-        let run = runtime.block_on(runner.run(&host, &loaded.global, request, Some(&mut env)));
-        let url = run.request.resolve(Some(&env)).full_url();
+        let mut scope = layered(collection_variables, Some(&env)).unwrap_or_else(|| env.clone());
+        let before = scope.variables.clone();
+        let run = runtime.block_on(runner.run(&host, &loaded.global, request, Some(&mut scope)));
+        let url = run.request.resolve(Some(&scope)).full_url();
+        env.variables
+            .extend(scope.variables.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())));
         let outcome = Outcome::new(&saved.name, url, run);
         if !options.json {
             report::line(&mut out, &outcome).map_err(output_error)?;

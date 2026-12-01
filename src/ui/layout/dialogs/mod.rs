@@ -20,8 +20,10 @@ use crate::ui::theme::{
 };
 
 mod locations;
+mod variables;
 
 pub(super) use locations::{folder_dialog, save_dialog};
+pub(super) use variables::variables_dialog;
 
 const NARROW: f32 = 420.0;
 const MEDIUM: f32 = 480.0;

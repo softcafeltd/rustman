@@ -34,6 +34,7 @@ const PREVIEW_MAX_BYTES: usize = 256;
 pub fn view<'a>(
     tab: &'a RequestTabState,
     env: Option<&'a AppEnvironment>,
+    preview_env: Option<&AppEnvironment>,
     environments: &'a [AppEnvironment],
     open_menu: Option<MenuId>,
     t: &'a Tokens,
@@ -58,7 +59,7 @@ pub fn view<'a>(
             .padding(Padding { left: SPACE_MD, ..Padding::ZERO }),
     );
     let mut outer = column![bar];
-    if let Some(preview) = expanded_url(tab, env, ws, t) {
+    if let Some(preview) = expanded_url(tab, preview_env, ws, t) {
         outer = outer.push(preview);
     }
     outer.into()

@@ -25,6 +25,7 @@ fn workspace(state: &mut AppState) -> (String, String) {
         id: "acme".into(),
         name: "Acme API".into(),
         created_at: 0,
+        variables: Vec::new(),
     };
     storage::create_collection(db, &acme).unwrap();
     let users = Group::new("acme".into(), true, "Users".into(), 0);

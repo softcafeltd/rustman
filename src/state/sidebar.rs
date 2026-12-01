@@ -195,6 +195,12 @@ pub struct FolderDialog {
     pub new_collection: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariablesDialog {
+    pub collection_id: String,
+    pub rows: Vec<crate::domain::request::KeyValue>,
+}
+
 #[derive(Debug, Clone)]
 pub struct SidebarState {
     pub panel: SidebarPanel,
@@ -216,6 +222,7 @@ pub struct SidebarState {
     pub tree_cache: RefCell<TreeCache>,
     pub history_cache: RefCell<HistoryCache>,
     pub folder_dialog: Option<FolderDialog>,
+    pub variables_dialog: Option<VariablesDialog>,
     pub confirm_delete: Option<PendingDelete>,
     pub import_clash: Option<ImportClash>,
     /// The Export dialog's "Include secrets", off each time it opens.
@@ -276,6 +283,7 @@ impl Default for SidebarState {
             tree_cache: RefCell::default(),
             history_cache: RefCell::default(),
             folder_dialog: None,
+            variables_dialog: None,
             confirm_delete: None,
             import_clash: None,
             export_include_secrets: false,

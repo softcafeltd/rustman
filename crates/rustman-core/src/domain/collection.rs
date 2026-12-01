@@ -13,6 +13,10 @@ pub struct Collection {
     pub name: String,
     /// Milliseconds since the Unix epoch; collections list oldest first.
     pub created_at: i64,
+    /// Values every request in the collection can use as `{{name}}`. An
+    /// active environment's value for the same name wins over these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<KeyValue>,
 }
 
 /// Whether `id` may identify a collection. Ids name files in git
@@ -33,6 +37,7 @@ impl Collection {
             id: uuid::Uuid::new_v4().to_string(),
             name,
             created_at: crate::time::now_millis(),
+            variables: Vec::new(),
         }
     }
 }
