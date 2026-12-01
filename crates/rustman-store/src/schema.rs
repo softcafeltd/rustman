@@ -17,6 +17,7 @@ const MIGRATIONS: &[Migration] = &[
     collection_variables,
     collection_passthrough,
     inherited_auth,
+    global_variables,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -145,6 +146,16 @@ fn collection_passthrough(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 fn inherited_auth(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     add_column(tx, "collections", "auth_json", "TEXT NOT NULL DEFAULT ''")?;
     add_column(tx, "groups", "auth_json", "TEXT NOT NULL DEFAULT ''")
+}
+
+/// The workspace's global `{{variables}}`, one row holding a JSON list.
+fn global_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS globals (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             variables_json TEXT NOT NULL DEFAULT '[]'
+         );",
+    )
 }
 
 /// Adds a column unless it is already there, which it is in databases that

@@ -27,6 +27,64 @@ pub fn substitute(text: &str, env: Option<&AppEnvironment>) -> String {
     out
 }
 
+/// The names of `{{name}}` placeholders in `text` that `env` does not
+/// define and that are not built-in `{{$name}}` variables, in order of
+/// first appearance, each once.
+pub fn unresolved_names(text: &str, env: Option<&AppEnvironment>) -> Vec<String> {
+    let mut names = Vec::new();
+    collect_unresolved(text, env, &mut names);
+    names
+}
+
+pub(crate) fn collect_unresolved(text: &str, env: Option<&AppEnvironment>, names: &mut Vec<String>) {
+    let mut rest = text;
+    while let Some((span, name)) = next_placeholder(rest) {
+        let defined = env.is_some_and(|env| env.variables.contains_key(name));
+        if !name.is_empty()
+            && !defined
+            && !crate::dynamic::is_dynamic(name)
+            && !names.iter().any(|known| known == name)
+        {
+            names.push(name.to_owned());
+        }
+        rest = &rest[span.end..];
+    }
+}
+
+/// The name typed so far when `before_cursor` ends inside an unclosed
+/// `{{`: the text after the last `{{`, leading whitespace dropped, when it
+/// holds no brace. `None` when the cursor is not in a placeholder.
+pub fn open_placeholder(before_cursor: &str) -> Option<&str> {
+    let start = before_cursor.rfind("{{")? + 2;
+    let typed = &before_cursor[start..];
+    (!typed.contains(['{', '}'])).then(|| typed.trim_start())
+}
+
+/// The names worth offering for a placeholder that starts with `typed`:
+/// those starting with it (any case) first, then those containing it, each
+/// group sorted, at most `limit`.
+pub fn completions<'a>(typed: &str, names: impl IntoIterator<Item = &'a str>, limit: usize) -> Vec<&'a str> {
+    let needle = typed.to_lowercase();
+    let mut starts: Vec<&str> = Vec::new();
+    let mut contains: Vec<&str> = Vec::new();
+    for name in names {
+        let lower = name.to_lowercase();
+        if lower == needle {
+            continue;
+        }
+        if lower.starts_with(&needle) {
+            starts.push(name);
+        } else if lower.contains(&needle) {
+            contains.push(name);
+        }
+    }
+    starts.sort_unstable();
+    starts.dedup();
+    contains.sort_unstable();
+    contains.dedup();
+    starts.into_iter().chain(contains).take(limit).collect()
+}
+
 /// Whether `text` is only `{{name}}` placeholders, at least one, and
 /// whitespace: a reference to values kept elsewhere rather than a value.
 pub fn is_only_placeholders(text: &str) -> bool {
@@ -110,6 +168,41 @@ fn is_local(host: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_placeholder_is_found_only_before_its_closing_braces() {
+        assert_eq!(open_placeholder("https://{{ba"), Some("ba"));
+        assert_eq!(open_placeholder("{{"), Some(""));
+        assert_eq!(open_placeholder("{{ to"), Some("to"));
+        assert_eq!(open_placeholder("{{base}}/x"), None);
+        assert_eq!(open_placeholder("{{a}}/{{b"), Some("b"));
+        assert_eq!(open_placeholder("{{a}"), None);
+        assert_eq!(open_placeholder("plain"), None);
+        assert_eq!(open_placeholder("é{{é"), Some("é"));
+    }
+
+    #[test]
+    fn completions_put_prefix_matches_first_and_skip_an_exact_match() {
+        let names = ["token", "base_url", "auth_token", "TOKEN_TYPE", "region", "token"];
+        assert_eq!(completions("tok", names, 10), ["TOKEN_TYPE", "token", "auth_token"]);
+        assert_eq!(completions("", names, 2), ["TOKEN_TYPE", "auth_token"]);
+        assert!(completions("token", ["token"], 10).is_empty());
+        assert!(completions("zzz", names, 10).is_empty());
+    }
+
+    #[test]
+    fn unresolved_names_are_listed_once_in_order_without_dynamic_ones() {
+        let env = env(&[("host", "a.test")]);
+        assert_eq!(
+            unresolved_names("{{ host }}/{{token}}/{{$guid}}/{{region}}?t={{token}}&x={{}}", Some(&env)),
+            ["token", "region"]
+        );
+        assert_eq!(unresolved_names("{{a}}", None), ["a"]);
+        assert!(unresolved_names("no braces { } {{ unclosed", Some(&env)).is_empty());
+        assert_eq!(unresolved_names("{{{a}}}", None), ["a"]);
+        assert!(unresolved_names("{{$timestamp}}{{$randomInt}}{{$isoTimestamp}}{{$randomUUID}}", None).is_empty());
+        assert_eq!(unresolved_names("{{$notBuiltIn}}", None), ["$notBuiltIn"]);
+    }
 
     fn env(vars: &[(&str, &str)]) -> AppEnvironment {
         AppEnvironment {

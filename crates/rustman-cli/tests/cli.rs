@@ -590,3 +590,22 @@ fn a_saved_collection_runs_the_app_s_global_scripts() {
         serde_json::json!([{ "name": "global", "passed": true }])
     );
 }
+
+#[test]
+fn a_variable_nothing_defines_is_reported_and_fails_the_run_only_under_strict() {
+    let dir = TempDir::new("cli-unresolved");
+    let file = collection_file(&dir);
+    let (base, _server) = serve();
+    let base_var = format!("base={base}");
+
+    let lenient = cli(&["run", &file, "--request", "Healthy", "--var", &base_var]);
+    assert_eq!(lenient.status.code(), Some(0), "{}{}", stdout(&lenient), stderr(&lenient));
+    assert!(stdout(&lenient).contains("not defined: {{token}}"), "{}", stdout(&lenient));
+
+    let strict = cli(&["run", &file, "--request", "Healthy", "--var", &base_var, "--strict"]);
+    assert_eq!(strict.status.code(), Some(1), "{}{}", stdout(&strict), stderr(&strict));
+
+    let defined = cli(&["run", &file, "--request", "Healthy", "--var", &base_var, "--var", "token=t", "--strict", "--json"]);
+    assert_eq!(defined.status.code(), Some(0), "{}{}", stdout(&defined), stderr(&defined));
+    assert!(!stdout(&defined).contains("unresolved"), "{}", stdout(&defined));
+}

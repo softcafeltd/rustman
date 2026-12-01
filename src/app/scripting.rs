@@ -41,6 +41,15 @@ pub(crate) fn save_collection_changes(state: &mut AppState, collection_id: Optio
     state.write(vec![Change::PutCollection(changed)]);
 }
 
+/// Applies the global variables a script changed and saves them.
+pub(crate) fn save_global_changes(state: &mut AppState, outcome: &ScriptsOutcome) {
+    if outcome.globals.is_empty() {
+        return;
+    }
+    rustman_core::domain::variable::apply_script_changes(&mut state.globals, &outcome.globals);
+    state.write(vec![Change::PutGlobals(state.globals.clone())]);
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

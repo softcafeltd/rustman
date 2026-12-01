@@ -18,6 +18,8 @@ const EXPLAINER: &str = "Every request in this collection can use these as {{nam
 A current value stays on this machine and is used instead when set. A secret is hidden here and left out of shared files. \
 A variable with the same name in the active environment wins.";
 
+const GLOBALS_EXPLAINER: &str = "Every request in every collection can use these as {{name}}, and scripts read and set them with pm.globals. They stay on this machine and are not exported or committed. A collection or environment variable with the same name wins.";
+
 fn send(msg: VariablesDialogMsg) -> Message {
     Message::Sidebar(SidebarMsg::VariablesDialog(msg))
 }
@@ -37,11 +39,14 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
     let Some(dialog) = &state.sidebar.variables_dialog else {
         return Space::new().into();
     };
-    let collection_name = state
-        .collections
-        .iter()
-        .find(|c| c.id == dialog.collection_id)
-        .map_or("", |c| c.name.as_str());
+    let (heading, subtitle, explainer) = match &dialog.collection_id {
+        Some(id) => (
+            "Variables",
+            state.collections.iter().find(|c| &c.id == id).map_or("", |c| c.name.as_str()),
+            EXPLAINER,
+        ),
+        None => ("Global variables", "Every collection", GLOBALS_EXPLAINER),
+    };
     let rows = dialog
         .rows
         .iter()
@@ -65,9 +70,9 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
     let table = panel(t, scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add variable", Some(HELP)))).height(TABLE_HEIGHT);
     Dialog {
         width: WIDE,
-        title: title(t, "Variables"),
-        subtitle: Some(paragraph(t, collection_name)),
-        body: column![paragraph(t, EXPLAINER), Space::new().height(SPACE_LG), table]
+        title: title(t, heading),
+        subtitle: Some(paragraph(t, subtitle)),
+        body: column![paragraph(t, explainer), Space::new().height(SPACE_LG), table]
             .width(Length::Fill)
             .into(),
         footer: vec![

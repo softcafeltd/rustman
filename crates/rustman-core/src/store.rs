@@ -23,6 +23,8 @@ pub struct Workspace {
     pub requests: Vec<SavedRequest>,
     /// By name.
     pub environments: Vec<AppEnvironment>,
+    /// The workspace's global variables.
+    pub globals: Vec<crate::domain::variable::Variable>,
 }
 
 /// One write to a workspace.
@@ -30,6 +32,8 @@ pub struct Workspace {
 pub enum Change {
     /// Adds a collection, or renames the one with its id.
     PutCollection(Collection),
+    /// Replaces the workspace's global variables.
+    PutGlobals(Vec<crate::domain::variable::Variable>),
     RenameCollection {
         id: String,
         name: String,

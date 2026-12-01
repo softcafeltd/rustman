@@ -74,6 +74,7 @@ fn save_env_and_collection(
 ) {
     apply_env_changes(state, env, scripts);
     crate::app::scripting::save_collection_changes(state, collection_id, scripts);
+    crate::app::scripting::save_global_changes(state, scripts);
 }
 
 fn run_tests_task(

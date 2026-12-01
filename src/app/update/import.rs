@@ -62,6 +62,11 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             Task::none()
         }
 
+        ImportMsg::GlobalsImported(imported) => {
+            import_globals(state, imported);
+            Task::none()
+        }
+
         ImportMsg::ExportEnvironment(id) => {
             state.sidebar.context_menu = None;
             let Some(environment) = state.environments.iter().find(|e| e.id == id) else {
@@ -135,14 +140,36 @@ fn import_environment(
     state.status_message = Some(summary);
 }
 
+/// Merges imported globals into the workspace's: a name already there takes
+/// the imported row, new names are added at the end.
+fn import_globals(state: &mut AppState, imported: crate::services::import::postman_environment::ImportedGlobals) {
+    let count = imported.variables.len();
+    for variable in imported.variables {
+        match state.globals.iter_mut().find(|g| g.key == variable.key) {
+            Some(existing) => *existing = variable,
+            None => state.globals.push(variable),
+        }
+    }
+    state.write(vec![rustman_core::store::Change::PutGlobals(state.globals.clone())]);
+    let mut summary = format!("Imported {count} global variable{}", if count == 1 { "" } else { "s" });
+    for warning in &imported.warnings {
+        let _ = write!(summary, " · {warning}");
+    }
+    state.status_message = Some(summary);
+}
+
 /// What a picked file turned out to be.
 enum Picked {
     Collections(crate::services::import::ImportOutcome),
     Environment(crate::services::import::postman_environment::ImportedEnvironment),
+    Globals(crate::services::import::postman_environment::ImportedGlobals),
 }
 
 fn read_picked(text: &str) -> Result<Picked, String> {
     use crate::services::import::postman_environment as environment;
+    if environment::looks_like_globals(text) {
+        return environment::import_globals(text).map(Picked::Globals);
+    }
     if environment::looks_like_environment(text) {
         return environment::import(text).map(Picked::Environment);
     }
@@ -180,6 +207,7 @@ fn pick_collection_file() -> Task<Message> {
         |outcome| match outcome {
             Some(Ok(Picked::Collections(outcome))) => Message::Import(ImportMsg::CollectionsImported(outcome)),
             Some(Ok(Picked::Environment(imported))) => Message::Import(ImportMsg::EnvironmentImported(imported)),
+            Some(Ok(Picked::Globals(imported))) => Message::Import(ImportMsg::GlobalsImported(imported)),
             Some(Err(e)) => Message::Import(ImportMsg::Error(e)),
             None => Message::App(AppMsg::Noop),
         },
@@ -293,6 +321,33 @@ mod tests {
         }
         send(&mut state, super::ImportMsg::OpenExportDialog(id));
         assert!(!state.sidebar.export_include_secrets, "every export starts with secrets left out");
+    }
+
+    #[test]
+    fn a_picked_globals_file_merges_into_the_globals_and_is_saved() {
+        let dir = TempDir::new("globals-import");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let mut existing = crate::domain::variable::Variable::new_empty();
+        existing.key = "tenant".into();
+        existing.value = "old".into();
+        state.globals = vec![existing];
+        let file = r#"{"_postman_variable_scope": "globals", "values": [
+            {"key": "tenant", "value": "acme", "enabled": true},
+            {"key": "region", "value": "eu", "enabled": true}
+        ]}"#;
+        let super::Picked::Globals(imported) = super::read_picked(file).expect("reads") else {
+            panic!("a globals file is neither a collection nor an environment")
+        };
+        let _ = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::GlobalsImported(imported)));
+
+        let rows: Vec<(&str, &str)> = state.globals.iter().map(|g| (g.key.as_str(), g.value.as_str())).collect();
+        assert_eq!(rows, [("tenant", "acme"), ("region", "eu")]);
+        assert!(state.environments.is_empty());
+        assert_eq!(state.status_message.as_deref(), Some("Imported 2 global variables"));
+
+        drop(state);
+        let reloaded = crate::app::boot::load(dir.path().to_path_buf());
+        assert_eq!(reloaded.globals.len(), 2, "the globals were saved");
     }
 
     #[test]

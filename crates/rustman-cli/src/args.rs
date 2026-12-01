@@ -17,12 +17,14 @@ Options:
   --timeout <MS>     Timeout per request, in milliseconds [default: 30000]
   --insecure         Accept invalid TLS certificates
   --no-scripts       Don't run pre-request and test scripts
+  --strict           Fail a request that sends a {{variable}} nothing defines
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
   -h, --help         Print this help
   -V, --version      Print the version
 
-Variables that scripts set carry over to the requests after them. A request
+Variables that scripts set carry over to the requests after them. A
+{{variable}} nothing defines is sent as written and reported. A request
 fails when no response came back, its status is 400 or more, or a test
 failed. Exit status: 0 when no request failed, 1 when one did, 2 when
 nothing could be run.";
@@ -43,6 +45,7 @@ pub(crate) struct RunOptions {
     pub(crate) timeout: Duration,
     pub(crate) insecure: bool,
     pub(crate) scripts: bool,
+    pub(crate) strict: bool,
     pub(crate) json: bool,
     pub(crate) data_dir: Option<PathBuf>,
 }
@@ -68,6 +71,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         timeout: Duration::from_secs(30),
         insecure: false,
         scripts: true,
+        strict: false,
         json: false,
         data_dir: None,
     };
@@ -104,6 +108,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--data-dir" => options.data_dir = Some(PathBuf::from(value()?)),
             "--insecure" => options.insecure = true,
             "--no-scripts" => options.scripts = false,
+            "--strict" => options.strict = true,
             "--json" => options.json = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option '{flag}'")),
             _ if source.is_none() => source = Some(flag),

@@ -10,10 +10,10 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use rustman_core::domain::collection::SavedRequest;
-use rustman_core::domain::environment::layered;
+use rustman_core::domain::environment::layered_with_globals;
 use rustman_core::domain::group::{Group, ImportedCollection, inherited_auth};
 use rustman_core::domain::variable::{Variable, apply_script_changes};
-use rustman_core::script_chain::{Listen, build_chain};
+use rustman_core::script_chain::{Listen, build_chain, variable_pairs};
 use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
@@ -113,6 +113,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         enabled: options.scripts,
     };
     let mut env = loaded.env;
+    let mut globals = loaded.globals;
     let mut out = io::stdout().lock();
     let mut outcomes = Vec::with_capacity(requests.len());
     let mut collection_vars: HashMap<String, Vec<Variable>> = HashMap::new();
@@ -128,15 +129,20 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         collection.variables.clone_from(vars);
         let group_id = saved.group_id.as_deref();
         let chain = |global: &str, listen| build_chain(global, &collection, &groups, group_id, listen);
-        let pre = chain(&loaded.global.pre_request, Listen::PreRequest);
-        let test = chain(&loaded.global.test, Listen::Test);
-        let mut scope =
-            layered(&collection.variables, Some(&env)).unwrap_or_else(|| env.clone());
+        let mut pre = chain(&loaded.global.pre_request, Listen::PreRequest);
+        let mut test = chain(&loaded.global.test, Listen::Test);
+        pre.globals = variable_pairs(&globals);
+        test.globals = variable_pairs(&globals);
+        let mut scope = layered_with_globals(&globals, &collection.variables, Some(&env))
+            .unwrap_or_else(|| env.clone());
         let before = scope.variables.clone();
         let run = runtime.block_on(runner.run(&host, &pre, &test, request, Some(&mut scope)));
         apply_script_changes(vars, &run.pre_request.collection_vars);
         apply_script_changes(vars, &run.tests.collection_vars);
+        apply_script_changes(&mut globals, &run.pre_request.globals);
+        apply_script_changes(&mut globals, &run.tests.globals);
         let url = run.request.resolve(Some(&scope)).full_url();
+        let unresolved = run.request.unresolved(Some(&scope));
         env.variables.extend(
             scope
                 .variables
@@ -144,7 +150,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
                 .filter(|(k, v)| before.get(*k) != Some(*v))
                 .map(|(k, v)| (k.clone(), v.clone())),
         );
-        let outcome = Outcome::new(&saved.name, url, run);
+        let outcome = Outcome::new(&saved.name, url, run).with_unresolved(unresolved, options.strict);
         if !options.json {
             report::line(&mut out, &outcome).map_err(output_error)?;
         }

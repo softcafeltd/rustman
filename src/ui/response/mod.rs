@@ -1,11 +1,13 @@
 //! The response pane.
 
-use iced::Element;
-use iced::widget::column;
+use iced::widget::{Space, column, container, row, text};
+use iced::{Alignment, Element, Length};
 
-use crate::message::{Message, ResponseTab};
+use crate::message::{Message, RequestMsg, ResponseTab};
 use crate::state::tabs::RequestTabState;
-use crate::ui::theme::Tokens;
+use crate::ui::components::icon_button::{IconSize, icon_button};
+use crate::ui::icons;
+use crate::ui::theme::{SPACE_LG, SPACE_XS, TEXT_CAPTION, Tokens};
 
 pub mod body;
 pub mod cookies;
@@ -39,5 +41,36 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         ResponseTab::Cookies => cookies::view(tab),
         ResponseTab::Tests => tests::view(tab),
     };
-    column![bar, content].into()
+    match unresolved_notice(tab, t) {
+        Some(notice) => column![bar, notice, content].into(),
+        None => column![bar, content].into(),
+    }
+}
+
+fn unresolved_notice<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'a, Message>> {
+    if tab.sent_unresolved.is_empty() {
+        return None;
+    }
+    let listed = tab
+        .sent_unresolved
+        .iter()
+        .map(|name| format!("{{{{{name}}}}}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let dismiss = icon_button(t, icons::close(), IconSize::Small).on_press(Message::Request(RequestMsg::UnresolvedNoticeDismissed));
+    Some(
+        container(
+            row![
+                text(format!("Sent as written, not defined: {listed}"))
+                    .size(TEXT_CAPTION)
+                    .color(t.status.warning),
+                Space::new().width(Length::Fill),
+                dismiss,
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([SPACE_XS, SPACE_LG])
+        .width(Length::Fill)
+        .into(),
+    )
 }

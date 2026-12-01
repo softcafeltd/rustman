@@ -73,6 +73,22 @@
       "primary_key": false
     }
   ],
+  "globals": [
+    {
+      "name": "id",
+      "type": "INTEGER",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "variables_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'[]'",
+      "primary_key": false
+    }
+  ],
   "groups": [
     {
       "name": "id",

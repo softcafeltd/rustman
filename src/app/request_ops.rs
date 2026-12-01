@@ -127,6 +127,7 @@ pub(crate) fn finish_pre_request(
     let env_id = env.as_ref().map(|e| e.id.clone());
     scripting::apply_env_changes(state, env, &scripts);
     scripting::save_collection_changes(state, collection_id, &scripts);
+    scripting::save_global_changes(state, &scripts);
     let timeout_ms = u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX);
     let Some(tab) = state.tabs.get_mut(tab_id) else {
         return Task::none();
@@ -157,6 +158,7 @@ pub(crate) fn finish_pre_request(
         return Task::none();
     };
     tab.set_script_logs(scripts.logs);
+    tab.sent_unresolved = model.unresolved(active_env.as_ref());
     let (generation, cancel) = tab.jobs.start(JobKind::Request);
     let tab_id = tab.id.clone();
 
@@ -198,13 +200,15 @@ impl AppState {
                 .and_then(|r| r.group_id.as_deref());
             Some(build_chain(&global, collection, &self.groups, group_id, listen))
         });
-        saved.unwrap_or_else(|| {
+        let mut chain = saved.unwrap_or_else(|| {
             let label = match listen {
                 Listen::PreRequest => "Global pre-request script",
                 Listen::Test => "Global test script",
             };
             ScriptChain::single(label, &global)
-        })
+        });
+        chain.globals = rustman_core::script_chain::variable_pairs(&self.globals);
+        chain
     }
 
     /// `request` with the auth it inherits filled in from its folders and
@@ -497,6 +501,41 @@ mod tests {
             String::from_utf8_lossy(&raw).into_owned()
         });
         (url, server)
+    }
+
+    #[test]
+    fn names_nothing_defines_are_reported_after_the_send_and_a_script_can_define_them() {
+        let dir = TempDir::new("send-unresolved");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.environments = vec![AppEnvironment {
+            id: "env".into(),
+            name: "env".into(),
+            variables: std::collections::HashMap::new(),
+            is_active: true,
+        }];
+        let (url, server) = serve_once();
+        let tab = state.tabs.active_tab_mut();
+        tab.url = format!("{url}?q={{{{query}}}}");
+        tab.headers = vec![KeyValue {
+            id: "h".into(),
+            key: "X-Token".into(),
+            value: "{{token}}".into(),
+            enabled: true,
+            description: String::new(),
+        }];
+        if cfg!(feature = "js-scripts") {
+            tab.pre_request_editor = crate::state::tabs::make_code_editor("pm.environment.set(\"token\", \"from-script\");", "js");
+        }
+
+        let task = send_request(&mut state);
+        complete(&mut state, task);
+        server.join().unwrap();
+
+        let expected: &[&str] = if cfg!(feature = "js-scripts") { &["query"] } else { &["query", "token"] };
+        assert_eq!(state.tabs.active_tab().sent_unresolved, expected);
+        std::hint::black_box(crate::ui::layout::view(&state));
+        let _ = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::UnresolvedNoticeDismissed));
+        assert!(state.tabs.active_tab().sent_unresolved.is_empty());
     }
 
     #[test]

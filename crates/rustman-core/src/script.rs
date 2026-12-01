@@ -29,6 +29,7 @@ pub struct ScriptInput {
     /// response's in the test phase).
     pub request_headers: Vec<(String, String)>,
     pub collection_vars: Vec<(String, String)>,
+    pub globals: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub enum Effect {
     UnsetEnv(String),
     SetCollectionVar { name: String, value: String },
     UnsetCollectionVar(String),
+    SetGlobal { name: String, value: String },
+    UnsetGlobal(String),
     SetUrl(String),
     SetMethod(String),
     RemoveHeader(String),
@@ -88,6 +91,7 @@ pub struct ChainScript {
 pub struct ScriptChain {
     pub scripts: Vec<ChainScript>,
     pub collection_vars: Vec<(String, String)>,
+    pub globals: Vec<(String, String)>,
 }
 
 impl ScriptChain {
@@ -99,6 +103,7 @@ impl ScriptChain {
                 source: source.to_owned(),
             }],
             collection_vars: Vec::new(),
+            globals: Vec::new(),
         }
     }
 }
@@ -141,6 +146,9 @@ pub struct ScriptsOutcome {
     /// Collection variables set (`Some`) or unset (`None`), in order, for
     /// the caller to apply to the collection.
     pub collection_vars: Vec<(String, Option<String>)>,
+    /// Global variables set (`Some`) or unset (`None`), in order, for the
+    /// caller to apply to the workspace's globals.
+    pub globals: Vec<(String, Option<String>)>,
     /// The URL last set, to send to instead of the request's.
     pub url: Option<String>,
     pub method: Option<HttpMethod>,
@@ -222,6 +230,7 @@ impl ScriptInput {
             method: request.method.as_str().to_owned(),
             request_headers: enabled_pairs(&request.headers),
             collection_vars: Vec::new(),
+            globals: Vec::new(),
         }
     }
 
@@ -277,6 +286,7 @@ impl Sent {
             method: request.method.as_str().to_owned(),
             request_headers: enabled_pairs(&request.headers),
             collection_vars: Vec::new(),
+            globals: Vec::new(),
         }
     }
 }
@@ -306,7 +316,7 @@ fn run_pre_request(
     env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
     let scripts = labelled(chain, "Pre-request script", &request.scripts.pre_request);
-    run_scripts(host, &scripts, &chain.collection_vars, env, |done, env| {
+    run_scripts(host, &scripts, chain, env, |done, env| {
         if done.headers.is_empty() && done.body.is_none() {
             return ScriptInput::pre_request(request, env);
         }
@@ -328,7 +338,7 @@ pub fn run_tests(
     let scripts = labelled(chain, "Test script", &request.scripts.test);
     // As sent, before a test script changes a variable it was sent with.
     let sent = Sent::of(request, env.as_deref());
-    run_scripts(host, &scripts, &chain.collection_vars, env, |_, env| {
+    run_scripts(host, &scripts, chain, env, |_, env| {
         sent.input(request, env, response)
     })
 }
@@ -339,14 +349,15 @@ pub fn run_tests(
 fn run_scripts(
     host: &impl ScriptHost,
     scripts: &[(&str, &str)],
-    collection_vars: &[(String, String)],
+    chain: &ScriptChain,
     mut env: Option<&mut AppEnvironment>,
     mut input: impl FnMut(&ScriptsOutcome, Option<&AppEnvironment>) -> ScriptInput,
 ) -> ScriptsOutcome {
     let mut outcome = ScriptsOutcome::default();
     for (label, source) in scripts.iter().filter(|(_, s)| !s.trim().is_empty()) {
         let mut script_input = input(&outcome, env.as_deref());
-        script_input.collection_vars = vars_after(collection_vars, &outcome.collection_vars);
+        script_input.collection_vars = vars_after(&chain.collection_vars, &outcome.collection_vars);
+        script_input.globals = vars_after(&chain.globals, &outcome.globals);
         let effects = match host.run(source, script_input) {
             Ok(effects) => effects,
             Err(e) => {
@@ -377,6 +388,8 @@ fn run_scripts(
                     outcome.collection_vars.push((name, Some(value)));
                 }
                 Effect::UnsetCollectionVar(name) => outcome.collection_vars.push((name, None)),
+                Effect::SetGlobal { name, value } => outcome.globals.push((name, Some(value))),
+                Effect::UnsetGlobal(name) => outcome.globals.push((name, None)),
                 Effect::SetUrl(url) => outcome.url = Some(url),
                 Effect::SetMethod(method) => match method.parse() {
                     Ok(method) => outcome.method = Some(method),

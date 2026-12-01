@@ -62,6 +62,12 @@ pub fn view<'a>(
     if let Some(preview) = expanded_url(tab, preview_env, ws, t) {
         outer = outer.push(preview);
     }
+    if let Some(warning) = unresolved_line(tab, preview_env, t) {
+        outer = outer.push(warning);
+    }
+    if let Some(suggestions) = completion_strip(tab, preview_env, t) {
+        outer = outer.push(suggestions);
+    }
     outer.into()
 }
 
@@ -295,6 +301,14 @@ fn env_entries<'a>(active: Option<&AppEnvironment>, environments: &'a [AppEnviro
             .icon(icons::environments())
             .into(),
     );
+    entries.push(
+        Item::new(
+            "Global variables…",
+            Message::Sidebar(SidebarMsg::VariablesDialog(crate::message::VariablesDialogMsg::GlobalsOpened)),
+        )
+        .icon(icons::braces())
+        .into(),
+    );
     entries
 }
 
@@ -324,9 +338,108 @@ fn expanded_url<'a>(
     )
 }
 
+/// `{{names}}` in the URL, params, path variables and headers that nothing
+/// in scope defines, which would be sent as written.
+pub(crate) fn unresolved_in_tab(tab: &RequestTabState, env: Option<&AppEnvironment>) -> Vec<String> {
+    let rows = tab
+        .params
+        .iter()
+        .chain(&tab.headers)
+        .filter(|row| row.enabled && !row.key.is_empty());
+    let texts = std::iter::once(tab.url.as_str())
+        .chain(rows.flat_map(|row| [row.key.as_str(), row.value.as_str()]))
+        .chain(tab.path_variables.iter().filter(|v| v.enabled).map(|v| v.value.as_str()));
+    let mut names: Vec<String> = Vec::new();
+    for text in texts {
+        for name in rustman_core::template::unresolved_names(text, env) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// Names offered for completion at most.
+const COMPLETIONS_SHOWN: usize = 8;
+
+/// Names in scope that finish the `{{` being typed, as buttons under the
+/// URL bar.
+fn completion_strip<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: &'a Tokens) -> Option<Element<'a, Message>> {
+    let completion = tab.completion.as_ref()?;
+    let in_scope = env.map(|env| env.variables.keys().map(String::as_str)).into_iter().flatten();
+    let names = rustman_core::template::completions(
+        &completion.typed,
+        in_scope.chain(rustman_core::dynamic::DYNAMIC_NAMES.iter().copied()),
+        COMPLETIONS_SHOWN,
+    );
+    if names.is_empty() {
+        return None;
+    }
+    let mut strip = row![text("Variables:").size(TEXT_CAPTION).color(t.text_muted)]
+        .spacing(SPACE_XS)
+        .align_y(Alignment::Center);
+    for name in names {
+        strip = strip.push(
+            crate::ui::components::button::button(t, name.to_owned(), crate::ui::components::button::Variant::Ghost, crate::ui::components::button::Size::Compact)
+                .on_press(Message::Request(RequestMsg::CompletionChosen(name.to_owned()))),
+        );
+    }
+    strip = strip.push(
+        crate::ui::components::icon_button::icon_button(t, icons::close(), crate::ui::components::icon_button::IconSize::Small)
+            .on_press(Message::Request(RequestMsg::CompletionDismissed)),
+    );
+    Some(
+        container(strip)
+            .padding(Padding {
+                left: SPACE_LG + METHOD_WIDTH + SPACE_LG,
+                bottom: SPACE_XS,
+                ..Padding::ZERO
+            })
+            .into(),
+    )
+}
+
+fn unresolved_line<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: &'a Tokens) -> Option<Element<'a, Message>> {
+    let names = unresolved_in_tab(tab, env);
+    if names.is_empty() {
+        return None;
+    }
+    let listed = names.iter().map(|n| format!("{{{{{n}}}}}")).collect::<Vec<_>>().join(", ");
+    Some(
+        container(
+            text(format!("Not defined, sent as written unless a script sets it: {listed}"))
+                .size(TEXT_CAPTION)
+                .color(t.status.warning),
+        )
+        .padding(Padding {
+            left: SPACE_LG + METHOD_WIDTH + SPACE_LG,
+            bottom: SPACE_XS,
+            ..Padding::ZERO
+        })
+        .into(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undefined_names_in_the_url_params_and_headers_are_found_once() {
+        let mut tab = RequestTabState::new();
+        tab.url = "{{host}}/x/{{id}}".into();
+        tab.headers = vec![crate::domain::request::KeyValue {
+            key: "Authorization".into(),
+            value: "Bearer {{token}} {{id}}".into(),
+            ..crate::domain::request::KeyValue::new_empty()
+        }];
+        let mut scope = env("e", "E");
+        scope.variables.insert("host".into(), "a.test".into());
+        assert_eq!(unresolved_in_tab(&tab, Some(&scope)), ["id", "token"]);
+        tab.headers[0].enabled = false;
+        assert_eq!(unresolved_in_tab(&tab, Some(&scope)), ["id"]);
+    }
 
     fn env(id: &str, name: &str) -> AppEnvironment {
         AppEnvironment {
@@ -340,6 +453,6 @@ mod tests {
     #[test]
     fn the_environment_menu_lists_each_environment_then_none_and_manage() {
         let envs = [env("a", "Local"), env("b", "Staging")];
-        assert_eq!(env_entries(Some(&envs[0]), &envs).len(), 5);
+        assert_eq!(env_entries(Some(&envs[0]), &envs).len(), 6);
     }
 }

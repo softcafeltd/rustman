@@ -115,6 +115,34 @@ pub struct TestResult {
     pub passed: bool,
 }
 
+/// The field a `{{name}}` completion would be typed into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompletionField {
+    Url,
+    /// A param row's value, by row id.
+    Param(String),
+    /// A header row's value, by row id.
+    Header(String),
+}
+
+/// An unclosed `{{` being typed: where, and the name typed so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    pub field: CompletionField,
+    pub typed: String,
+}
+
+impl Completion {
+    /// The completion for `field` when `before_cursor` ends in an open
+    /// placeholder.
+    pub fn at(field: CompletionField, before_cursor: &str) -> Option<Self> {
+        rustman_core::template::open_placeholder(before_cursor).map(|typed| Self {
+            field,
+            typed: typed.to_owned(),
+        })
+    }
+}
+
 pub struct RequestTabState {
     pub id: String,
     pub title: String,
@@ -206,6 +234,11 @@ pub struct RequestTabState {
     /// error, unknown function, etc.) — distinct from a test *assertion*
     /// failing, which shows up as a normal failed `TestResult` instead.
     pub script_error: Option<String>,
+    /// `{{names}}` the last send went out with as written, because nothing
+    /// in scope defined them after the pre-request scripts ran.
+    pub sent_unresolved: Vec<String>,
+    /// The `{{name}}` being typed, offered completions under the URL bar.
+    pub completion: Option<Completion>,
     /// `print(...)` calls from the last pre-request + test script run,
     /// in order, for debugging a script without needing an assertion.
     pub script_logs: Vec<String>,
@@ -474,6 +507,8 @@ impl RequestTabState {
             response_preview: ResponsePreview::default(),
             test_results: Vec::new(),
             script_error: None,
+            sent_unresolved: Vec::new(),
+            completion: None,
             script_logs: Vec::new(),
             console_editor: text_editor::Content::new(),
             saved_as: None,
@@ -854,6 +889,7 @@ impl RequestTabState {
         self.response_preview = old.response_preview;
         self.test_results = old.test_results;
         self.script_error = old.script_error;
+        self.sent_unresolved = old.sent_unresolved;
         self.script_logs = old.script_logs;
         self.console_editor = old.console_editor;
         self.ws = old.ws;

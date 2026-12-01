@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use rustman_core::domain::environment::AppEnvironment;
+use rustman_core::domain::variable::{Variable, VariableKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -11,6 +12,8 @@ struct EnvironmentFile {
     #[serde(default)]
     name: String,
     values: Vec<EnvironmentValue>,
+    #[serde(rename = "_postman_variable_scope", default)]
+    scope: String,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +48,56 @@ pub fn looks_like_environment(text: &str) -> bool {
     object.get("values").is_some_and(Value::is_array)
         && !object.contains_key("item")
         && !object.contains_key("info")
+}
+
+/// Whether `text` is a Postman globals export: an environment-shaped file
+/// whose `_postman_variable_scope` is `globals`.
+pub fn looks_like_globals(text: &str) -> bool {
+    looks_like_environment(text)
+        && serde_json::from_str::<EnvironmentFile>(text).is_ok_and(|file| file.scope == "globals")
+}
+
+/// Global variables and what couldn't carry over.
+#[derive(Debug, Clone)]
+pub struct ImportedGlobals {
+    pub variables: Vec<Variable>,
+    pub warnings: Vec<String>,
+}
+
+/// The variables of a Postman globals file. Unlike an environment, a global
+/// keeps its disabled flag and its secret type, since globals are
+/// [`Variable`]s; a repeated key keeps its first value.
+pub fn import_globals(text: &str) -> Result<ImportedGlobals, String> {
+    let file: EnvironmentFile =
+        serde_json::from_str(text).map_err(|e| format!("Invalid Postman globals file: {e}"))?;
+    let mut variables: Vec<Variable> = Vec::new();
+    let mut repeated = 0_usize;
+    for entry in file.values {
+        let key = entry.key.trim().to_owned();
+        if key.is_empty() {
+            continue;
+        }
+        if variables.iter().any(|v| v.key == key) {
+            repeated += 1;
+            continue;
+        }
+        variables.push(Variable {
+            key,
+            value: match entry.value {
+                Value::Null => String::new(),
+                Value::String(text) => text,
+                other => other.to_string(),
+            },
+            enabled: entry.enabled,
+            kind: if entry.kind == "secret" { VariableKind::Secret } else { VariableKind::Default },
+            ..Variable::new_empty()
+        });
+    }
+    let warnings = (repeated > 0)
+        .then(|| format!("{repeated} repeated global variable(s) were left out"))
+        .into_iter()
+        .collect();
+    Ok(ImportedGlobals { variables, warnings })
 }
 
 /// The environment `text` describes, inactive and under a new id. A disabled
@@ -180,6 +233,36 @@ mod tests {
         let back = import(&text).unwrap().environment;
         assert_eq!(back.name, original.name);
         assert_eq!(back.variables, original.variables);
+    }
+
+    #[test]
+    fn a_globals_file_is_told_apart_and_keeps_disabled_and_secret_values() {
+        let text = r#"{
+            "id": "g", "name": "My Workspace Globals", "_postman_variable_scope": "globals",
+            "values": [
+                {"key": "tenant", "value": "acme", "enabled": true},
+                {"key": "token", "value": "s3cret", "type": "secret", "enabled": true},
+                {"key": "old", "value": 1, "enabled": false},
+                {"key": "tenant", "value": "again", "enabled": true}
+            ]
+        }"#;
+        assert!(looks_like_globals(text));
+        assert!(!looks_like_globals(FILE));
+        let imported = import_globals(text).unwrap();
+        let rows: Vec<(&str, &str, bool, VariableKind)> = imported
+            .variables
+            .iter()
+            .map(|v| (v.key.as_str(), v.value.as_str(), v.enabled, v.kind))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("tenant", "acme", true, VariableKind::Default),
+                ("token", "s3cret", true, VariableKind::Secret),
+                ("old", "1", false, VariableKind::Default),
+            ]
+        );
+        assert_eq!(imported.warnings, ["1 repeated global variable(s) were left out"]);
     }
 
     #[test]

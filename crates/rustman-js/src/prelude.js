@@ -440,7 +440,11 @@
     (name, value) => emit({ t: "collection", name, value }),
     (name) => emit({ t: "unset_collection", name })
   );
-  const globals = scopeOf([]);
+  const globals = scopeOf(
+    input.globals || [],
+    (name, value) => emit({ t: "global", name, value }),
+    (name) => emit({ t: "unset_global", name })
+  );
   const local = scopeOf([]);
 
   const resolve = (name) => {
@@ -944,7 +948,7 @@
     console: { value: consoleObject, configurable: true, writable: true },
     tests: { value: legacyTests, configurable: true, writable: true },
     environment: { value: Object.fromEntries(input.env), configurable: true, writable: true },
-    globals: { value: {}, configurable: true, writable: true },
+    globals: { value: Object.fromEntries(input.globals || []), configurable: true, writable: true },
     responseBody: { value: response ? response.text() : "", configurable: true, writable: true },
     responseCode: { value: response ? { code: response.code, name: response.status } : undefined, configurable: true, writable: true },
     responseHeaders: { value: response ? response.headers.toObject() : {}, configurable: true, writable: true },

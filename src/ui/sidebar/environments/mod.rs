@@ -51,12 +51,17 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
 fn header<'a>(t: &'static Tokens) -> Element<'a, Message> {
     let new = button_with_icon(t, icons::plus(), "New", Variant::Secondary, Size::Regular)
         .on_press(Message::Sidebar(SidebarMsg::EnvironmentCreated));
+    let globals = button_with_icon(t, icons::braces(), "Globals", Variant::Ghost, Size::Regular).on_press(
+        Message::Sidebar(SidebarMsg::VariablesDialog(crate::message::VariablesDialogMsg::GlobalsOpened)),
+    );
     container(
         row![
             text("Environments").size(TEXT_LG).font(UI_FONT_MEDIUM).color(t.text),
             Space::new().width(Length::Fill),
+            globals,
             new,
         ]
+        .spacing(SPACE_XS)
         .align_y(Alignment::Center),
     )
     .height(TAB_STRIP_HEIGHT - HAIRLINE)

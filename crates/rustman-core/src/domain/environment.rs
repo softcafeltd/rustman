@@ -22,9 +22,20 @@ pub fn layered(
     collection_variables: &[Variable],
     environment: Option<&AppEnvironment>,
 ) -> Option<AppEnvironment> {
+    layered_with_globals(&[], collection_variables, environment)
+}
+
+/// [`layered`] with the workspace's `globals` under the collection's
+/// variables: environment over collection over globals.
+pub fn layered_with_globals(
+    globals: &[Variable],
+    collection_variables: &[Variable],
+    environment: Option<&AppEnvironment>,
+) -> Option<AppEnvironment> {
     let mut variables: HashMap<String, String> = HashMap::new();
     for row in collection_variables
         .iter()
+        .chain(globals)
         .filter(|row| row.enabled && !row.key.trim().is_empty())
     {
         variables
@@ -104,6 +115,20 @@ mod tests {
         assert_eq!(layered.variables["only_env"], "1");
         assert_eq!(layered.variables["only_collection"], "2");
         assert_eq!(layered.id, "env");
+    }
+
+    #[test]
+    fn globals_sit_under_the_collection_and_the_environment() {
+        let env = environment(&[("a", "env")]);
+        let globals = [row("a", "global", true), row("b", "global", true), row("c", "global", true), row("off", "x", false)];
+        let collection = [row("b", "collection", true)];
+        let layered = layered_with_globals(&globals, &collection, Some(&env)).unwrap();
+        assert_eq!(layered.variables["a"], "env");
+        assert_eq!(layered.variables["b"], "collection");
+        assert_eq!(layered.variables["c"], "global");
+        assert!(!layered.variables.contains_key("off"));
+        let only_globals = layered_with_globals(&globals, &[], None).unwrap();
+        assert_eq!(only_globals.variables["a"], "global");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use super::model::{Auth, Body, Request};
 use super::request::{
     ApiKeyLocation, FormField, FormFieldType, HttpMethod, KeyValue, graphql_body,
 };
-use crate::template::{resolve_url, substitute};
+use crate::template::{collect_unresolved, resolve_url, substitute};
 use crate::url::{apply_path_variables, encode_query_component, split_fragment};
 
 /// What a request sends, variables expanded. File content is borrowed from
@@ -74,6 +74,22 @@ impl Request {
         }
         .resolve(env)
     }
+
+    /// The `{{names}}` this request would send as written, because `env`
+    /// does not define them: in the URL, enabled params, path variables,
+    /// headers and form fields, the auth in effect and the body.
+    pub fn unresolved(&self, env: Option<&AppEnvironment>) -> Vec<String> {
+        Sendable {
+            method: &self.method,
+            url: &self.url,
+            params: &self.params,
+            path_variables: &self.path_variables,
+            headers: &self.headers,
+            auth: self.auth.effective(),
+            body: self.body.effective(),
+        }
+        .unresolved(env)
+    }
 }
 
 impl SavedRequest {
@@ -104,6 +120,41 @@ struct Sendable<'a> {
 }
 
 impl<'a> Sendable<'a> {
+    fn unresolved(self, env: Option<&AppEnvironment>) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut scan = |text: &str| collect_unresolved(text, env, &mut names);
+        scan(self.url);
+        for row in self.params.iter().filter(|p| p.enabled && !p.is_blank()) {
+            scan(&row.key);
+            scan(&row.value);
+        }
+        for row in self.path_variables.iter().filter(|v| v.enabled && !v.key.is_empty()) {
+            scan(&row.value);
+        }
+        for row in self.headers.iter().filter(|h| h.enabled && !h.key.is_empty()) {
+            scan(&row.key);
+            scan(&row.value);
+        }
+        self.auth.map(&mut scan);
+        match self.body {
+            Body::None => {}
+            Body::Json(text) | Body::Text(text) => scan(text),
+            Body::GraphQl { query, variables } => {
+                scan(query);
+                scan(variables);
+            }
+            Body::Form(fields) => {
+                for field in fields.iter().filter(|f| f.enabled) {
+                    scan(&field.key);
+                    if field.field_type == FormFieldType::Text {
+                        scan(&field.value);
+                    }
+                }
+            }
+        }
+        names
+    }
+
     fn resolve(self, env: Option<&AppEnvironment>) -> ResolvedRequest<'a> {
         let sub = |text: &str| substitute(text, env);
         let query: Vec<(String, String)> = self
@@ -274,6 +325,33 @@ mod tests {
 
     fn request() -> Request {
         SavedRequest::new_in("c".into(), "r".into()).into()
+    }
+
+    #[test]
+    fn unresolved_names_cover_every_sent_part_and_skip_disabled_rows() {
+        let mut req = request();
+        req.url = "{{host}}/orders/:order".into();
+        req.params = vec![row("page", "{{page}}", true), row("off", "{{disabled_param}}", false)];
+        req.path_variables = vec![row("order", "{{order_id}}", true)];
+        req.headers = vec![row("X-Trace", "{{trace}}", true), row("X-Off", "{{disabled_header}}", false)];
+        req.auth.active = AuthKind::Bearer;
+        req.auth.bearer.token = "{{token}}".into();
+        req.auth.basic.user = "{{inactive_auth}}".into();
+        req.body.kind = BodyKind::Json;
+        req.body.text = "{\"id\": \"{{id}}\", \"at\": \"{{$timestamp}}\"}".into();
+
+        let env = env(&[("host", "a.test"), ("token", "t")]);
+        assert_eq!(req.unresolved(Some(&env)), ["page", "order_id", "trace", "id"]);
+        assert!(req.unresolved(Some(&env)).iter().all(|n| !n.contains("disabled") && n != "inactive_auth"));
+
+        let everything = super::super::environment::AppEnvironment {
+            variables: ["page", "order_id", "trace", "id", "host", "token"]
+                .into_iter()
+                .map(|k| (k.to_owned(), "v".to_owned()))
+                .collect(),
+            ..env
+        };
+        assert!(req.unresolved(Some(&everything)).is_empty());
     }
 
     #[test]

@@ -82,6 +82,8 @@ pub struct AppState {
     pub requests: HashMap<String, Vec<SavedRequest>>,
     pub history: Vec<HistorySummary>,
     pub environments: Vec<AppEnvironment>,
+    /// The workspace's global `{{variables}}`, under every collection's.
+    pub globals: Vec<crate::domain::variable::Variable>,
     pub http_client: OnceCell<reqwest::Client>,
     /// The storage thread; `None` when the database couldn't be opened.
     pub store: Option<store::Store>,
@@ -227,7 +229,7 @@ impl AppState {
             .as_ref()
             .and_then(|(collection_id, _)| self.collections.iter().find(|c| &c.id == collection_id))
             .map_or(&[][..], |c| c.variables.as_slice());
-        crate::domain::environment::layered(collection_variables, self.active_env())
+        crate::domain::environment::layered_with_globals(&self.globals, collection_variables, self.active_env())
     }
 
     /// Queues `changes` on the storage thread, as one transaction.

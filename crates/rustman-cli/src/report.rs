@@ -17,6 +17,9 @@ pub(crate) struct Outcome {
     /// Why nothing came back, or why a script didn't run to the end.
     pub(crate) error: Option<String>,
     pub(crate) tests: Vec<TestOutcome>,
+    /// `{{names}}` sent as written because nothing defined them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unresolved: Vec<String>,
     pub(crate) passed: bool,
 }
 
@@ -51,7 +54,18 @@ impl Outcome {
             passed: error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed),
             error,
             tests,
+            unresolved: Vec::new(),
         }
+    }
+
+    /// Records the `{{names}}` the request went out with as written; under
+    /// `strict` they fail it.
+    pub(crate) fn with_unresolved(mut self, unresolved: Vec<String>, strict: bool) -> Self {
+        if strict && !unresolved.is_empty() {
+            self.passed = false;
+        }
+        self.unresolved = unresolved;
+        self
     }
 }
 
@@ -78,6 +92,14 @@ pub(crate) fn line(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
     }
     for test in outcome.tests.iter().filter(|t| !t.passed) {
         writeln!(out, "{:>29}failed: {}", "", test.name)?;
+    }
+    if !outcome.unresolved.is_empty() {
+        let names: Vec<String> = outcome
+            .unresolved
+            .iter()
+            .map(|n| format!("{{{{{n}}}}}"))
+            .collect();
+        writeln!(out, "{:>29}not defined: {}", "", names.join(", "))?;
     }
     Ok(())
 }

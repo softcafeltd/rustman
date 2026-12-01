@@ -10,6 +10,14 @@ use crate::state::sidebar::VariablesDialog;
 pub(super) fn handle(state: &mut AppState, msg: VariablesDialogMsg) -> Task<Message> {
     match msg {
         VariablesDialogMsg::Opened(collection_id) => open(state, collection_id),
+        VariablesDialogMsg::GlobalsOpened => {
+            state.sidebar.context_menu = None;
+            state.chrome.open_menu = None;
+            state.sidebar.variables_dialog = Some(VariablesDialog {
+                collection_id: None,
+                rows: state.globals.clone(),
+            });
+        }
         VariablesDialogMsg::Saved => save(state),
         VariablesDialogMsg::Closed => state.sidebar.variables_dialog = None,
         edit => return edit_rows(state, edit),
@@ -23,8 +31,8 @@ fn open(state: &mut AppState, collection_id: String) {
         return;
     };
     state.sidebar.variables_dialog = Some(VariablesDialog {
-        collection_id,
         rows: collection.variables.clone(),
+        collection_id: Some(collection_id),
     });
 }
 
@@ -76,7 +84,10 @@ fn edit_rows(state: &mut AppState, msg: VariablesDialogMsg) -> Task<Message> {
             dialog.rows.push(row);
             return focus;
         }
-        VariablesDialogMsg::Opened(_) | VariablesDialogMsg::Saved | VariablesDialogMsg::Closed => {}
+        VariablesDialogMsg::Opened(_)
+        | VariablesDialogMsg::GlobalsOpened
+        | VariablesDialogMsg::Saved
+        | VariablesDialogMsg::Closed => {}
     }
     Task::none()
 }
@@ -85,14 +96,20 @@ fn save(state: &mut AppState) {
     let Some(dialog) = state.sidebar.variables_dialog.take() else {
         return;
     };
-    let Some(collection) = state.collections.iter_mut().find(|c| c.id == dialog.collection_id) else {
-        return;
-    };
-    collection.variables = dialog
+    let rows: Vec<Variable> = dialog
         .rows
         .into_iter()
         .filter(|row| !row.key.trim().is_empty())
         .collect();
+    let Some(collection_id) = dialog.collection_id else {
+        state.globals = rows;
+        state.write(vec![Change::PutGlobals(state.globals.clone())]);
+        return;
+    };
+    let Some(collection) = state.collections.iter_mut().find(|c| c.id == collection_id) else {
+        return;
+    };
+    collection.variables = rows;
     let changed = collection.clone();
     state.write(vec![Change::PutCollection(changed)]);
 }
@@ -176,6 +193,25 @@ mod tests {
         send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "base_url".into()));
         assert!(state.modal_open());
         std::hint::black_box(crate::ui::layout::view(&state));
+    }
+
+    #[test]
+    fn globals_are_edited_saved_and_used_under_the_collection() {
+        let (mut state, _dir, _id) = state_with_collection();
+        send(&mut state, VariablesDialogMsg::GlobalsOpened);
+        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "tenant".into()));
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
+        send(&mut state, VariablesDialogMsg::ValueChanged(row, "acme".into()));
+        std::hint::black_box(crate::ui::layout::view(&state));
+        send(&mut state, VariablesDialogMsg::Saved);
+
+        assert_eq!(state.globals.len(), 1);
+        assert!(state.collections[0].variables.is_empty(), "the collection is untouched");
+        let scope = state.effective_env().expect("globals alone make a scope");
+        assert_eq!(scope.variables["tenant"], "acme");
+
+        send(&mut state, VariablesDialogMsg::GlobalsOpened);
+        assert_eq!(state.sidebar.variables_dialog.as_ref().unwrap().rows.len(), 1);
     }
 
     #[test]

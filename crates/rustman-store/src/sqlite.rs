@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::{DbError, atomically};
-use crate::{collections, environments, groups, history, requests, schema, session};
+use crate::{collections, environments, globals, groups, history, requests, schema, session};
 
 /// The SQLite database that holds a workspace, its history and the session.
 #[derive(Debug)]
@@ -56,6 +56,7 @@ impl WorkspaceStore for SqliteStore {
                 groups: groups::all(conn)?,
                 requests: requests::all(conn)?,
                 environments: environments::all(conn)?,
+                globals: globals::load(conn)?,
             })
         })?)
     }
@@ -90,6 +91,7 @@ fn apply(conn: &Connection, change: &Change) -> Result<(), DbError> {
             requests::delete_in_collection(conn, collection_id)
         }
         Change::PutEnvironment(env) => environments::save(conn, env),
+        Change::PutGlobals(variables) => globals::save(conn, variables),
         Change::ActivateEnvironment { id } => environments::set_active(conn, id.as_deref()),
         Change::DeleteEnvironment { id } => environments::delete(conn, id),
     }

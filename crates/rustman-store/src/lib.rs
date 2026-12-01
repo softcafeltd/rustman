@@ -12,6 +12,7 @@ mod collections;
 mod data_dir;
 mod environments;
 mod error;
+mod globals;
 mod groups;
 mod history;
 mod requests;

@@ -65,6 +65,7 @@ fn input_json(input: &ScriptInput) -> Value {
         "phase": if input.response.is_some() { "test" } else { "prerequest" },
         "env": pairs(&input.env),
         "collectionVariables": pairs(&input.collection_vars),
+        "globals": pairs(&input.globals),
         "cookies": pairs(&input.cookies),
         "request": {
             "method": input.method,
@@ -129,6 +130,11 @@ fn effects(text: &str) -> Result<Vec<Effect>, ScriptError> {
                     value: field(effect, "value"),
                 },
                 "unset_collection" => Effect::UnsetCollectionVar(field(effect, "name")),
+                "global" => Effect::SetGlobal {
+                    name: field(effect, "name"),
+                    value: field(effect, "value"),
+                },
+                "unset_global" => Effect::UnsetGlobal(field(effect, "name")),
                 "header" => Effect::SetHeader {
                     name: field(effect, "name"),
                     value: field(effect, "value"),

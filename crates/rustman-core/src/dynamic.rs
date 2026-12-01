@@ -8,6 +8,13 @@ pub(crate) fn resolve(name: &str) -> Option<String> {
     resolve_with(name, now_millis(), uuid::Uuid::new_v4())
 }
 
+/// The built-in `{{$name}}` variables, as offered for completion.
+pub const DYNAMIC_NAMES: &[&str] = &["$guid", "$randomUUID", "$timestamp", "$isoTimestamp", "$randomInt"];
+
+pub(crate) fn is_dynamic(name: &str) -> bool {
+    resolve_with(name, 0, uuid::Uuid::nil()).is_some()
+}
+
 fn resolve_with(name: &str, now_millis: i64, random: uuid::Uuid) -> Option<String> {
     match name {
         "$guid" | "$randomUUID" => Some(random.to_string()),

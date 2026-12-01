@@ -39,6 +39,7 @@ pub enum FolderDialogMsg {
 #[derive(Debug, Clone)]
 pub enum VariablesDialogMsg {
     Opened(String),
+    GlobalsOpened,
     Toggled(String),
     KeyChanged(String, String),
     ValueChanged(String, String),
@@ -305,6 +306,10 @@ pub enum RequestMsg {
     // Actions
     Send,
     Abort,
+    UnresolvedNoticeDismissed,
+    /// A `{{name}}` completion was picked for the field being typed in.
+    CompletionChosen(String),
+    CompletionDismissed,
     Undo,
     Redo,
     SaveRequest,
@@ -615,6 +620,7 @@ pub enum ImportMsg {
     CollectionsImported(crate::services::import::ImportOutcome),
     /// A Postman environment file was picked.
     EnvironmentImported(crate::services::import::postman_environment::ImportedEnvironment),
+    GlobalsImported(crate::services::import::postman_environment::ImportedGlobals),
     /// Save the environment with this id as a Postman environment file.
     ExportEnvironment(String),
     /// The answer to an imported collection whose ids are taken.

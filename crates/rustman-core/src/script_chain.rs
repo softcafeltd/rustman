@@ -2,6 +2,7 @@ use serde_json::Value;
 
 use crate::domain::collection::Collection;
 use crate::domain::group::Group;
+use crate::domain::variable::Variable;
 use crate::script::{ChainScript, ScriptChain};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,13 +178,19 @@ pub fn build_chain(
     }
     ScriptChain {
         scripts,
-        collection_vars: collection
-            .variables
-            .iter()
-            .filter(|v| v.enabled && !v.key.is_empty())
-            .map(|v| (v.key.clone(), v.effective_value().to_owned()))
-            .collect(),
+        collection_vars: variable_pairs(&collection.variables),
+        globals: Vec::new(),
     }
+}
+
+/// The enabled, named `variables` as the scripts see them: each with its
+/// current value when set, else its initial one.
+pub fn variable_pairs(variables: &[Variable]) -> Vec<(String, String)> {
+    variables
+        .iter()
+        .filter(|v| v.enabled && !v.key.is_empty())
+        .map(|v| (v.key.clone(), v.effective_value().to_owned()))
+        .collect()
 }
 
 #[cfg(test)]

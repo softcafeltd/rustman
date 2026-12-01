@@ -19,6 +19,8 @@ pub(crate) struct Loaded {
     /// lives for the whole run, so what one request's scripts set, the next
     /// one reads.
     pub(crate) env: AppEnvironment,
+    /// The app's global variables, for a run that reads the app's data.
+    pub(crate) globals: Vec<rustman_core::domain::variable::Variable>,
 }
 
 pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
@@ -50,6 +52,7 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
         collections,
         global,
         env,
+        globals: workspace.map(|ws| ws.globals.clone()).unwrap_or_default(),
     })
 }
 

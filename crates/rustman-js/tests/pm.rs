@@ -404,3 +404,31 @@ fn require_names_what_it_does_support() {
 fn native_helpers_are_not_visible_to_scripts() {
     assert_eq!(computed("typeof __digest + typeof __hmac + typeof __uuid4"), "undefinedundefinedundefined");
 }
+
+#[test]
+fn globals_read_the_input_and_report_their_changes() {
+    let input = ScriptInput {
+        globals: pairs(&[("tenant", "acme"), ("gone", "x")]),
+        ..ScriptInput::default()
+    };
+    let effects = JsHost
+        .run(
+            r#"
+            console.log(pm.globals.get("tenant"), pm.variables.get("tenant"), globals.tenant);
+            pm.globals.set("region", "eu");
+            pm.globals.unset("gone");
+            postman.setGlobalVariable("legacy", 1);
+            "#,
+            input,
+        )
+        .unwrap();
+    assert_eq!(
+        effects,
+        [
+            Effect::Log("acme acme acme".into()),
+            Effect::SetGlobal { name: "region".into(), value: "eu".into() },
+            Effect::UnsetGlobal("gone".into()),
+            Effect::SetGlobal { name: "legacy".into(), value: "1".into() },
+        ]
+    );
+}

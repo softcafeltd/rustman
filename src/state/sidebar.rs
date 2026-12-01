@@ -197,7 +197,8 @@ pub struct FolderDialog {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariablesDialog {
-    pub collection_id: String,
+    /// The collection whose variables are edited; `None` edits the globals.
+    pub collection_id: Option<String>,
     pub rows: Vec<crate::domain::variable::Variable>,
 }
 
