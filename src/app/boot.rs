@@ -165,7 +165,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         git_user_email: String::new(),
         // Defaults for a first launch; `restore_settings` below overwrites
         // every one of them from a saved session.
-        theme_idx: 0,
+        theme_idx: crate::ui::theme::DEFAULT_THEME,
         panel_split: crate::state::session::default_panel_split(),
         sidebar_width: crate::state::session::default_sidebar_width(),
         horizontal_layout: crate::app::WINDOW_SIZE.width >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH,

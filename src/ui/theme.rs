@@ -108,7 +108,8 @@ pub const MOD_KEY: &str = if cfg!(target_os = "macos") {
     "Ctrl"
 };
 
-static THEME_IDX: AtomicUsize = AtomicUsize::new(0);
+pub const DEFAULT_THEME: usize = 7;
+static THEME_IDX: AtomicUsize = AtomicUsize::new(DEFAULT_THEME);
 
 pub struct ThemeSpec {
     pub name: &'static str,
@@ -1112,5 +1113,15 @@ mod contrast_tests {
                 assert!(muted >= 3.0, "{name}: muted on raised {tint} {muted:.2}:1");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod default_theme_tests {
+    use super::*;
+
+    #[test]
+    fn the_default_theme_is_light() {
+        assert_eq!(THEMES[DEFAULT_THEME].name, "Light");
     }
 }
