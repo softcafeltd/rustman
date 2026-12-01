@@ -13,7 +13,9 @@ use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::ImportedCollection;
 use rustman_core::domain::request::{HttpMethod, KeyValue};
 use rustman_core::domain::variable::Variable;
-use rustman_core::store::{Change, SessionStore, WorkspaceStore};
+#[cfg(feature = "js-scripts")]
+use rustman_core::store::SessionStore;
+use rustman_core::store::{Change, WorkspaceStore};
 use rustman_formats::import::{ExportOptions, native_export};
 use rustman_store::SqliteStore;
 use rustman_testkit::TempDir;
@@ -432,6 +434,7 @@ fn a_postman_collection_runs_too() {
 }
 
 #[test]
+#[cfg(feature = "js-scripts")]
 fn an_imported_collection_runs_its_collection_folder_and_request_scripts_in_order() {
     let dir = TempDir::new("cli-postman-scripts");
     let file = dir.path().join("scripts.json");
@@ -493,6 +496,7 @@ fn scripted_file(dir: &TempDir) -> String {
 }
 
 #[test]
+#[cfg(feature = "js-scripts")]
 fn a_script_sets_a_variable_the_next_request_sends_and_a_failed_test_fails_the_run() {
     let dir = TempDir::new("cli-scripts");
     let file = scripted_file(&dir);
@@ -515,6 +519,7 @@ fn a_script_sets_a_variable_the_next_request_sends_and_a_failed_test_fails_the_r
 }
 
 #[test]
+#[cfg(feature = "js-scripts")]
 fn json_output_lists_each_test() {
     let dir = TempDir::new("cli-scripts-json");
     let file = scripted_file(&dir);
@@ -556,6 +561,7 @@ fn no_scripts_runs_none() {
 }
 
 #[test]
+#[cfg(feature = "js-scripts")]
 fn a_saved_collection_runs_the_app_s_global_scripts() {
     let dir = TempDir::new("cli-global");
     let (base, server) = serve();

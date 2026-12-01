@@ -21,7 +21,7 @@ mod session;
 mod store;
 mod subscription;
 pub(crate) mod tree;
-mod update;
+pub(crate) mod update;
 
 /// Transient state of the main window's chrome. Never persisted.
 #[derive(Debug, Default)]
@@ -214,9 +214,13 @@ impl AppState {
     /// What `{{variables}}` resolve against for the active tab: its
     /// collection's variables under the active environment's.
     pub(crate) fn effective_env(&self) -> Option<AppEnvironment> {
-        let collection_variables = self
-            .tabs
-            .active_tab()
+        self.effective_env_for(self.tabs.active_tab())
+    }
+
+    /// [`Self::effective_env`] for `tab`, which a task may outlive being the
+    /// active one.
+    pub(crate) fn effective_env_for(&self, tab: &crate::state::tabs::RequestTabState) -> Option<AppEnvironment> {
+        let collection_variables = tab
             .saved_as
             .as_ref()
             .and_then(|(collection_id, _)| self.collections.iter().find(|c| &c.id == collection_id))
@@ -314,6 +318,7 @@ impl AppState {
 /// app id against a `.desktop` file. With this unset — it defaults to an empty
 /// string — Rustman showed the generic placeholder icon in the dock, task
 /// switcher and window list on every Wayland desktop (GNOME, KDE, Sway).
+#[cfg(target_os = "linux")]
 pub const APP_ID: &str = "io.github.animeshchaudhri.rustman";
 
 /// The window's size on first open.

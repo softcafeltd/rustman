@@ -231,3 +231,28 @@ pub fn git_repos() -> Vec<GitRepo> {
         },
     ]
 }
+
+pub fn complete(state: &mut crate::app::AppState, task: iced::Task<crate::message::Message>) {
+    use futures_util::StreamExt;
+    use iced_runtime::Action;
+
+    let Some(stream) = iced_runtime::task::into_stream(task) else { return };
+    let messages: Vec<crate::message::Message> = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(
+            stream
+                .filter_map(|action| async move {
+                    match action {
+                        Action::Output(message) => Some(message),
+                        _ => None,
+                    }
+                })
+                .collect(),
+        );
+    for message in messages {
+        let follow_up = crate::app::update::update(state, message);
+        complete(state, follow_up);
+    }
+}

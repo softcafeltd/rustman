@@ -1,0 +1,117 @@
+### get
+curl \
+  --location \
+  --url https://x.io/a
+### get with query and headers
+curl \
+  --location \
+  --url 'https://x.io/a?q=a%20b&page=2' \
+  --header 'X-Tag: 1' \
+  --header 'Accept: application/json'
+### get with a quote in the query
+curl \
+  --location \
+  --url 'https://x.io/a?q=it'\''s'
+### get with a fragment
+curl \
+  --location \
+  --url 'https://x.io/a?q=1#top'
+### get with a port
+curl \
+  --location \
+  --url http://localhost:3000/a/b
+### post json
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --header 'Content-Type: application/json' \
+  --data-raw '{"a":1,"b":"it'\''s"}'
+### post text
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --header 'Content-Type: text/plain' \
+  --data-raw 'hello world'
+### put json
+curl \
+  --location \
+  --request PUT \
+  --url https://x.io/a/1 \
+  --header 'Content-Type: application/json' \
+  --data-raw '{"a":2}'
+### patch json
+curl \
+  --location \
+  --request PATCH \
+  --url https://x.io/a/1 \
+  --header 'Content-Type: application/json' \
+  --data-raw '{"a":3}'
+### delete with a body
+curl \
+  --location \
+  --request DELETE \
+  --url https://x.io/a/1 \
+  --header 'Content-Type: application/json' \
+  --data-raw '{"id":1}'
+### delete
+curl \
+  --location \
+  --request DELETE \
+  --url https://x.io/a/1
+### head
+curl \
+  --location \
+  --head \
+  --url https://x.io/a
+### options
+curl \
+  --location \
+  --request OPTIONS \
+  --url https://x.io/a
+### post without a body
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a
+### urlencoded form
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --data-urlencode 'name=a b&c' \
+  --data-urlencode x=1
+### multipart form
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --form-string name=rustman \
+  --form-string note=@not-a-file \
+  --form avatar=@avatar.png
+### graphql
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/g \
+  --data-raw '{"query":"{ me { id } }","variables":{"id":1}}'
+### bearer
+curl \
+  --location \
+  --url https://x.io/a \
+  --header 'Authorization: Bearer tok'
+### api key in a header
+curl \
+  --location \
+  --url https://x.io/a \
+  --header 'X-Key: k'
+### api key in the query
+curl \
+  --location \
+  --url 'https://x.io/a?q=1&key=k'
+### an empty header
+curl \
+  --location \
+  --url https://x.io/a \
+  --header 'X-Empty;'

@@ -1,3 +1,5 @@
+mod native;
+
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -79,6 +81,7 @@ fn evaluate(source: &str, input: &str) -> Result<Vec<Effect>, ScriptError> {
     let limits = context.runtime_limits_mut();
     limits.set_loop_iteration_limit(LOOP_ITERATION_LIMIT);
     limits.set_recursion_limit(RECURSION_LIMIT);
+    native::register(&mut context).map_err(|e| ScriptError::new(format!("setup: {e}")))?;
 
     let bootstrap = format!(
         "globalThis.__input = {};",

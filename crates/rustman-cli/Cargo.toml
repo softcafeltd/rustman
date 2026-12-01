@@ -11,13 +11,17 @@ publish.workspace = true
 rustman-core.workspace = true
 rustman-formats.workspace = true
 rustman-http.workspace = true
-rustman-js.workspace = true
+rustman-js = { workspace = true, optional = true }
 rustman-store.workspace = true
 
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt"] }
+
+[features]
+default = ["js-scripts"]
+js-scripts = ["dep:rustman-js"]
 
 [dev-dependencies]
 rustman-testkit.workspace = true

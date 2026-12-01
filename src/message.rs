@@ -638,6 +638,25 @@ pub enum AppMsg {
         result: HttpResult,
     },
 
+    /// The pre-request scripts of a send finished, off the UI thread.
+    PreRequestDone {
+        generation: u64,
+        tab_id: String,
+        collection_id: Option<String>,
+        request: Box<crate::domain::model::Request>,
+        env: Option<crate::domain::environment::AppEnvironment>,
+        scripts: rustman_core::script::ScriptsOutcome,
+    },
+
+    /// The test scripts for a response finished, off the UI thread.
+    TestsDone {
+        generation: u64,
+        tab_id: String,
+        collection_id: Option<String>,
+        env: Option<crate::domain::environment::AppEnvironment>,
+        scripts: rustman_core::script::ScriptsOutcome,
+    },
+
     OAuth2TokenFetched {
         generation: u64,
         tab_id: String,

@@ -79,16 +79,10 @@ fn send(state: &mut AppState) -> Task<Message> {
         return Task::none();
     }
     let task = send_request(state);
-    let timeout_ms = state.default_timeout_ms;
     let env = state.effective_env();
     let tab = state.tabs.active_tab_mut();
     let url = rustman_core::template::resolve_url(&tab.url, env.as_ref());
     tab.sent = Some(crate::state::response_view::Sent::new(&tab.method, &url, std::time::Instant::now()));
-    if !tab.is_loading
-        && let Some(resp) = tab.response.take()
-    {
-        tab.set_response(resp, timeout_ms);
-    }
     task
 }
 

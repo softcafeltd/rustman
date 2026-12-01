@@ -3,7 +3,7 @@ use rustman_core::script::run_tests;
 use rustman_core::store::HistoryStore;
 
 use crate::app::AppState;
-use crate::app::scripting::{Engine, save_env_changes};
+use crate::app::scripting::{Engine, apply_env_changes};
 use crate::app::session::{AUTOSAVE_PAUSE, persist_session, save_before_exit};
 use crate::domain::collection::SavedRequest;
 use crate::domain::history::HistoryEntry;
@@ -66,6 +66,103 @@ fn nothing_left_to_write(state: &AppState) -> bool {
     !state.git.jobs.is_busy()
 }
 
+fn save_env_and_collection(
+    state: &mut AppState,
+    collection_id: Option<&str>,
+    env: Option<crate::domain::environment::AppEnvironment>,
+    scripts: &rustman_core::script::ScriptsOutcome,
+) {
+    apply_env_changes(state, env, scripts);
+    crate::app::scripting::save_collection_changes(state, collection_id, scripts);
+}
+
+fn run_tests_task(
+    generation: u64,
+    tab_id: String,
+    collection_id: Option<String>,
+    chain: rustman_core::script::ScriptChain,
+    request: crate::domain::model::Request,
+    response: HttpResponse,
+    env: Option<crate::domain::environment::AppEnvironment>,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            let ran = tokio::task::spawn_blocking(move || {
+                let mut env = env;
+                let scripts = run_tests(&Engine, &chain, &request, &response, env.as_mut());
+                (env, scripts)
+            })
+            .await;
+            match ran {
+                Ok((env, scripts)) => AppMsg::TestsDone { generation, tab_id, collection_id, env, scripts },
+                Err(_) => AppMsg::Noop,
+            }
+        },
+        Message::App,
+    )
+}
+
+/// Lays out what the tab's response shows besides its raw body, off the UI
+/// thread.
+fn start_viewer(t: &mut crate::state::tabs::RequestTabState, tab_id: String, preview: Preview) -> Task<Message> {
+    let body = match preview {
+        Preview::Text => t.response.as_ref().map(|r| r.body.clone()).unwrap_or_default(),
+        Preview::Nothing => {
+            t.response_preview = crate::state::tabs::ResponsePreview::None;
+            t.viewer_processing = false;
+            return Task::none();
+        }
+        Preview::Spreadsheet => {
+            t.response_preview = crate::state::tabs::ResponsePreview::None;
+            t.viewer_processing = false;
+            let Some(bytes) = t.response.as_ref().and_then(|r| r.binary_data.clone()) else {
+                return Task::none();
+            };
+            let (generation, cancel) = t.jobs.start(JobKind::Parse);
+            return Task::perform(
+                async move {
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => AppMsg::Noop,
+                        parsed = tokio::task::spawn_blocking(move || {
+                            crate::services::spreadsheet::parse_first_sheet(&bytes)
+                        }) => match parsed {
+                            Ok(result) => AppMsg::SpreadsheetPreviewReady { generation, tab_id, result },
+                            Err(_) => AppMsg::Noop,
+                        },
+                    }
+                },
+                Message::App,
+            );
+        }
+    };
+    let (parse_generation, parse_cancel) = t.jobs.start(JobKind::Parse);
+    let use_tabs = t.body_indent_tabs;
+    Task::perform(
+        async move {
+            tokio::select! {
+                biased;
+                () = parse_cancel.cancelled() => AppMsg::Noop,
+                built = tokio::task::spawn_blocking(move || {
+                    match serde_json::from_str::<serde_json::Value>(&body) {
+                        Ok(json) => (rustman_core::text::pretty_value(&json, use_tabs), true),
+                        Err(_) => (body, false),
+                    }
+                }) => match built {
+                    Ok((content_text, is_json)) => AppMsg::ViewerReady {
+                        generation: parse_generation,
+                        tab_id,
+                        content_text,
+                        is_json,
+                    },
+                    Err(_) => AppMsg::Noop,
+                },
+            }
+        },
+        Message::App,
+    )
+}
+
 pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
     match msg {
         AppMsg::HttpResponse { generation, result } => {
@@ -92,13 +189,16 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let Some((chain, saved_as)) = chain else {
                 return Task::none();
             };
-            let env = state.environments.iter_mut().find(|e| Some(&e.id) == env_id.as_ref());
+            let env = state.environments.iter().find(|e| Some(&e.id) == env_id.as_ref()).cloned();
             let Some(response) = state.tabs.tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.response.as_ref()) else {
                 return Task::none();
             };
-            let scripts = run_tests(&Engine, &chain, &request, response, env);
-            save_env_changes(state, env_id.as_deref(), &scripts);
-            crate::app::scripting::save_collection_changes(state, saved_as.as_ref().map(|(c, _)| c.as_str()), &scripts);
+            let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty()) || !request.scripts.test.trim().is_empty();
+            let tests = has_tests.then(|| {
+                let response = HttpResponse { binary_data: None, ..response.clone() };
+                let collection_id = saved_as.map(|(collection_id, _)| collection_id);
+                run_tests_task(generation, tab_id.clone(), collection_id, chain, request.clone(), response, env)
+            });
 
             // What was sent, under an id of its own: the tab's id would make
             // every entry from one tab reopen that tab.
@@ -116,70 +216,25 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let Some(t) = state.tabs.get_mut(&tab_id) else {
                 return Task::none();
             };
-            t.test_results = scripts
-                .tests
-                .into_iter()
-                .map(|test| TestResult { name: test.name, passed: test.passed })
-                .collect();
-            t.script_error = scripts.error;
-            t.extend_script_logs(scripts.logs);
-
-            let body = match preview {
-                Preview::Text => t.response.as_ref().map(|r| r.body.clone()).unwrap_or_default(),
-                Preview::Nothing => {
-                    t.response_preview = crate::state::tabs::ResponsePreview::None;
-                    t.viewer_processing = false;
-                    return Task::none();
-                }
-                Preview::Spreadsheet => {
-                    t.response_preview = crate::state::tabs::ResponsePreview::None;
-                    t.viewer_processing = false;
-                    let Some(bytes) = t.response.as_ref().and_then(|r| r.binary_data.clone()) else {
-                        return Task::none();
-                    };
-                    let (generation, cancel) = t.jobs.start(JobKind::Parse);
-                    return Task::perform(
-                        async move {
-                            tokio::select! {
-                                biased;
-                                () = cancel.cancelled() => AppMsg::Noop,
-                                parsed = tokio::task::spawn_blocking(move || {
-                                    crate::services::spreadsheet::parse_first_sheet(&bytes)
-                                }) => match parsed {
-                                    Ok(result) => AppMsg::SpreadsheetPreviewReady { generation, tab_id, result },
-                                    Err(_) => AppMsg::Noop,
-                                },
-                            }
-                        },
-                        Message::App,
-                    );
-                }
-            };
-            let (parse_generation, parse_cancel) = t.jobs.start(JobKind::Parse);
-            let use_tabs = t.body_indent_tabs;
-            return Task::perform(
-                async move {
-                    tokio::select! {
-                        biased;
-                        () = parse_cancel.cancelled() => AppMsg::Noop,
-                        built = tokio::task::spawn_blocking(move || {
-                            match serde_json::from_str::<serde_json::Value>(&body) {
-                                Ok(json) => (rustman_core::text::pretty_value(&json, use_tabs), true),
-                                Err(_) => (body, false),
-                            }
-                        }) => match built {
-                            Ok((content_text, is_json)) => AppMsg::ViewerReady {
-                                generation: parse_generation,
-                                tab_id,
-                                content_text,
-                                is_json,
-                            },
-                            Err(_) => AppMsg::Noop,
-                        },
-                    }
-                },
-                Message::App,
-            );
+            let viewer = start_viewer(t, tab_id, preview);
+            return Task::batch(tests.into_iter().chain([viewer]));
+        }
+        AppMsg::PreRequestDone { generation, tab_id, collection_id, request, env, scripts } => {
+            return crate::app::request_ops::finish_pre_request(state, generation, &tab_id, collection_id.as_deref(), *request, env, scripts);
+        }
+        AppMsg::TestsDone { generation, tab_id, collection_id, env, scripts } => {
+            save_env_and_collection(state, collection_id.as_deref(), env, &scripts);
+            if let Some(t) = state.tabs.get_mut(&tab_id)
+                && t.jobs.is_current(JobKind::Request, generation)
+            {
+                t.test_results = scripts
+                    .tests
+                    .into_iter()
+                    .map(|test| TestResult { name: test.name, passed: test.passed })
+                    .collect();
+                t.script_error = scripts.error;
+                t.extend_script_logs(scripts.logs);
+            }
         }
         AppMsg::OAuth2TokenFetched { generation, tab_id, result } => {
             if let Some(tab) = state.tabs.get_mut(&tab_id)
@@ -315,10 +370,12 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
 #[cfg(test)]
 mod response_tests {
     use super::*;
+    #[cfg(feature = "js-scripts")]
     use crate::domain::environment::AppEnvironment;
     use crate::state::tabs::make_code_editor;
     use crate::test_support::TempDir;
 
+    #[cfg(feature = "js-scripts")]
     fn env(id: &str, is_active: bool) -> AppEnvironment {
         AppEnvironment {
             id: id.into(),
@@ -342,7 +399,8 @@ mod response_tests {
             request,
             response: HttpResponse { status: 200, ..Default::default() },
         };
-        let _ = handle(state, AppMsg::HttpResponse { generation, result });
+        let task = handle(state, AppMsg::HttpResponse { generation, result });
+        crate::test_support::complete(state, task);
     }
 
     /// Ctrl+Enter sends again while a request is out. When the new send's
@@ -357,8 +415,9 @@ mod response_tests {
         state.tabs.active_tab_mut().is_loading = true;
 
         state.tabs.active_tab_mut().pre_request_editor = make_code_editor("set_env(", "txt");
-        let _ = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::Send));
+        let task = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::Send));
         respond(&mut state, generation, request, None);
+        crate::test_support::complete(&mut state, task);
 
         let tab = state.tabs.active_tab();
         assert!(!tab.is_loading);
@@ -369,6 +428,7 @@ mod response_tests {
     }
 
     #[test]
+    #[cfg(feature = "js-scripts")]
     fn test_scripts_write_to_the_environment_the_request_was_sent_with() {
         let dir = TempDir::new("response-env");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());

@@ -5,12 +5,15 @@ use rustman_core::jwt::make_jwt;
 use rustman_core::url::percent_encode;
 
 /// The request as a multi-line `curl` command, one option per line. Fails
-/// only on GraphQL variables that aren't a JSON object.
+/// only on GraphQL variables that aren't a JSON object. The command follows
+/// redirects, as a send does, and writes a HEAD request as `--head`: with
+/// `--request HEAD` curl waits for a body that never comes.
 pub fn export(req: &ResolvedRequest<'_>) -> Result<String, String> {
     let body = body_args(&req.body)?;
-    let mut parts = Vec::new();
-    // Without `--request`, curl sends any body as a POST.
-    if req.method != HttpMethod::Get || !body.is_empty() {
+    let mut parts = vec!["--location".to_owned()];
+    if req.method == HttpMethod::Head {
+        parts.push("--head".to_owned());
+    } else if req.method != HttpMethod::Get || !body.is_empty() {
         parts.push(format!("--request {}", req.method));
     }
     parts.push(format!("--url {}", shell_escape(&req.full_url())));
@@ -236,7 +239,7 @@ mod tests {
         let req = resolved(Auth::None, ResolvedBody::Json("{\"a\":1}".into()));
         assert_eq!(
             export(&req).unwrap(),
-            "curl \\\n  --request POST \\\n  --url 'https://x.io/a?q=a%20b' \\\n  \
+            "curl \\\n  --location \\\n  --request POST \\\n  --url 'https://x.io/a?q=a%20b' \\\n  \
              --header 'X-Tag: 1' \\\n  --data-raw '{\"a\":1}'"
         );
     }
@@ -485,6 +488,35 @@ mod tests {
                 ResolvedBody::None => assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}"),
             }
         }
+    }
+
+    const MATRIX_SNAPSHOT: &str = "tests/fixtures/curl_matrix.txt";
+
+    fn matrix_output() -> String {
+        matrix()
+            .into_iter()
+            .map(|(name, req)| format!("### {name}
+{}
+", export(&req).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn every_row_of_the_matrix_matches_its_snapshot() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(MATRIX_SNAPSHOT);
+        let actual = matrix_output();
+        if std::env::var_os("RUSTMAN_BLESS").is_some() && std::env::var_os("CI").is_none() {
+            std::fs::write(&path, &actual).unwrap();
+        }
+        let expected = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        assert_eq!(actual, expected, "the exported commands changed; rerun with RUSTMAN_BLESS=1 only for an intended change");
+    }
+
+    #[test]
+    fn a_head_request_uses_head_not_request_head() {
+        let req = request(HttpMethod::Head, "https://x.io/a", &[], &[], Auth::None, ResolvedBody::None);
+        let cmd = export(&req).unwrap();
+        assert!(cmd.contains("--head") && !cmd.contains("--request"), "{cmd}");
     }
 
     #[test]

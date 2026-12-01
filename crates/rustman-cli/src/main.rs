@@ -18,7 +18,10 @@ use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{ReqwestTransport, TlsOptions, try_build_client};
-use rustman_js::JsHost;
+#[cfg(feature = "js-scripts")]
+use rustman_js::JsHost as Engine;
+#[cfg(not(feature = "js-scripts"))]
+use rustman_core::script::DisabledHost as Engine;
 
 use crate::args::{Command, RunOptions, USAGE};
 use crate::report::Outcome;
@@ -56,7 +59,7 @@ struct Scripting {
 impl ScriptHost for Scripting {
     fn run(&self, source: &str, input: ScriptInput) -> Result<Vec<Effect>, ScriptError> {
         if self.enabled {
-            JsHost.run(source, input)
+            Engine.run(source, input)
         } else {
             Ok(Vec::new())
         }

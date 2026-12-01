@@ -108,6 +108,19 @@ pub trait ScriptHost {
     fn run(&self, source: &str, input: ScriptInput) -> Result<Vec<Effect>, ScriptError>;
 }
 
+/// The host of a build without a script engine: a script that is not blank
+/// fails with a message saying so, and blank ones never reach it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DisabledHost;
+
+impl ScriptHost for DisabledHost {
+    fn run(&self, _source: &str, _input: ScriptInput) -> Result<Vec<Effect>, ScriptError> {
+        Err(ScriptError::new(
+            "this build has no JavaScript engine (compiled without the `js-scripts` feature)",
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestResult {
     pub name: String,

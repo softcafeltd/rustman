@@ -338,3 +338,69 @@ fn btoa_and_atob_round_trip_like_a_browsers() {
     .unwrap();
     assert_eq!(logs(&effects), ["YWRhOnB3 YQ== YWI=  ada:pw a round trip!"]);
 }
+
+fn computed(expression: &str) -> String {
+    let source = format!("pm.environment.set('out', String({expression}));");
+    let effects = pre_request(&source).unwrap_or_else(|e| panic!("{expression}: {e}"));
+    effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            Effect::SetEnv { name, value } if name == "out" => Some(value),
+            _ => None,
+        })
+        .expect("the script set `out`")
+}
+
+#[test]
+fn crypto_js_hashes_and_encodes_like_the_library() {
+    assert_eq!(
+        computed("CryptoJS.SHA256('abc')"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        computed("CryptoJS.SHA256('abc').toString(CryptoJS.enc.Base64)"),
+        "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+    );
+    assert_eq!(
+        computed("require('crypto-js').HmacSHA256('The quick brown fox jumps over the lazy dog', 'key')"),
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    );
+    assert_eq!(computed("CryptoJS.MD5('h\u{e9}llo \u{20ac}\u{1f600}')"), "4e2a2b927c97e95b189b57bcf55c3803");
+    assert_eq!(computed("CryptoJS.SHA1('abc')"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+}
+
+#[test]
+fn crypto_js_encoders_round_trip() {
+    assert_eq!(computed("CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse('Man'))"), "TWFu");
+    assert_eq!(computed("CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse('TWFu'))"), "Man");
+    assert_eq!(computed("CryptoJS.enc.Hex.parse('fbfffe').toString(CryptoJS.enc.Base64url)"), "-__-");
+    assert_eq!(computed("CryptoJS.enc.Hex.parse('0b0b').concat(CryptoJS.enc.Hex.parse('0c'))"), "0b0b0c");
+    assert_eq!(computed("CryptoJS.enc.Utf8.parse('abcd').words[0]"), "1633837924");
+    assert_eq!(computed("CryptoJS.enc.Hex.parse('0b0b').sigBytes"), "2");
+}
+
+#[test]
+fn crypto_js_features_without_a_port_say_so() {
+    let error = pre_request("CryptoJS.AES.encrypt('a', 'b');").unwrap_err();
+    assert!(error.contains("CryptoJS.AES is not supported"), "{error}");
+    let wrong = pre_request("CryptoJS.SHA256(5);").unwrap_err();
+    assert!(wrong.contains("string or a WordArray"), "{wrong}");
+}
+
+#[test]
+fn uuid_v4_makes_valid_distinct_ids() {
+    assert_eq!(computed("require('uuid').validate(require('uuid').v4())"), "true");
+    assert_eq!(computed("require('uuid').v4() === require('uuid').v4()"), "false");
+    assert_eq!(computed("require('uuid').validate('nope')"), "false");
+}
+
+#[test]
+fn require_names_what_it_does_support() {
+    let error = pre_request("require('lodash');").unwrap_err();
+    assert!(error.contains("crypto-js") && error.contains("uuid"), "{error}");
+}
+
+#[test]
+fn native_helpers_are_not_visible_to_scripts() {
+    assert_eq!(computed("typeof __digest + typeof __hmac + typeof __uuid4"), "undefinedundefinedundefined");
+}

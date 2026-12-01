@@ -2,6 +2,12 @@
   "use strict";
   const input = JSON.parse(global.__input);
   delete global.__input;
+  const nativeDigest = global.__digest;
+  const nativeHmac = global.__hmac;
+  const nativeUuid4 = global.__uuid4;
+  delete global.__digest;
+  delete global.__hmac;
+  delete global.__uuid4;
   const effects = [];
   const legacyTests = {};
 
@@ -755,12 +761,185 @@
     }
     return out;
   };
+  const hexDigits = "0123456789abcdef";
+  const bytesToHex = (bytes) => {
+    let out = "";
+    for (const byte of bytes) out += hexDigits[byte >> 4] + hexDigits[byte & 15];
+    return out;
+  };
+  const hexToBytes = (hex) => {
+    if (hex.length % 2 !== 0 || /[^0-9a-fA-F]/.test(hex)) throw new Error("Malformed hex");
+    const bytes = [];
+    for (let i = 0; i < hex.length; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+    return bytes;
+  };
+  const latin1String = (bytes) => {
+    let out = "";
+    for (const byte of bytes) out += String.fromCharCode(byte);
+    return out;
+  };
+  const utf8Bytes = (text) => {
+    const bytes = [];
+    for (let i = 0; i < text.length; i++) {
+      let code = text.charCodeAt(i);
+      if (code >= 0xd800 && code < 0xdc00 && i + 1 < text.length) {
+        const low = text.charCodeAt(i + 1);
+        if (low >= 0xdc00 && low < 0xe000) {
+          code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+          i++;
+        }
+      }
+      if (code < 0x80) bytes.push(code);
+      else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+      else if (code < 0x10000) {
+        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+      } else {
+        bytes.push(
+          0xf0 | (code >> 18),
+          0x80 | ((code >> 12) & 63),
+          0x80 | ((code >> 6) & 63),
+          0x80 | (code & 63)
+        );
+      }
+    }
+    return bytes;
+  };
+  const utf8String = (bytes) => {
+    let out = "";
+    let i = 0;
+    const next = () => {
+      if (i >= bytes.length) throw new Error("Malformed UTF-8 data");
+      return bytes[i++] & 63;
+    };
+    while (i < bytes.length) {
+      const lead = bytes[i++];
+      let code;
+      if (lead < 0x80) code = lead;
+      else if (lead >= 0xc0 && lead < 0xe0) code = ((lead & 31) << 6) | next();
+      else if (lead >= 0xe0 && lead < 0xf0) code = ((lead & 15) << 12) | (next() << 6) | next();
+      else if (lead >= 0xf0 && lead < 0xf8) {
+        code = ((lead & 7) << 18) | (next() << 12) | (next() << 6) | next();
+      } else throw new Error("Malformed UTF-8 data");
+      out += String.fromCodePoint(code);
+    }
+    return out;
+  };
+  const bytesToBase64 = (bytes) => global.btoa(latin1String(bytes));
+  const base64ToBytes = (text) => Array.from(global.atob(text), (char) => char.charCodeAt(0));
+
+  class WordArray {
+    constructor(bytes) {
+      Object.defineProperty(this, "bytes", { value: bytes, writable: true });
+    }
+    get sigBytes() {
+      return this.bytes.length;
+    }
+    get words() {
+      const words = [];
+      for (let i = 0; i < this.bytes.length; i += 4) {
+        words.push(
+          (this.bytes[i] << 24) |
+            ((this.bytes[i + 1] || 0) << 16) |
+            ((this.bytes[i + 2] || 0) << 8) |
+            (this.bytes[i + 3] || 0)
+        );
+      }
+      return words;
+    }
+    toString(encoder) {
+      return (encoder || encoders.Hex).stringify(this);
+    }
+    concat(other) {
+      this.bytes = this.bytes.concat(other.bytes);
+      return this;
+    }
+    clone() {
+      return new WordArray(this.bytes.slice());
+    }
+  }
+
+  const encoders = {
+    Hex: {
+      parse: (text) => new WordArray(hexToBytes(String(text))),
+      stringify: (words) => bytesToHex(words.bytes),
+    },
+    Utf8: {
+      parse: (text) => new WordArray(utf8Bytes(String(text))),
+      stringify: (words) => utf8String(words.bytes),
+    },
+    Latin1: {
+      parse: (text) => new WordArray(Array.from(String(text), (char) => char.charCodeAt(0) & 255)),
+      stringify: (words) => latin1String(words.bytes),
+    },
+    Base64: {
+      parse: (text) => new WordArray(base64ToBytes(String(text))),
+      stringify: (words) => bytesToBase64(words.bytes),
+    },
+    Base64url: {
+      parse: (text) => {
+        const standard = String(text).replace(/-/g, "+").replace(/_/g, "/");
+        return new WordArray(base64ToBytes(standard));
+      },
+      stringify: (words) =>
+        bytesToBase64(words.bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+    },
+  };
+
+  const toBytes = (message) => {
+    if (typeof message === "string") return utf8Bytes(message);
+    if (message instanceof WordArray) return message.bytes;
+    throw new TypeError("CryptoJS: expected a string or a WordArray");
+  };
+  const cryptoJs = { enc: encoders };
+  for (const name of ["MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512"]) {
+    cryptoJs[name] = (message) =>
+      new WordArray(hexToBytes(nativeDigest(name, bytesToHex(toBytes(message)))));
+    cryptoJs[`Hmac${name}`] = (message, key) =>
+      new WordArray(hexToBytes(nativeHmac(name, bytesToHex(toBytes(key)), bytesToHex(toBytes(message)))));
+  }
+  cryptoJs.lib = {
+    WordArray: {
+      create: (words, sigBytes) => {
+        if (words === undefined) return new WordArray([]);
+        if (!Array.isArray(words)) return new WordArray(toBytes(words).slice());
+        const bytes = [];
+        for (const word of words) {
+          bytes.push((word >>> 24) & 255, (word >>> 16) & 255, (word >>> 8) & 255, word & 255);
+        }
+        return new WordArray(sigBytes === undefined ? bytes : bytes.slice(0, sigBytes));
+      },
+    },
+  };
+  for (const name of [
+    "AES", "DES", "TripleDES", "Rabbit", "RabbitLegacy", "RC4", "RC4Drop", "PBKDF2", "EvpKDF",
+    "SHA3", "RIPEMD160", "HmacSHA3", "HmacRIPEMD160", "mode", "pad", "format", "kdf", "algo",
+  ]) {
+    Object.defineProperty(cryptoJs, name, {
+      get() {
+        throw new Error(`CryptoJS.${name} is not supported`);
+      },
+    });
+  }
+
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const uuidModule = {
+    v4: () => nativeUuid4(),
+    validate: (value) => typeof value === "string" && uuidPattern.test(value),
+    NIL: "00000000-0000-0000-0000-000000000000",
+  };
+
+  const modules = { "crypto-js": cryptoJs, uuid: uuidModule };
   global.require = (name) => {
-    throw new Error(`require(${show(name)}) is not supported`);
+    const key = String(name);
+    if (Object.prototype.hasOwnProperty.call(modules, key)) return modules[key];
+    throw new Error(
+      `require(${show(name)}) is not supported; only ${Object.keys(modules).join(" and ")} are available`
+    );
   };
 
   Object.defineProperties(global, {
     pm: { value: pm },
+    CryptoJS: { value: cryptoJs },
     postman: { value: postman },
     console: { value: consoleObject, configurable: true, writable: true },
     tests: { value: legacyTests },

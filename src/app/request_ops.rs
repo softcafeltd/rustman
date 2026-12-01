@@ -3,7 +3,7 @@ use std::time::Duration;
 use iced::Task;
 use tokio_util::sync::CancellationToken;
 use rustman_core::run::{Runner, SendOptions};
-use rustman_core::script::{ScriptChain, prepare};
+use rustman_core::script::{ScriptChain, ScriptsOutcome, prepare};
 use rustman_core::script_chain::{Listen, build_chain};
 use rustman_core::store::{Change, WorkspaceStore};
 
@@ -50,24 +50,27 @@ pub(crate) fn format_body(
     )
 }
 
-/// Ends the active tab's send before anything went out, with `error` as its
-/// outcome. A send still out from before is dropped: its late response
-/// would otherwise land over this one.
-fn fail_before_sending(state: &mut AppState, error: String) {
-    let tab = state.tabs.active_tab_mut();
+/// Ends `tab`'s send before anything went out, with `error` as its outcome.
+/// A send still out from before is dropped: its late response would
+/// otherwise land over this one.
+fn fail_before_sending(tab: &mut RequestTabState, error: String, timeout_ms: u64) {
     tab.jobs.cancel(JobKind::Request);
     tab.is_loading = false;
-    tab.response = Some(crate::domain::response::HttpResponse {
-        error: Some(error),
-        ..Default::default()
-    });
+    tab.set_response(
+        crate::domain::response::HttpResponse {
+            error: Some(error),
+            ..Default::default()
+        },
+        timeout_ms,
+    );
 }
 
 /// Sends the active tab the way [`Runner::run`] does, split where the app
-/// has to touch its state: the pre-request scripts run here, the send runs
-/// as a task, and the test scripts run when its result arrives.
+/// has to touch its state: the pre-request scripts run as a task, the send
+/// follows in [`finish_pre_request`], and the test scripts run as a task
+/// when its result arrives.
 pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
-    let (mut model, chain, collection_id) = {
+    let (model, chain, collection_id) = {
         let tab = state.tabs.active_tab();
         (
             state.with_inherited_auth(tab, tab.to_request()),
@@ -75,38 +78,87 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
             tab.saved_as.as_ref().map(|(collection_id, _)| collection_id.clone()),
         )
     };
-    let env = state.environments.iter_mut().find(|e| e.is_active);
-    let env_id = env.as_ref().map(|e| e.id.clone());
-    let mut scripts = prepare(&Engine, &chain, &mut model, env);
-    scripting::save_env_changes(state, env_id.as_deref(), &scripts);
-    scripting::save_collection_changes(state, collection_id.as_deref(), &scripts);
-    if let Some(error) = scripts.error.take() {
-        state.tabs.active_tab_mut().script_error = Some(error.clone());
-        fail_before_sending(state, error);
-        return Task::none();
-    }
-    let active_env = state.effective_env();
-    let client = match state.http() {
-        Ok(client) => client.clone(),
-        Err(e) => {
-            fail_before_sending(state, format!("Couldn't set up the HTTP client: {e}"));
-            return Task::none();
-        }
-    };
-
+    let env = state.active_env().cloned();
     let tab = state.tabs.active_tab_mut();
     tab.is_loading = true;
     tab.response = None;
-    tab.set_script_logs(scripts.logs);
     tab.script_error = None;
     tab.test_results.clear();
     let (generation, cancel) = tab.jobs.start(JobKind::Request);
-
     let tab_id = tab.id.clone();
-    let runner = Runner::new(
-        ReqwestTransport::new(client),
-        send_options(state.request_timeout()),
-    );
+
+    Task::perform(
+        async move {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => AppMsg::Noop,
+                ran = tokio::task::spawn_blocking(move || {
+                    let (mut model, mut env) = (model, env);
+                    let scripts = prepare(&Engine, &chain, &mut model, env.as_mut());
+                    (model, env, scripts)
+                }) => match ran {
+                    Ok((model, env, scripts)) => AppMsg::PreRequestDone {
+                        generation,
+                        tab_id,
+                        collection_id,
+                        request: Box::new(model),
+                        env,
+                        scripts,
+                    },
+                    Err(_) => AppMsg::Noop,
+                },
+            }
+        },
+        Message::App,
+    )
+}
+
+/// Applies what the pre-request scripts did, then sends `model` unless one
+/// failed or the send was replaced while they ran.
+pub(crate) fn finish_pre_request(
+    state: &mut AppState,
+    generation: u64,
+    tab_id: &str,
+    collection_id: Option<&str>,
+    model: Request,
+    env: Option<AppEnvironment>,
+    mut scripts: ScriptsOutcome,
+) -> Task<Message> {
+    let env_id = env.as_ref().map(|e| e.id.clone());
+    scripting::apply_env_changes(state, env, &scripts);
+    scripting::save_collection_changes(state, collection_id, &scripts);
+    let timeout_ms = u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX);
+    let Some(tab) = state.tabs.get_mut(tab_id) else {
+        return Task::none();
+    };
+    if !tab.jobs.is_current(JobKind::Request, generation) {
+        return Task::none();
+    }
+    if let Some(error) = scripts.error.take() {
+        tab.script_error = Some(error.clone());
+        fail_before_sending(tab, error, timeout_ms);
+        return Task::none();
+    }
+    let client = match state.http() {
+        Ok(client) => client.clone(),
+        Err(e) => {
+            if let Some(tab) = state.tabs.get_mut(tab_id) {
+                fail_before_sending(tab, format!("Couldn't set up the HTTP client: {e}"), timeout_ms);
+            }
+            return Task::none();
+        }
+    };
+    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout()));
+    let Some(tab) = state.tabs.tabs.iter().find(|t| t.id == tab_id) else {
+        return Task::none();
+    };
+    let active_env = state.effective_env_for(tab);
+    let Some(tab) = state.tabs.get_mut(tab_id) else {
+        return Task::none();
+    };
+    tab.set_script_logs(scripts.logs);
+    let (generation, cancel) = tab.jobs.start(JobKind::Request);
+    let tab_id = tab.id.clone();
 
     Task::perform(
         async move {
@@ -408,14 +460,14 @@ mod tests {
     use std::net::TcpListener;
     use std::thread::{self, JoinHandle};
 
-    use futures_util::StreamExt;
-    use iced_runtime::Action;
-
     use super::*;
     use crate::domain::environment::AppEnvironment;
-    use crate::domain::request::{BodyType, HttpMethod, KeyValue};
+    #[cfg(feature = "js-scripts")]
+    use crate::domain::request::{BodyType, HttpMethod};
+    use crate::domain::request::KeyValue;
+    #[cfg(feature = "js-scripts")]
     use crate::state::tabs::make_code_editor;
-    use crate::test_support::TempDir;
+    use crate::test_support::{TempDir, complete};
 
     /// Serves one request with `200 ok`, yielding the raw request it got.
     /// Join it only once a response arrived, so it can't wait forever.
@@ -447,31 +499,28 @@ mod tests {
         (url, server)
     }
 
-    /// Runs `task` to the end and feeds every message it produces back
-    /// through `update`, as the runtime would.
-    fn complete(state: &mut AppState, task: Task<Message>) {
-        let Some(stream) = iced_runtime::task::into_stream(task) else { return };
-        let messages: Vec<Message> = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(
-                stream
-                    .filter_map(|action| async move {
-                        match action {
-                            Action::Output(message) => Some(message),
-                            _ => None,
-                        }
-                    })
-                    .collect(),
-            );
-        for message in messages {
-            let follow_up = crate::app::update::update(state, message);
-            complete(state, follow_up);
-        }
+    #[test]
+    #[cfg(feature = "js-scripts")]
+    fn a_runaway_pre_request_script_does_not_hold_the_reducer() {
+        let dir = TempDir::new("send-runaway-script");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let tab = state.tabs.active_tab_mut();
+        tab.url = "http://127.0.0.1:9/".to_owned();
+        tab.pre_request_editor = make_code_editor("while (true) {}", "txt");
+
+        let started = std::time::Instant::now();
+        let task = send_request(&mut state);
+
+        assert!(started.elapsed() < Duration::from_millis(500), "send_request ran the script itself");
+        assert!(state.tabs.active_tab().is_loading);
+        complete(&mut state, task);
+        let tab = state.tabs.active_tab();
+        assert!(!tab.is_loading);
+        assert!(tab.script_error.as_deref().is_some_and(|e| e.starts_with("Pre-request script error")), "{:?}", tab.script_error);
     }
 
     #[test]
+    #[cfg(feature = "js-scripts")]
     fn scripts_shape_the_request_that_is_sent_and_test_what_was_sent() {
         let dir = TempDir::new("send-with-scripts");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());

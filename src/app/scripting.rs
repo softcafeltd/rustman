@@ -1,20 +1,28 @@
 //! Scripts in the app: the shared engine host, and saving what scripts
 //! change.
 
+#[cfg(feature = "js-scripts")]
 pub(crate) use rustman_js::JsHost as Engine;
+#[cfg(not(feature = "js-scripts"))]
+pub(crate) use rustman_core::script::DisabledHost as Engine;
 
 use rustman_core::script::ScriptsOutcome;
 use rustman_core::store::Change;
 
+use crate::domain::environment::AppEnvironment;
+
 use super::AppState;
 
-/// Saves environment `env_id` once a script has changed it, as a manual edit
-/// would.
-pub(crate) fn save_env_changes(state: &AppState, env_id: Option<&str>, outcome: &ScriptsOutcome) {
-    if outcome.env_changed
-        && let Some(env) = state.environments.iter().find(|e| Some(e.id.as_str()) == env_id)
-    {
-        state.write(vec![Change::PutEnvironment(env.clone())]);
+/// Takes the variables a script run left in `ran_in`, the copy it ran on,
+/// into the environment of that id and saves it, as a manual edit would.
+pub(crate) fn apply_env_changes(state: &mut AppState, ran_in: Option<AppEnvironment>, outcome: &ScriptsOutcome) {
+    let Some(ran_in) = ran_in.filter(|_| outcome.env_changed) else {
+        return;
+    };
+    if let Some(env) = state.environments.iter_mut().find(|e| e.id == ran_in.id) {
+        env.variables = ran_in.variables;
+        let changed = env.clone();
+        state.write(vec![Change::PutEnvironment(changed)]);
     }
 }
 
