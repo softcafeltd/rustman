@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use iced::Task;
 
 use crate::app::AppState;
-use crate::message::{AppMsg, ImportMsg, Message, RequestMsg};
+use crate::message::{AppMsg, ImportMsg, Message};
 
 pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
     match msg {
@@ -51,11 +51,6 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             let file_name = "rustman-collections.json".to_owned();
             save_json(file_name, "Export All Collections", json)
         }
-
-        ImportMsg::SampleRequested => Task::batch([
-            Task::done(Message::Request(RequestMsg::UrlChanged(crate::ui::start::SAMPLE_URL.to_owned()))),
-            Task::done(Message::Request(RequestMsg::Send)),
-        ]),
 
         ImportMsg::CollectionsImported(outcome) => {
             clash::add(state, outcome.collections, 0, outcome.warnings);
@@ -244,14 +239,6 @@ mod tests {
         }
         send(&mut state, super::ImportMsg::OpenExportDialog(id));
         assert!(!state.sidebar.export_include_secrets, "every export starts with secrets left out");
-    }
-
-    #[test]
-    fn the_sample_request_fills_in_the_url_then_sends() {
-        let dir = TempDir::new("start-card");
-        let mut state = crate::app::boot::load(dir.path().to_path_buf());
-        let sample = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::SampleRequested));
-        assert_eq!(sample.units(), 2);
     }
 
     #[test]

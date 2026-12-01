@@ -543,8 +543,6 @@ pub enum ImportMsg {
     ExportCollectionJson(String),
     ExportAllCollections,
     CollectionsImported(crate::services::import::ImportOutcome),
-    /// Start card: fill in the sample request and send it.
-    SampleRequested,
     /// The answer to an imported collection whose ids are taken.
     ClashResolved(ClashChoice),
     ExportDone(String),

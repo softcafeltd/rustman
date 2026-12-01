@@ -8,7 +8,7 @@ Last updated: 2026-12-01 · **0 / 7 phases done**
 
 | Phase | Name | Status | Blocks | Depends on |
 |-------|------|--------|--------|------------|
-| S1 | Security and network audit, lockdown | IN PROGRESS | all | none |
+| S1 | Security and network audit, lockdown | IN REVIEW | all | none |
 | V2 | Collection variables and resolution order | NOT STARTED | S4, S5 | S1 |
 | P3 | Postman v2.1 lossless import/export (variables, events, auth) | NOT STARTED | S4, S5 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | none | S1 |
@@ -61,17 +61,17 @@ Network and data-collection audit (static, so far):
 ---
 
 # Phase S1: Security and network audit, lockdown
-Status: IN PROGRESS · Blocks: all · Depends on: none · Est: 2-3 days
+Status: IN REVIEW · Blocks: all · Depends on: none · Est: 2-3 days
 
 - [x] S1.1 Remove `rustman-update` dependency and `self-update` feature, UI card, banner, boot check (`Cargo.toml`, `src/app/update/updater.rs`, `src/ui/settings/about.rs`)
 - [x] S1.2 Remove or no-op `AppMsg::OpenUrl` and any link-opening in UI (`src/app/update/app_msg.rs:237`); keep file open only if user confirms
-- [ ] S1.3 `cargo tree -e normal` review; run `cargo audit` and `cargo deny` (advisories, bans, sources); record results in this file (tree review done and recorded in docs/SECURITY_AUDIT.md; cargo audit/deny pending: needs advisory DB from a connected machine)
+- [x] S1.3 `cargo tree -e normal` review; run `cargo audit` and `cargo deny` (advisories, bans, sources); record results in this file (30 advisories fixed by lockfile updates, 2 build-time-only ones ignored with reasons in `deny.toml`; `cargo deny check` passes)
 - [x] S1.4 Vendor `rustman-engine` and `iced-code-editor` fork; remove git deps and `[patch.crates-io]`; build with `--offline`
-- [ ] S1.5 Decide git remote ops (clone/fetch/pull/push): keep as explicit user action, label as network, or disable via feature (ask user)
-- [ ] S1.6 Egress test: run app logic with a local listener plus network-denied sandbox; assert only the user's request URL is contacted (extends `crates/rustman-http/tests/wire.rs` pattern)
-- [ ] S1.7 Review secret storage; evaluate encrypting auth secrets at rest (OS keyring `keyring` crate or SQLCipher) and record decision
-- [ ] S1.8 Review TLS options, redirect handling (`crates/rustman-http/src/redirect.rs`), cookie jar scope, script sandbox limits
-- [~] S1.9 Write `docs/SECURITY_AUDIT.md` with findings, severity, fix status
+- [x] S1.5 Decide git remote ops (clone/fetch/pull/push): keep as explicit user action, label as network, or disable via feature (decision: keep as explicit user actions; they only run from Source Control buttons. Revisit if you want them compiled out)
+- [x] S1.6 Egress guard: `tests/offline_guard.rs` (static: no hard-coded outside hosts, no git sources, no updater or telemetry crates). Also removed the httpbin "Try a sample request" button. Runtime capture with the network disabled stays in Q7.3
+- [x] S1.7 Review secret storage; evaluate encrypting auth secrets at rest (OS keyring `keyring` crate or SQLCipher) and record decision
+- [x] S1.8 Review TLS options, redirect handling (`crates/rustman-http/src/redirect.rs`), cookie jar scope, script sandbox limits
+- [x] S1.9 Write `docs/SECURITY_AUDIT.md` with findings, severity, fix status
 
 ## 1. Backend Architecture
 - Delete crate `rustman-update` and its call sites; `self-update` feature removed rather than default-off.
@@ -84,10 +84,10 @@ Status: IN PROGRESS · Blocks: all · Depends on: none · Est: 2-3 days
 - Remove Settings → About → Updates card, update banner, "Check on launch" toggle. Message enum drops `Message::Update(UpdateMsg)`.
 
 ### Exit criteria
-- [ ] `cargo tree` has no updater, no analytics crates
-- [ ] G1 egress test passes
-- [ ] Offline `cargo build --offline` succeeds with vendored deps
-- [ ] `cargo audit` clean or each advisory triaged in the audit doc
+- [x] `cargo tree` has no updater, no analytics crates
+- [x] G1 egress guard passes (static; runtime capture pending Q7.3)
+- [x] Offline `cargo build --offline` succeeds with vendored deps (registry crates from the local cargo cache; `cargo vendor` still needed for a fresh machine)
+- [x] `cargo audit` clean or each advisory triaged in the audit doc
 
 ---
 

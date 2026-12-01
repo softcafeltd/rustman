@@ -201,10 +201,6 @@ pub fn info<'a>() -> Text<'a> {
     glyph('\u{e0f9}')
 }
 
-pub fn play<'a>() -> Text<'a> {
-    glyph('\u{e13c}')
-}
-
 pub fn dot<'a, M: 'a>(color: Color) -> Element<'a, M> {
     container(Space::new())
         .width(8)

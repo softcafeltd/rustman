@@ -11,12 +11,11 @@ use crate::ui::components::kbd::{KeyCap, kbd};
 use crate::ui::components::{Surface, card, tooltip::shortcut};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_LG, HAIRLINE, ICON_MD, MONO, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
+    CONTROL_LG, HAIRLINE, ICON_MD, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL,
     LINE_LG, LINE_MD, SPACE_XS, TEXT_MD, TEXT_SM, TEXT_XL, Tokens, UI_FONT_MEDIUM, line,
 };
 
 const LOGO: &[u8] = include_bytes!("../../public/rustman-logo.svg");
-pub const SAMPLE_URL: &str = "https://httpbin.org/json";
 const WIDTH: f32 = 480.0;
 const ROW: f32 = 52.0;
 /// The card sits a little above the middle of the pane area.
@@ -62,14 +61,6 @@ pub fn view<'a>(t: &'a Tokens) -> Element<'a, Message> {
             detail(t, "Postman, OpenAPI or a Rustman export"),
             None,
             Message::Import(ImportMsg::ImportCollectionFile),
-        ),
-        action(
-            t,
-            icons::play(),
-            "Try a sample request",
-            text(format!("GET {SAMPLE_URL}")).size(TEXT_SM).font(MONO).color(t.text_muted).into(),
-            None,
-            Message::Import(ImportMsg::SampleRequested),
         ),
     ];
     let foot = column![
