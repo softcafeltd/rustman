@@ -217,7 +217,14 @@ pub struct AuthDialog {
     pub generation: u64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
+pub struct ScriptsDialog {
+    pub target: AuthTarget,
+    pub pre_request: iced::widget::text_editor::Content,
+    pub test: iced::widget::text_editor::Content,
+}
+
+#[derive(Debug)]
 pub struct SidebarState {
     pub panel: SidebarPanel,
     pub expanded: HashSet<String>,
@@ -240,6 +247,7 @@ pub struct SidebarState {
     pub folder_dialog: Option<FolderDialog>,
     pub variables_dialog: Option<VariablesDialog>,
     pub auth_dialog: Option<AuthDialog>,
+    pub scripts_dialog: Option<ScriptsDialog>,
     pub confirm_delete: Option<PendingDelete>,
     pub import_clash: Option<ImportClash>,
     /// The Export dialog's "Include secrets", off each time it opens.
@@ -302,6 +310,7 @@ impl Default for SidebarState {
             folder_dialog: None,
             variables_dialog: None,
             auth_dialog: None,
+            scripts_dialog: None,
             confirm_delete: None,
             import_clash: None,
             export_include_secrets: false,

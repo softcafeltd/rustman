@@ -68,6 +68,68 @@ pub fn events_json(pre_request: &str, test: &str) -> Vec<Value> {
         .collect()
 }
 
+fn events_of<'a>(collection: &'a Collection, group_id: Option<&str>) -> Option<&'a Value> {
+    match group_id {
+        None => collection.passthrough.root.get("event"),
+        Some(id) => collection.passthrough.item(id)?.get("event"),
+    }
+}
+
+pub fn read_scripts(collection: &Collection, group_id: Option<&str>) -> (String, String) {
+    let events = events_of(collection, group_id);
+    let read = |listen| {
+        events
+            .and_then(|events| event_script(events, listen))
+            .unwrap_or_default()
+    };
+    (read(Listen::PreRequest), read(Listen::Test))
+}
+
+pub fn write_scripts(
+    collection: &mut Collection,
+    group_id: Option<&str>,
+    pre_request: &str,
+    test: &str,
+) {
+    let mut events: Vec<Value> = events_of(collection, group_id)
+        .and_then(Value::as_array)
+        .map(|existing| {
+            existing
+                .iter()
+                .filter(|event| {
+                    let listen = event.get("listen").and_then(Value::as_str);
+                    let disabled = event.get("disabled").and_then(Value::as_bool) == Some(true);
+                    disabled || !matches!(listen, Some("prerequest" | "test"))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    events.extend(events_json(pre_request, test));
+    let entry = match group_id {
+        None => &mut collection.passthrough.root,
+        Some(id) => collection
+            .passthrough
+            .items
+            .entry(id.to_owned())
+            .or_default(),
+    };
+    if events.is_empty() {
+        entry.remove("event");
+    } else {
+        entry.insert("event".to_owned(), Value::Array(events));
+    }
+    if let Some(id) = group_id
+        && collection
+            .passthrough
+            .items
+            .get(id)
+            .is_some_and(serde_json::Map::is_empty)
+    {
+        collection.passthrough.items.remove(id);
+    }
+}
+
 pub fn build_chain(
     global: &str,
     collection: &Collection,
@@ -224,13 +286,76 @@ mod tests {
         );
         assert_eq!(chain.collection_vars, [("a".to_owned(), "mine".to_owned())]);
 
-        let in_quiet = build_chain("", &collection, &groups, Some(&quiet.id), Listen::PreRequest);
+        let in_quiet = build_chain(
+            "",
+            &collection,
+            &groups,
+            Some(&quiet.id),
+            Listen::PreRequest,
+        );
         assert_eq!(
             in_quiet.scripts.len(),
             3,
             "the sibling folder's script is not in the chain"
         );
         let tests = build_chain("", &collection, &groups, Some(&inner.id), Listen::Test);
-        assert_eq!(tests.scripts.len(), 1, "no test events: only the global slot");
+        assert_eq!(
+            tests.scripts.len(),
+            1,
+            "no test events: only the global slot"
+        );
+    }
+
+    #[test]
+    fn written_scripts_read_back_and_keep_other_events() {
+        let mut collection = Collection::new("c".into());
+        collection.passthrough.root.insert(
+            "event".into(),
+            json!([
+                { "listen": "test", "script": { "exec": ["old();"] } },
+                { "listen": "test", "disabled": true, "script": { "exec": ["off();"] } },
+                { "listen": "other", "script": { "exec": ["x();"] } },
+            ]),
+        );
+        write_scripts(
+            &mut collection,
+            None,
+            "pre();",
+            "next();
+more();",
+        );
+        assert_eq!(
+            read_scripts(&collection, None),
+            (
+                "pre();".to_owned(),
+                "next();
+more();"
+                    .to_owned()
+            )
+        );
+        let events = collection.passthrough.root["event"].as_array().unwrap();
+        assert_eq!(events.len(), 4, "disabled and unknown events stay");
+
+        write_scripts(&mut collection, None, "", "");
+        assert_eq!(
+            read_scripts(&collection, None),
+            (String::new(), String::new())
+        );
+        assert_eq!(
+            collection.passthrough.root["event"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_folder_with_no_scripts_leaves_no_entry() {
+        let mut collection = Collection::new("c".into());
+        write_scripts(&mut collection, Some("f"), "a();", "");
+        assert_eq!(read_scripts(&collection, Some("f")).0, "a();");
+        write_scripts(&mut collection, Some("f"), "", "");
+        assert!(collection.passthrough.item("f").is_none());
     }
 }

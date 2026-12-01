@@ -52,6 +52,15 @@ pub enum VariablesDialogMsg {
 }
 
 #[derive(Debug, Clone)]
+pub enum ScriptsDialogMsg {
+    Opened(crate::state::sidebar::AuthTarget),
+    PreRequestEdited(iced::widget::text_editor::Action),
+    TestEdited(iced::widget::text_editor::Action),
+    Saved,
+    Closed,
+}
+
+#[derive(Debug, Clone)]
 pub enum AuthDialogMsg {
     Opened(crate::state::sidebar::AuthTarget),
     TypeChanged(String),
@@ -132,6 +141,7 @@ pub enum SidebarMsg {
     FolderDialog(FolderDialogMsg),
     VariablesDialog(VariablesDialogMsg),
     AuthDialog(AuthDialogMsg),
+    ScriptsDialog(ScriptsDialogMsg),
     EnvironmentSelected(String),
     EnvironmentCreated,
     EnvironmentDeleted(String),

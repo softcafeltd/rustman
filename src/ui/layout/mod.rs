@@ -64,6 +64,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::variables_dialog(state)
     } else if state.sidebar.auth_dialog.is_some() {
         dialogs::auth_dialog(state)
+    } else if state.sidebar.scripts_dialog.is_some() {
+        dialogs::scripts_dialog(state)
     } else if state.save_dialog.is_some() {
         dialogs::save_dialog(state)
     } else if state.curl_modal_open {

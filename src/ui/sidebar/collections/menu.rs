@@ -1,6 +1,6 @@
 use iced::Element;
 
-use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, Message, RequestMsg, SidebarMsg, VariablesDialogMsg};
+use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, Message, RequestMsg, ScriptsDialogMsg, SidebarMsg, VariablesDialogMsg};
 use crate::state::sidebar::{AuthTarget, DeleteTarget, RenameTarget};
 use crate::ui::components::menu::{self, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
@@ -40,6 +40,11 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
             } else {
                 AuthTarget::Group(id.clone())
             };
+            entries.push(
+                Item::new("Scripts…", side(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::Opened(auth_target.clone()))))
+                    .icon(icons::braces())
+                    .into(),
+            );
             entries.push(
                 Item::new("Auth…", side(SidebarMsg::AuthDialog(AuthDialogMsg::Opened(auth_target))))
                     .icon(icons::lock())

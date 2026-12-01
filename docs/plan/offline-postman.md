@@ -4,7 +4,7 @@
 
 Last updated: 2026-12-01 · **5 / 7 phases done** (0 in review, 2 in progress, 0 not started)
 
-Next unblocked work: Q7.1 (real Postman collections as fixtures, which also closes G3 and J5's last exit criterion) needs collections from you. Q7.3 (offline smoke with a packet capture) and the manual smoke checklist need a person at the machine. Q7.2 needs a run on another machine or CI. Done in Q7: Q7.4, Q7.5, Q7.6.
+Next unblocked work: Q7.1 (real Postman collections as fixtures, which also closes G3 and J5's last exit criterion) needs collections from you; a hand-written corpus of common script idioms is in place (`crates/rustman-js/tests/corpus.rs`) and is not a substitute. Q7.3 (offline smoke with a packet capture) and the manual smoke checklist need a person at the machine. Q7.2 needs a run on another machine or CI. Done in Q7: Q7.4, Q7.5, Q7.6.
 
 ## Progress dashboard
 
@@ -251,6 +251,9 @@ Status: IN PROGRESS · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (large
 - [x] J5.12 Lazy init (D2b): a boa context exists only while a non-blank script runs. No parsed-script cache (D23)
 - [x] J5.13 A request's `event` scripts move into its own pre-request and test script fields on import (edited in the existing Script tabs) and are written back as `event` blocks on export; events of other kinds and disabled ones stay in the kept fields. Collection and folder scripts stay in `Collection.passthrough` and run from there (no editor for them yet). The "scripts are not run" import warning is gone
 - [x] J5.14 Give scripts the collection's variables (`ScriptInput.collection_vars`) and apply `ScriptsOutcome.collection_vars` to the collection's current values (D13), so `pm.collectionVariables` works in the app and the CLI. In the CLI a variable a pre-request script sets reaches the following requests, not the request that set it; the app applies it at once
+- [x] J5.16 Scripts dialog for collections and folders: "Scripts…" in their menu opens a dialog with a pre-request and a test editor, saved into the collection's kept `event` entries (`script_chain::read_scripts` and `write_scripts`, which keep disabled and non-script events). Closes the "no editor for collection and folder scripts" gap from J5.13
+- [x] J5.17 Request script editors highlight as JavaScript and their hints name the `pm` API instead of the removed language
+- [x] J5.18 Bug found by the idiom corpus: `const CryptoJS = require("crypto-js")`, `const request = pm.request`, `const environment = ...` and similar threw "cannot redefine non-configurable global property", because the prelude's globals were non-configurable. They are now configurable and writable
 - [x] J5.15 Run scripts off the UI thread: `send_request` starts the pre-request scripts on `spawn_blocking` and re-enters as `AppMsg::PreRequestDone`, which applies environment and collection changes and then sends (`request_ops::finish_pre_request`); a response starts the test scripts the same way and re-enters as `AppMsg::TestsDone`. Scripts run on copies of the active environment, and the changed variables are copied back by id, so a switch of environment or tab meanwhile is safe. Environment and collection changes apply even when the send was replaced meanwhile (the script already ran); test results and errors show only for the current send. Cancelling during a script drops its effects. A response with no test scripts spawns nothing
 
 ## 1. Backend Architecture
@@ -264,7 +267,7 @@ Status: IN PROGRESS · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (large
 
 ## 3. Frontend Integration Requirements
 - No new screens. Imported request scripts appear in the existing Pre-request and Test script editors; results use the existing Tests and Console views.
-- While scripts run the tab shows as loading. Still to do: label the script editors JavaScript, show per-script timing and error line numbers, and an editor for collection and folder scripts.
+- While scripts run the tab shows as loading. Collection and folder scripts have their own dialog (J5.16). Still to do: per-script timing and error line numbers.
 
 ### Unsupported (J5 exit criterion)
 Not available in scripts: `pm.sendRequest` (warns, calls its callback with an error), `pm.execution.setNextRequest` and `skipRequest`, `postman.setNextRequest` (warn, ignored), `require()` of anything but `crypto-js` and `uuid`, CryptoJS ciphers and key derivation (AES, DES, PBKDF2, SHA3, RIPEMD160), `uuid` versions other than v4, `pm.response.to.have.jsonSchema`, `pm.iterationData`, `pm.vault`, `pm.visualizer`, cookie writes (`pm.cookies` reads only), `setTimeout`, `Buffer`, `TextEncoder`, `URL`, `URLSearchParams`, `Intl`, `structuredClone`, and the libraries Postman bundles other than `CryptoJS` hashes and encoders (lodash `_`, `moment`, `cheerio`, `xml2js`, `tv4`, `ajv`). `pm.globals` and `pm.variables` last for one script run.
@@ -274,7 +277,7 @@ Not available in scripts: `pm.sendRequest` (warns, calls its callback with an er
 - [x] Infinite-loop script aborted by the limit without freezing the UI (`a_runaway_pre_request_script_does_not_hold_the_reducer`)
 - [x] Documented list of unsupported `pm.*` APIs
 
-Tests: 21 in `crates/rustman-js/tests/pm.rs` and 4 in `native.rs` (the `pm` API, assertions, limits, timing), 3 in `script_chain.rs`, 1 in `variable.rs`, the Postman round trip of `postman-v2.1-scripted.json`, and `an_imported_collection_runs_its_collection_folder_and_request_scripts_in_order` in `crates/rustman-cli/tests/cli.rs`.
+Tests: 12 in `crates/rustman-js/tests/corpus.rs`, 2 in `src/app/update/sidebar/scripts_dialog.rs`, 21 in `crates/rustman-js/tests/pm.rs` and 4 in `native.rs` (the `pm` API, assertions, limits, timing), 3 in `script_chain.rs`, 1 in `variable.rs`, the Postman round trip of `postman-v2.1-scripted.json`, and `an_imported_collection_runs_its_collection_folder_and_request_scripts_in_order` in `crates/rustman-cli/tests/cli.rs`.
 
 ---
 
@@ -306,10 +309,10 @@ Status: DONE · Blocks: Q7 · Depends on: V2 · Est: 1-2 days
 # Phase Q7: Parity test suite and offline verification
 Status: IN PROGRESS · Blocks: release · Depends on: all · Est: 2-3 days
 
-- [ ] Q7.1 Corpus of real Postman collections (with scripts, variables, auth) as fixtures
+- [ ] Q7.1 Corpus of real Postman collections (with scripts, variables, auth) as fixtures. Partly done: `crates/rustman-js/tests/corpus.rs` holds 12 tests of script idioms taken from Postman's documentation and common public patterns (token capture, header injection, HMAC signing, uuid, chai assertions, the legacy `postman` object, body rewriting, unsupported libraries). They are hand-written, so they are not the real-export corpus G3 needs; the plan stays open until collections exported from real Postman are added
 - [ ] Q7.2 `cargo test --workspace --all-targets` green on a clean CI run. Two tests fail on the Windows development machine for environment reasons: `the_identity_is_the_one_git_itself_would_commit_with` ("bad config line 2") and `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` ("No such host is known"). Confirm they pass elsewhere. Last full run (2026-12-01): these two fail, everything else passes
 - [ ] Q7.3 Manual smoke on a machine with the network disabled, with a packet capture showing only the user's request URL is contacted
-- [x] Q7.4 Updated `CLAUDE.md`, `readme.md` and `docs/DEVELOPMENT.md`: removed the updater, `self-update` feature, update-check and git-tag claims; `rustman-engine` and `rustman-script` replaced by `rustman-js` and JavaScript scripting; the vendored-engine pin notes are gone; OAuth 2.0, auth inheritance, the script hierarchy, off-thread scripts, the `js-scripts` feature and the cURL export changes are described. The readme's pointer to the old scripting site page is replaced by this plan doc. Not changed: the `docs/` HTML pages (`scripting.html` and the like), which still describe the old language, are not edited here
+- [x] Q7.4 Updated `CLAUDE.md`, `readme.md` and `docs/DEVELOPMENT.md`: removed the updater, `self-update` feature, update-check and git-tag claims; `rustman-engine` and `rustman-script` replaced by `rustman-js` and JavaScript scripting; the vendored-engine pin notes are gone; OAuth 2.0, auth inheritance, the script hierarchy, off-thread scripts, the `js-scripts` feature and the cURL export changes are described. The readme's pointer to the old scripting site page is replaced by this plan doc. The `docs/` HTML pages were brought up to date afterwards: `scripting.html` is rewritten for JavaScript and `pm.*`, the scripting section of `index.html` and its two code samples too, and the third-party analytics script tag is removed from both pages. The other marketing text on `index.html` (comparison table, Discord and GitHub links, web fonts) is the upstream site and is not changed
 - [x] Q7.5 Offline build of the registry crates. `cargo vendor` of all 770 crates is 1.1 GB, so it is not committed (user choice): `scripts/vendor.sh` and `scripts/vendor.ps1` run `cargo vendor --locked vendor-crates` (gitignored) once on a connected machine, and `.cargo/offline.toml` points cargo at that folder and turns the network off. Build with `cargo --config .cargo/offline.toml build --release`. Checked: `cargo --config .cargo/offline.toml check --locked -p rustman-cli` succeeds from the vendored folder
 - [x] Q7.6 The `APP_ID` dead-code warning is fixed (the constant is gated to Linux, its only user). The app package stays out of `[workspace.lints]` for now: plain `cargo clippy -p rustman --all-targets` already reports 18 warnings (collapsible `if`s, a large `AppMsg` variant and similar) that predate this work, and the pedantic set would add more. Revisit when the app is cleaned up
 

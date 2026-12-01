@@ -1000,7 +1000,6 @@
     .mob-why-row:last-child { border-bottom: none; }
     .mob-why-row .cv { color: var(--green); font-weight: 700; flex-shrink: 0; }
   </style>
-  <script defer src="https://analytics.animesh.us/script.js" data-website-id="b1397736-939c-4843-bf24-384fb2289df3"></script>
 </head>
 <body>
 
@@ -1405,27 +1404,25 @@
 <!-- SCRIPTS -->
 <section class="scripts-section" id="scripts">
   <div class="sec-label">Scripting</div>
-  <h2 style="font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800;letter-spacing:-0.03em;margin-bottom:.75rem">A scripting language built in Rust, not borrowed from Node.</h2>
-  <p style="font-size:.95rem;color:var(--dim);max-width:560px;line-height:1.75;margin-bottom:2rem">Pre-request and test scripts run on <strong style="color:var(--text)">rustman-engine</strong>, a small interpreted language written in Rust. There is no embedded JS runtime and no <code style="font-family:'JetBrains Mono',monospace;font-size:.85em;background:var(--bg3);padding:.1em .35em;border-radius:4px;color:var(--accent);border:1px solid var(--bord2)">pm.*</code> API to memorize. It covers env vars, headers, cookies, JWT decoding, base64 and JSON assertions, in a syntax small enough for an LLM to write correctly from a plain-English request. A pre-request script's <code style="font-family:'JetBrains Mono',monospace;font-size:.85em;background:var(--bg3);padding:.1em .35em;border-radius:4px;color:var(--accent);border:1px solid var(--bord2)">set_env</code> applies to the request it runs for. The grammar and built-ins are on the <a href="scripting.html">scripting docs page</a>.</p>
+  <h2 style="font-size:clamp(1.6rem,3vw,2.2rem);font-weight:800;letter-spacing:-0.03em;margin-bottom:.75rem">JavaScript scripts, with the Postman pm API, run offline.</h2>
+  <p style="font-size:.95rem;color:var(--dim);max-width:560px;line-height:1.75;margin-bottom:2rem">Pre-request and test scripts are JavaScript on an embedded interpreter, with the Postman <code style="font-family:'JetBrains Mono',monospace;font-size:.85em;background:var(--bg3);padding:.1em .35em;border-radius:4px;color:var(--accent);border:1px solid var(--bord2)">pm.*</code> API, so scripts from an imported Postman collection run as they are. They run at collection, folder and request level, off the interface thread, with no file or network access. <code style="font-family:'JetBrains Mono',monospace;font-size:.85em;background:var(--bg3);padding:.1em .35em;border-radius:4px;color:var(--accent);border:1px solid var(--bord2)">require()</code> covers crypto-js hashes and uuid. What is not supported is listed on the <a href="scripting.html">scripting docs page</a>.</p>
   <div class="scripts-grid">
     <div class="script-card">
       <div class="sc-head"><div class="scdot sd-pre"></div><span>Pre-request script</span></div>
       <pre><span class="pc">// inject a bearer token, only if one is set</span>
-<span class="pk">let</span> token = <span class="pf">env</span>(<span class="ps">"access_token"</span>)
-<span class="pk">if</span> token != <span class="ps">""</span> {
-    <span class="pf">set_header</span>(<span class="ps">"Authorization"</span>, <span class="ps">"Bearer "</span> + token)
+<span class="pk">const</span> token = pm.environment.<span class="pf">get</span>(<span class="ps">"access_token"</span>)
+<span class="pk">if</span> (token) {
+    pm.request.headers.<span class="pf">upsert</span>({ key: <span class="ps">"Authorization"</span>, value: <span class="ps">`Bearer ${token}`</span> })
 }</pre>
     </div>
     <div class="script-card">
       <div class="sc-head"><div class="scdot sd-test"></div><span>Test script, post-response</span></div>
       <pre><span class="pc">// check the login, then save its token</span>
-<span class="pf">test</span>(<span class="ps">"status is 200"</span>, response.status == <span class="pn">200</span>)
+pm.<span class="pf">test</span>(<span class="ps">"status is 200"</span>, () =&gt; pm.response.to.have.<span class="pf">status</span>(<span class="pn">200</span>))
 
-<span class="pk">let</span> token = response.<span class="pf">json</span>().token
-<span class="pf">test</span>(<span class="ps">"has a token"</span>, token != <span class="pk">null</span>)
-<span class="pk">if</span> token != <span class="pk">null</span> {
-    <span class="pf">set_env</span>(<span class="ps">"user_id"</span>, <span class="pf">jwt_decode</span>(token).payload.sub)
-}</pre>
+<span class="pk">const</span> token = pm.response.<span class="pf">json</span>().token
+pm.<span class="pf">test</span>(<span class="ps">"has a token"</span>, () =&gt; pm.<span class="pf">expect</span>(token).to.<span class="pf">exist</span>)
+pm.environment.<span class="pf">set</span>(<span class="ps">"access_token"</span>, token)</pre>
     </div>
   </div>
 </section>

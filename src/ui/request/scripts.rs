@@ -22,12 +22,12 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
     column![
         script_section_header(
             "Pre-request Script",
-            "Runs before each request · env(), set_header()"
+            "JavaScript, runs before each request · pm.environment, pm.request"
         ),
         container(pre_request).height(Length::FillPortion(1)),
         script_section_header(
             "Test Script",
-            "Runs after response · use test(name, condition)"
+            "JavaScript, runs after the response · pm.test, pm.expect, pm.response"
         ),
         container(test).height(Length::FillPortion(1)),
     ]

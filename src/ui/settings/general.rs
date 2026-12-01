@@ -22,10 +22,10 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         .width(TIMEOUT_FIELD)
         .style(move |_, s| field::field_on(t, s, Surface::Raised));
     let scripts = column![
-        script(t, "Pre-request", text_editor(&state.global_pre_request_editor).on_action(|a| {
+        script(t, "Pre-request", SCRIPT_HEIGHT, text_editor(&state.global_pre_request_editor).on_action(|a| {
             Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a))
         })),
-        script(t, "Test", text_editor(&state.global_test_editor).on_action(|a| {
+        script(t, "Test", SCRIPT_HEIGHT, text_editor(&state.global_test_editor).on_action(|a| {
             Message::Settings(SettingsMsg::GlobalTestScriptEdited(a))
         })),
     ]
@@ -63,9 +63,10 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
     .into()
 }
 
-fn script<'a>(
+pub(crate) fn script<'a>(
     t: &'static Tokens,
     label: &'static str,
+    height: f32,
     editor: text_editor::TextEditor<'a, iced::advanced::text::highlighter::PlainText, Message>,
 ) -> Element<'a, Message> {
     let editor = editor
@@ -86,7 +87,7 @@ fn script<'a>(
         });
     column![
         text(label).size(TEXT_SM).line_height(line(LINE_SM)).font(UI_FONT_MEDIUM).color(t.on_raised.text_muted),
-        container(editor).height(SCRIPT_HEIGHT),
+        container(editor).height(height),
     ]
     .spacing(SPACE_XS + 2.0)
     .into()

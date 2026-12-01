@@ -938,17 +938,17 @@
   };
 
   Object.defineProperties(global, {
-    pm: { value: pm },
-    CryptoJS: { value: cryptoJs },
-    postman: { value: postman },
+    pm: { value: pm, configurable: true, writable: true },
+    CryptoJS: { value: cryptoJs, configurable: true, writable: true },
+    postman: { value: postman, configurable: true, writable: true },
     console: { value: consoleObject, configurable: true, writable: true },
-    tests: { value: legacyTests },
-    environment: { value: Object.fromEntries(input.env) },
-    globals: { value: {} },
-    responseBody: { value: response ? response.text() : "" },
-    responseCode: { value: response ? { code: response.code, name: response.status } : undefined },
-    responseHeaders: { value: response ? response.headers.toObject() : {} },
-    request: { value: { method: input.request.method, url: input.request.url, headers: request.headers.toObject(), data: input.request.body } },
+    tests: { value: legacyTests, configurable: true, writable: true },
+    environment: { value: Object.fromEntries(input.env), configurable: true, writable: true },
+    globals: { value: {}, configurable: true, writable: true },
+    responseBody: { value: response ? response.text() : "", configurable: true, writable: true },
+    responseCode: { value: response ? { code: response.code, name: response.status } : undefined, configurable: true, writable: true },
+    responseHeaders: { value: response ? response.headers.toObject() : {}, configurable: true, writable: true },
+    request: { value: { method: input.request.method, url: input.request.url, headers: request.headers.toObject(), data: input.request.body }, configurable: true, writable: true },
     __finish: {
       value() {
         for (const [name, passed] of Object.entries(legacyTests)) {

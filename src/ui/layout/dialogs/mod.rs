@@ -21,10 +21,12 @@ use crate::ui::theme::{
 
 mod auth;
 mod locations;
+mod scripts;
 mod variables;
 
 pub(super) use auth::auth_dialog;
 pub(super) use locations::{folder_dialog, save_dialog};
+pub(super) use scripts::scripts_dialog;
 pub(super) use variables::variables_dialog;
 
 const NARROW: f32 = 420.0;

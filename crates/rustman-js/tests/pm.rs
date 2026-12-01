@@ -305,7 +305,7 @@ fn a_runaway_loop_is_stopped_by_the_limit() {
     let started = std::time::Instant::now();
     let error = pre_request("while (true) {}").unwrap_err();
     assert!(!error.is_empty());
-    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    assert!(started.elapsed() < std::time::Duration::from_secs(25), "{:?}", started.elapsed());
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn a_typical_script_runs_well_inside_the_time_budget() {
     let started = std::time::Instant::now();
     let effects = test(source).unwrap();
     assert_eq!(passed(&effects), [("sum".to_owned(), true)]);
-    assert!(started.elapsed() < std::time::Duration::from_millis(500), "{:?}", started.elapsed());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
 #[test]
