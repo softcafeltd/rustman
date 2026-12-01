@@ -306,6 +306,187 @@ mod tests {
         assert!(export(&resolved(Auth::None, bad)).is_err());
     }
 
+    fn request(
+        method: HttpMethod,
+        url: &str,
+        query: &[(&str, &str)],
+        headers: &[(&str, &str)],
+        auth: Auth<String>,
+        body: ResolvedBody<'static>,
+    ) -> ResolvedRequest<'static> {
+        ResolvedRequest {
+            method,
+            url: url.into(),
+            query: query.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            headers: headers.iter().copied().collect(),
+            auth,
+            body,
+        }
+    }
+
+    fn json(text: &str) -> ResolvedBody<'static> {
+        ResolvedBody::Json(text.into())
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn matrix() -> Vec<(&'static str, ResolvedRequest<'static>)> {
+        let none = || Auth::None;
+        let get = |url, query: &[(&str, &str)], headers: &[(&str, &str)]| {
+            request(HttpMethod::Get, url, query, headers, Auth::None, ResolvedBody::None)
+        };
+        vec![
+            ("get", get("https://x.io/a", &[], &[])),
+            (
+                "get with query and headers",
+                get("https://x.io/a", &[("q", "a b"), ("page", "2")], &[("X-Tag", "1"), ("Accept", "application/json")]),
+            ),
+            ("get with a quote in the query", get("https://x.io/a", &[("q", "it's")], &[])),
+            ("get with a fragment", get("https://x.io/a#top", &[("q", "1")], &[])),
+            ("get with a port", get("http://localhost:3000/a/b", &[], &[])),
+            (
+                "post json",
+                request(HttpMethod::Post, "https://x.io/a", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":1,\"b\":\"it's\"}")),
+            ),
+            (
+                "post text",
+                request(HttpMethod::Post, "https://x.io/a", &[], &[("Content-Type", "text/plain")], none(), ResolvedBody::Text("hello world".into())),
+            ),
+            (
+                "put json",
+                request(HttpMethod::Put, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":2}")),
+            ),
+            (
+                "patch json",
+                request(HttpMethod::Patch, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":3}")),
+            ),
+            (
+                "delete with a body",
+                request(HttpMethod::Delete, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"id\":1}")),
+            ),
+            ("delete", request(HttpMethod::Delete, "https://x.io/a/1", &[], &[], none(), ResolvedBody::None)),
+            ("head", request(HttpMethod::Head, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
+            ("options", request(HttpMethod::Options, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
+            ("post without a body", request(HttpMethod::Post, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
+            (
+                "urlencoded form",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::Form(vec![text("name", "a b&c"), text("x", "1")]),
+                ),
+            ),
+            (
+                "multipart form",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::Form(vec![text("name", "rustman"), text("note", "@not-a-file"), file("avatar", "avatar.png")]),
+                ),
+            ),
+            (
+                "graphql",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/g",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::GraphQl { query: "{ me { id } }".into(), variables: "{\"id\": 1}".into() },
+                ),
+            ),
+            (
+                "bearer",
+                request(HttpMethod::Get, "https://x.io/a", &[], &[], Auth::Bearer { token: "tok".into() }, ResolvedBody::None),
+            ),
+            (
+                "api key in a header",
+                request(
+                    HttpMethod::Get,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    Auth::ApiKey { name: "X-Key".into(), value: "k".into(), location: ApiKeyLocation::Header },
+                    ResolvedBody::None,
+                ),
+            ),
+            (
+                "api key in the query",
+                request(
+                    HttpMethod::Get,
+                    "https://x.io/a",
+                    &[("q", "1")],
+                    &[],
+                    Auth::ApiKey { name: "key".into(), value: "k".into(), location: ApiKeyLocation::Query },
+                    ResolvedBody::None,
+                ),
+            ),
+            (
+                "an empty header",
+                get("https://x.io/a", &[], &[("X-Empty", "")]),
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_row_of_the_matrix_exports_and_reads_back_as_the_same_request() {
+        for (name, req) in matrix() {
+            let cmd = export(&req).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let parsed = crate::curl::parse(&cmd);
+            assert!(parsed.notes.is_empty(), "{name}: {:?}\n{cmd}", parsed.notes);
+
+            let has_body = !matches!(req.body, ResolvedBody::None | ResolvedBody::Form(_)) || {
+                matches!(&req.body, ResolvedBody::Form(fields) if !fields.is_empty())
+            };
+            let default_method = if has_body { "POST" } else { "GET" };
+            let method = parsed.method.as_deref().unwrap_or(default_method);
+            assert_eq!(method, req.method.as_str(), "{name}\n{cmd}");
+
+            assert_eq!(parsed.url.as_deref(), Some(req.full_url().as_str()), "{name}\n{cmd}");
+
+            let sent: Vec<(&str, &str)> = req.headers.iter().collect();
+            let mut read: Vec<(&str, &str)> = parsed.header.iter().collect();
+            if let Auth::Bearer { token } = &req.auth {
+                assert_eq!(read.remove(0), ("Authorization", format!("Bearer {token}").as_str()), "{name}");
+            }
+            if let Auth::ApiKey { name: key, value, location: ApiKeyLocation::Header } = &req.auth {
+                assert_eq!(read.remove(0), (key.as_str(), value.as_str()), "{name}");
+            }
+            if let ResolvedBody::Form(fields) = &req.body
+                && !fields.is_empty()
+                && !fields.iter().any(|f| matches!(f.value, FieldValue::File { .. }))
+            {
+                let implied = read.iter().position(|h| h.0.eq_ignore_ascii_case("content-type"));
+                assert_eq!(implied.map(|i| read.remove(i).1), Some("application/x-www-form-urlencoded"), "{name}");
+            }
+            let read: Vec<(&str, &str)> = read.into_iter().map(|(k, v)| if v.is_empty() { (k.trim_end_matches(';'), v) } else { (k, v) }).collect();
+            assert_eq!(read, sent, "{name}\n{cmd}");
+
+            match &req.body {
+                ResolvedBody::Json(text) | ResolvedBody::Text(text) => {
+                    assert_eq!(parsed.body.as_deref(), Some(text.as_str()), "{name}");
+                }
+                ResolvedBody::GraphQl { .. } => {
+                    assert_eq!(parsed.body.as_deref(), Some(req.body.sent_text().as_str()), "{name}");
+                }
+                ResolvedBody::Form(fields) if fields.iter().any(|f| matches!(f.value, FieldValue::File { .. })) => {
+                    assert_eq!(parsed.form.len(), fields.len(), "{name}\n{cmd}");
+                    assert!(parsed.form.iter().any(|f| f.is_file && f.value == "avatar.png"), "{name}");
+                }
+                ResolvedBody::Form(fields) => {
+                    let body = parsed.body.as_deref().unwrap_or_default();
+                    assert_eq!(body.split('&').count(), fields.len(), "{name}\n{cmd}");
+                }
+                ResolvedBody::None => assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}"),
+            }
+        }
+    }
+
     #[test]
     fn an_empty_form_exports_no_body() {
         let cmd = export(&resolved(Auth::None, ResolvedBody::Form(Vec::new()))).unwrap();

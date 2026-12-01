@@ -4,7 +4,7 @@
 
 Last updated: 2026-12-01 · **3 / 7 phases done** (0 in review, 0 in progress, 4 not started)
 
-Next unblocked work: A4 and C6, which can run in parallel, and J5 (P3 is done). A4.2 waits on the answer to the auth-types question below.
+Next unblocked work: A4 and J5 (P3 is done); C6 is in progress and its comparison with Postman's generator (C6.1) waits on permission to run it, see C6. A4.2 waits on the answer to the auth-types question below.
 
 ## Progress dashboard
 
@@ -15,7 +15,7 @@ Next unblocked work: A4 and C6, which can run in parallel, and J5 (P3 is done). 
 | P3 | Postman v2.1 lossless import/export (variables, events, auth) | DONE | J5, Q7 | V2 |
 | A4 | Auth parity with Postman | NOT STARTED | Q7 | S1 |
 | J5 | JS engine and `pm.*` shim for pre/post scripts | NOT STARTED | Q7 | P3, V2 |
-| C6 | cURL generation parity | NOT STARTED | Q7 | V2 |
+| C6 | cURL generation parity | IN PROGRESS | Q7 | V2 |
 | Q7 | Parity test suite and offline verification | NOT STARTED | release | all |
 
 Gates (hard stops before release):
@@ -245,15 +245,16 @@ Status: NOT STARTED · Blocks: Q7 · Depends on: P3, V2 · Est: 7-10 days (large
 ---
 
 # Phase C6: cURL generation parity
-Status: NOT STARTED · Blocks: Q7 · Depends on: V2 · Est: 1-2 days
+Status: IN PROGRESS · Blocks: Q7 · Depends on: V2 · Est: 1-2 days
 
-- [ ] C6.1 Compare `crates/rustman-formats/src/curl/` export output with Postman's "Code, cURL" on a fixture matrix (methods, JSON, form, multipart and GraphQL bodies, all auth types, query, headers, cookies)
+- [ ] C6.1 Compare `crates/rustman-formats/src/curl/` export output with Postman's "Code, cURL" on a fixture matrix (methods, JSON, form, multipart and GraphQL bodies, all auth types, query, headers, cookies). Blocked on running Postman's own generator (`postman-code-generators` 2.1.1, installed in the scratchpad) over the matrix; the sandbox denied running it, so the comparison has not been done and nothing is claimed about parity yet
 - [ ] C6.2 Fix differences (quoting, `--location`, `--request`, `--header`, `--data-raw`, `--form`)
-- [ ] C6.3 Variables resolved with full scope, auth applied, script-set headers included (variable scope already layered in V2)
-- [ ] C6.4 Windows cmd and PowerShell quoting variants kept
+- [x] C6.3 Variables resolved with full scope, auth applied, script-set headers included: the exporter reads the resolved request, so it follows send; path variables (P3.9) and collection variables (V2) already flow in
+- [ ] C6.4 Windows cmd and PowerShell quoting variants kept. Import already reads both; export writes bash quoting only. Open: whether export should offer the two variants too
 
 ## 1. Backend Architecture
 - `ResolvedRequest` to cURL exporter only; no new I/O.
+- Done so far: a 21-row matrix test in `crates/rustman-formats/src/curl/generator.rs` exports each request and parses it back; no exporter bug found. Postman's known differences (from memory, unverified): `curl --location '<url>'` first, `--request` only for some methods, `--form 'k="v"'` quoting.
 
 ## 2. Database Schema & Flyway Migrations
 - None.
@@ -262,8 +263,8 @@ Status: NOT STARTED · Blocks: Q7 · Depends on: V2 · Est: 1-2 days
 - Existing Copy as cURL (Ctrl/Cmd+E) unchanged; the "Keep `{{variables}}`" option stays.
 
 ### Exit criteria
-- [ ] Snapshot tests per matrix row
-- [ ] Round trip: export then `curl::parse` equals the original request
+- [ ] Snapshot tests per matrix row (after C6.1 settles the target output)
+- [x] Round trip: export then `curl::parse` equals the original request (a 21-row matrix in `generator.rs`: methods, JSON, text, urlencoded and multipart forms, GraphQL, bearer and API key auth, query, fragment, empty header)
 
 ---
 
