@@ -66,7 +66,7 @@ Status: IN PROGRESS · Blocks: all · Depends on: none · Est: 2-3 days
 - [x] S1.1 Remove `rustman-update` dependency and `self-update` feature, UI card, banner, boot check (`Cargo.toml`, `src/app/update/updater.rs`, `src/ui/settings/about.rs`)
 - [x] S1.2 Remove or no-op `AppMsg::OpenUrl` and any link-opening in UI (`src/app/update/app_msg.rs:237`); keep file open only if user confirms
 - [ ] S1.3 `cargo tree -e normal` review; run `cargo audit` and `cargo deny` (advisories, bans, sources); record results in this file (tree review done and recorded in docs/SECURITY_AUDIT.md; cargo audit/deny pending: needs advisory DB from a connected machine)
-- [ ] S1.4 Vendor `rustman-engine` and `iced-code-editor` fork; remove git deps and `[patch.crates-io]`; build with `--offline`
+- [x] S1.4 Vendor `rustman-engine` and `iced-code-editor` fork; remove git deps and `[patch.crates-io]`; build with `--offline`
 - [ ] S1.5 Decide git remote ops (clone/fetch/pull/push): keep as explicit user action, label as network, or disable via feature (ask user)
 - [ ] S1.6 Egress test: run app logic with a local listener plus network-denied sandbox; assert only the user's request URL is contacted (extends `crates/rustman-http/tests/wire.rs` pattern)
 - [ ] S1.7 Review secret storage; evaluate encrypting auth secrets at rest (OS keyring `keyring` crate or SQLCipher) and record decision
@@ -264,3 +264,7 @@ Manual smoke checklist:
 - `crates/rustman-update/` (delete)
 - `src/app/request_ops.rs`, `src/app/scripting.rs`, `src/app/update/{updater.rs,app_msg.rs,import.rs}`
 - `src/golden_tests.rs`, `tests/fixtures/golden/`
+
+### S1.4 notes
+- Vendored sources live in `vendor/rustman-engine` (v0.1.1) and `vendor/iced-code-editor` (v0.3.13 fork), excluded from the workspace. Benches and their `criterion` dev-dependency were dropped from the editor. `Cargo.lock` has no git sources.
+- Registry crates still come from the local cargo cache. For a fresh offline machine, run `cargo vendor` once on a connected machine and commit the resulting config (follow-up, not yet done).

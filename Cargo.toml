@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [workspace]
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.4.0"
@@ -27,12 +28,8 @@ rustman-http = { path = "crates/rustman-http" }
 rustman-script = { path = "crates/rustman-script" }
 rustman-store = { path = "crates/rustman-store" }
 rustman-testkit = { path = "crates/rustman-testkit" }
-# The pre-request/test scripting language: its own repo under rust-man-org.
-# Bump the tag to pick up engine changes. For local engine work, point the
-# override at a checkout instead:
-#   [patch."https://github.com/rust-man-org/rustman-engine"]
-#   rustman-engine = { path = "../rust-man-org/rustman-engine" }
-rustman-engine = { git = "https://github.com/rust-man-org/rustman-engine", tag = "v0.1.1" }
+# The pre-request/test scripting language, vendored from rust-man-org/rustman-engine v0.1.1.
+rustman-engine = { path = "vendor/rustman-engine" }
 
 # rustman-http decodes response bodies itself, so the wire headers and size
 # survive and the size cap applies to the decoded body.
@@ -107,8 +104,8 @@ iced_core = "0.14"
 # Glyph advances for label overflow prediction (see ui/tree_label.rs)
 ttf-parser = "0.25"
 # Full-featured code editor widget (line numbers, syntect highlight, selection,
-# undo). The rust-man-org fork is pinned by tag in [patch.crates-io] below.
-iced-code-editor = "0.3.13"
+# undo), vendored from the rust-man-org fork v0.3.13 of LuDog71's widget.
+iced-code-editor = { path = "vendor/iced-code-editor" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 # HTTP client
@@ -160,12 +157,6 @@ iced_runtime = "0.14"
 
 # The spreadsheet tests hand-build a minimal .xlsx at runtime.
 zip.workspace = true
-
-# The editor widget is the rust-man-org fork of upstream iced-code-editor,
-# pinned by tag. For local work against a checkout, swap this to:
-# iced-code-editor = { path = "../rust-man-org/iced-code-editor-rustman" }
-[patch.crates-io]
-iced-code-editor = { git = "https://github.com/rust-man-org/iced-code-editor-rustman", tag = "v0.3.13" }
 
 [profile.release]
 opt-level = 'z'
