@@ -25,7 +25,7 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         script(t, "Pre-request", SCRIPT_HEIGHT, text_editor(&state.global_pre_request_editor).on_action(|a| {
             Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a))
         })),
-        script(t, "Test", SCRIPT_HEIGHT, text_editor(&state.global_test_editor).on_action(|a| {
+        script(t, "Post-response", SCRIPT_HEIGHT, text_editor(&state.global_test_editor).on_action(|a| {
             Message::Settings(SettingsMsg::GlobalTestScriptEdited(a))
         })),
     ]

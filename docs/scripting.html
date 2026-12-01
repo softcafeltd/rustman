@@ -258,7 +258,7 @@
       <li>Pre-request scripts run, in the order below.</li>
       <li>The request's <code>{{variables}}</code> are filled in, so a value a script just set is the one that is sent.</li>
       <li>The request is sent.</li>
-      <li>Test scripts run on the response, in the same order. Their results show in the Tests view and their <code>console</code> output in Console.</li>
+      <li>Post-response scripts run on the response, in the same order. Their results show in the Tests view and their <code>console</code> output in Console.</li>
     </ol>
     <p>
       Order, for both kinds: the global script (Settings, General), the collection's script, the scripts of
@@ -272,7 +272,7 @@
 
     <h2 id="where">Where scripts live</h2>
     <ul>
-      <li><strong>Request:</strong> the Scripts tab, with a Pre-request and a Test editor.</li>
+      <li><strong>Request:</strong> the Scripts tab, with a Pre-request and a Post-response editor.</li>
       <li><strong>Collection or folder:</strong> the collection's or folder's menu, <em>Scripts…</em>.</li>
       <li><strong>Global:</strong> Settings, General, <em>Global scripts</em>.</li>
     </ul>

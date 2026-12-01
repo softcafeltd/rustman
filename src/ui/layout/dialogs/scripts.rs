@@ -10,7 +10,7 @@ use crate::ui::theme::SPACE_LG;
 use super::{Dialog, WIDE, cancel, confirm, paragraph, title};
 
 const EDITOR_HEIGHT: f32 = 170.0;
-const EXPLAINER: &str = "JavaScript with the pm API, as in Postman. Pre-request runs before each request in scope and test runs after its response, \
+const EXPLAINER: &str = "JavaScript with the pm API, as in Postman. Pre-request runs before each request in scope and post-response runs after its response, \
 after any global script and before the scripts of the folders and requests below.";
 
 fn send(msg: ScriptsDialogMsg) -> Message {
@@ -39,7 +39,7 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
         Space::new().height(SPACE_LG),
         script_editor(
             t,
-            "Test",
+            "Post-response",
             EDITOR_HEIGHT,
             text_editor(&dialog.test).on_action(|a| send(ScriptsDialogMsg::TestEdited(a))),
         ),

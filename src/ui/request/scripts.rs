@@ -26,7 +26,7 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         ),
         container(pre_request).height(Length::FillPortion(1)),
         script_section_header(
-            "Test Script",
+            "Post-response Script",
             "JavaScript, runs after the response · pm.test, pm.expect, pm.response"
         ),
         container(test).height(Length::FillPortion(1)),
