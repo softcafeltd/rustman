@@ -136,6 +136,7 @@ pub(super) fn status_bar<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, 
             ..Padding::ZERO
         });
     let bar = bar.push(crate::ui::settings::network::tls_chip(state, t));
+    let bar = bar.push(crate::ui::settings::network::network_chip(state, t));
     container(bar)
         .style(move |_| container::Style {
             background: Some(Background::Color(t.canvas)),

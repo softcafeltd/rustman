@@ -609,3 +609,51 @@ fn a_variable_nothing_defines_is_reported_and_fails_the_run_only_under_strict() 
     assert_eq!(defined.status.code(), Some(0), "{}{}", stdout(&defined), stderr(&defined));
     assert!(!stdout(&defined).contains("unresolved"), "{}", stdout(&defined));
 }
+
+#[test]
+fn a_request_s_own_timeout_beats_the_flag() {
+    let dir = TempDir::new("cli-own-timeout");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        thread::sleep(Duration::from_secs(5));
+        drop(stream);
+    });
+    let (collection, mut requests) = collection();
+    requests.truncate(1);
+    requests[0].timeout_ms = Some(1000);
+    let path = dir.path().join("slow.json");
+    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+
+    let started = std::time::Instant::now();
+    let output = cli(&["run", &path.to_string_lossy(), "--var", &format!("base={base}"), "--timeout", "60000"]);
+
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    assert_eq!(output.status.code(), Some(1), "{}{}", stdout(&output), stderr(&output));
+    assert!(stdout(&output).starts_with("ERR"), "{}", stdout(&output));
+    server.join().unwrap();
+}
+
+#[test]
+fn proxy_and_certificate_flags_shape_the_client() {
+    let dir = TempDir::new("cli-proxy");
+    let (proxy, heads_seen) = serve();
+    let file = collection_file(&dir);
+
+    let output = cli(&[
+        "run", &file, "--request", "Healthy", "--var", "base=http://api.example.invalid", "--var", "token=t", "--proxy", &proxy,
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let sent = heads(&heads_seen);
+    assert!(sent[0].starts_with("GET http://api.example.invalid/ok HTTP/1.1"), "{}", sent[0]);
+
+    let half = cli(&["run", &file, "--cert", "client.pem"]);
+    assert_eq!(half.status.code(), Some(2));
+    assert!(stderr(&half).contains("--cert and --key go together"), "{}", stderr(&half));
+
+    let missing = cli(&["run", &file, "--cacert", "no-such-ca.pem"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(stderr(&missing).contains("no-such-ca.pem"), "{}", stderr(&missing));
+}

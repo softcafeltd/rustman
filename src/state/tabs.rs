@@ -158,6 +158,9 @@ pub struct RequestTabState {
     pub headers: Vec<KeyValue>,
     pub params: Vec<KeyValue>,
     pub path_variables: Vec<KeyValue>,
+    /// The request's own timeout as typed, in milliseconds; empty or not a
+    /// number uses the global timeout.
+    pub timeout_text: String,
     pub body_type: BodyType,
     pub body_editor: CodeEditor,
     /// GraphQL variables pane. Holds JSON text; only sent when `body_type` is
@@ -428,7 +431,14 @@ impl RequestTabState {
                 test: self.test_editor.content(),
             },
             path_variables: self.path_variables.clone(),
+            timeout_ms: self.timeout_ms(),
         }
+    }
+
+    /// The request's own timeout, when `timeout_text` holds a positive
+    /// number of milliseconds.
+    pub fn timeout_ms(&self) -> Option<u64> {
+        self.timeout_text.trim().parse::<u64>().ok().filter(|ms| *ms > 0)
     }
 
     /// Never saved, no URL, no edits, no response.
@@ -461,6 +471,7 @@ impl RequestTabState {
             headers: Vec::new(),
             params: Vec::new(),
             path_variables: Vec::new(),
+            timeout_text: String::new(),
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
             graphql_variables_editor: make_code_editor(text.graphql_variables, "json"),
@@ -833,6 +844,7 @@ impl RequestTabState {
             headers: req.headers.clone(),
             params,
             path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
+            timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             body_type: req.body_type.clone(),
             form_fields: req.form_data_fields.clone(),
             auth_type: req.auth_type.clone(),
@@ -908,6 +920,7 @@ impl RequestTabState {
             title: snap.title,
             method: snap.method,
             path_variables: crate::domain::request::with_declared_path_variables(&snap.url, &snap.path_variables),
+            timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             headers: snap.headers,
             params,
             body_type: snap.body_type,
@@ -1401,6 +1414,8 @@ pub struct TabSnapshot {
     pub params: Vec<KeyValue>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_variables: Vec<KeyValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
     pub body_type: BodyType,
     pub body: String,
     #[serde(default)]
@@ -1447,6 +1462,7 @@ impl From<&RequestTabState> for TabSnapshot {
             headers: t.headers.clone(),
             params: t.params.clone(),
             path_variables: t.path_variables.clone(),
+            timeout_ms: t.timeout_ms(),
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),
             graphql_variables: t.graphql_variables_editor.content(),
@@ -1880,5 +1896,32 @@ mod session_round_trip_tests {
     fn crlf_body_survives_session_round_trip() {
         let raw = "{\r\n  \"a\": 1\r\n}";
         assert_eq!(restore(raw), raw);
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::*;
+
+    #[test]
+    fn the_own_timeout_survives_save_open_and_a_session_restart() {
+        let mut tab = RequestTabState::new();
+        assert_eq!(tab.timeout_ms(), None);
+        tab.timeout_text = "2500".into();
+        let saved: SavedRequest = tab.to_request().into();
+        assert_eq!(saved.timeout_ms, Some(2500));
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(json["timeout_ms"], 2500);
+        let reopened = RequestTabState::from_saved(&serde_json::from_value(json).unwrap());
+        assert_eq!(reopened.timeout_text, "2500");
+
+        let restored = RequestTabState::from_snapshot(TabSnapshot::from(&tab));
+        assert_eq!(restored.timeout_ms(), Some(2500));
+
+        tab.timeout_text = String::new();
+        let saved: SavedRequest = tab.to_request().into();
+        assert!(serde_json::to_value(&saved).unwrap().get("timeout_ms").is_none(), "no timeout writes nothing");
+        tab.timeout_text = "0".into();
+        assert_eq!(tab.timeout_ms(), None);
     }
 }

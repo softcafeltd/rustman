@@ -168,7 +168,7 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
     match msg {
         AppMsg::HttpResponse { generation, result } => {
             let HttpResult { tab_id, env_id, request, response } = result;
-            let timeout_ms = u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX);
+            let timeout_ms = u64::try_from(state.timeout_for(request.timeout_ms).as_millis()).unwrap_or(u64::MAX);
             let Some(tab) = state.tabs.get_mut(&tab_id) else {
                 return Task::none();
             };

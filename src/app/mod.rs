@@ -157,6 +157,12 @@ pub struct AppState {
     /// (self-signed certs, HTTP/2-hostile servers, TLS-version pinning).
     /// See `services::http::TlsOptions` and issue #40.
     pub tls_options: crate::services::http::TlsOptions,
+    /// The certificate authority, client certificate and proxy in use.
+    pub network: crate::state::network::NetworkSettings,
+    /// The same, as being edited in Settings, until Apply.
+    pub network_draft: crate::state::network::NetworkSettings,
+    /// Why the last Apply was refused.
+    pub network_error: Option<String>,
 
     /// The session has changes not yet handed to the store.
     pub session_dirty: bool,
@@ -204,6 +210,15 @@ impl AppState {
     pub(crate) fn request_timeout(&self) -> std::time::Duration {
         let typed = std::time::Duration::from_millis(self.default_timeout_ms);
         if typed >= MIN_TIMEOUT { typed } else { rustman_core::run::SendOptions::default().timeout }
+    }
+
+    /// The timeout a request is sent with: its own when it has one of at
+    /// least a second, else the global one.
+    pub(crate) fn timeout_for(&self, own_ms: Option<u64>) -> std::time::Duration {
+        own_ms
+            .map(std::time::Duration::from_millis)
+            .filter(|own| *own >= MIN_TIMEOUT)
+            .unwrap_or_else(|| self.request_timeout())
     }
 
     /// Whether the typed timeout is being replaced by the stock one.
@@ -261,8 +276,22 @@ impl AppState {
         if let Some(client) = self.http_client.get() {
             return Ok(client);
         }
-        let client = crate::services::http::build_client_with(self.tls_options)?;
+        let client = self.build_http_client(&self.network)?;
         Ok(self.http_client.get_or_init(|| client))
+    }
+
+    /// A client for `network` with the current TLS switches. Without network
+    /// settings, TLS switches reqwest rejects fall back to the defaults;
+    /// with them, any problem is an error, so a request never goes out
+    /// without the certificate or proxy it was meant to use.
+    pub(crate) fn build_http_client(
+        &self,
+        network: &crate::state::network::NetworkSettings,
+    ) -> Result<reqwest::Client, String> {
+        if network.is_empty() {
+            return crate::services::http::build_client_with(self.tls_options);
+        }
+        crate::services::http::try_build_client_with(&network.client_options(self.tls_options)?)
     }
 
     /// Drops the cached HTTP client so the next request picks up new

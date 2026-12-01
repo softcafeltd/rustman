@@ -63,11 +63,11 @@ The app makes no network call you didn't ask for. There is no update check and n
 
 - **HTTP through reqwest.** No browser CORS limits. gzip, deflate, brotli and zstd responses are decoded, and the response keeps its real `Content-Encoding`, `Content-Length` and size on the wire. The response header shows how many redirects were followed.
 - **Large responses.** Bodies up to 10 MB are kept; past that, the first 10 MB is shown. The viewer pages through the body, and search covers all of it.
-- **Network & TLS.** Send HTTP/1.1 only, ignore certificate errors (the status bar shows a **TLS checks off** chip while that is on), or force TLS 1.2 or 1.3.
-- **Timeout.** Settings → General → Request timeout applies to every request. The default is 30 s.
+- **Network & TLS.** Send HTTP/1.1 only, ignore certificate errors (the status bar shows a **TLS checks off** chip while that is on), or force TLS 1.2 or 1.3. Trust a private certificate authority, send a client certificate for mutual TLS, set a proxy with a skip list, and clear cookies. Settings that can't be loaded are refused with the reason, and the ones in use stay.
+- **Timeout.** Settings → General → Request timeout applies to every request; a request's own Settings tab can set its own. The default is 30 s.
 - **Auth.** Bearer, Basic, API key (header or query), Cookie, JWT (HS256) and OAuth 2.0 (an access token, or **Get token** for the client credentials and password grants). A request, folder or collection can **inherit** from its parent. Digest, AWS Sigv4, Hawk and NTLM are not supported.
 - **Bodies.** JSON, Text, GraphQL (query and variables), and forms. A form goes out URL-encoded, or as multipart once a field holds a file; the file gets a Content-Type guessed from its extension. A text body is sent as `text/plain` unless you set a `Content-Type`.
-- **Environment variables.** `{{variable}}` from the active environment works in the URL, params, headers, auth fields, form fields, the body and WebSocket URLs. The URL bar shows the expanded URL under the field.
+- **Variables.** `{{variable}}` works in the URL, params, headers, auth fields, form fields, the body and WebSocket URLs, from the active environment, then the collection's variables, then the global variables (Environments → Globals). The URL bar shows the expanded URL, names nothing defines, and completes a `{{` as you type it.
 - **WebSocket.** Type a `ws://` or `wss://` URL and the panel switches to WebSocket mode. Binary frames show as size and hex, and the message list keeps the newest 1,000.
 - **Code editor.** Syntax highlighting and line numbers for the request body and the response, with full text selection.
 - **Scripting.** Pre-request and test scripts in JavaScript with the Postman `pm.*` API. See [Scripting](#scripting).

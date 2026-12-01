@@ -11,6 +11,9 @@ mod response;
 mod transport;
 pub mod websocket;
 
-pub use client::{TlsOptions, TlsPin, build_client_with, try_build_client};
+pub use client::{
+    ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with, try_build_client,
+    try_build_client_with,
+};
 pub use rustman_core::jwt::{make_jwt, make_jwt_at};
 pub use transport::ReqwestTransport;

@@ -1,4 +1,5 @@
 pub mod git;
+pub mod network;
 pub mod response_view;
 pub mod session;
 pub mod sidebar;

@@ -72,6 +72,7 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         tls_http1_only: state.tls_options.http1_only,
         tls_force_tls12: state.tls_options.pin == TlsPin::Tls12,
         tls_force_tls13: state.tls_options.pin == TlsPin::Tls13,
+        network: state.network.clone(),
         auto_check_updates: false,
     }
 }
@@ -116,6 +117,8 @@ pub(crate) fn restore_settings(state: &mut AppState, sess: &AppSession) {
     if let Some(email) = &sess.git_user_email {
         state.git_user_email = email.clone();
     }
+    state.network = sess.network.clone();
+    state.network_draft = sess.network.clone();
     state.tls_options = crate::services::http::TlsOptions {
         accept_invalid_certs: sess.tls_accept_invalid_certs,
         http1_only: sess.tls_http1_only,
@@ -446,5 +449,20 @@ mod autosave_bench {
         let start = Instant::now();
         save_before_exit(&mut state);
         eprintln!("close with a change to save: {:?}", start.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    #[test]
+    fn a_saved_network_setting_comes_back_with_the_session() {
+        let dir = crate::test_support::TempDir::new("network-session");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.network.proxy_url = "http://127.0.0.1:3128".into();
+        let session = super::session_from_state(&state);
+        let mut restored = crate::app::scratch_state(dir.path().to_path_buf());
+        super::restore_settings(&mut restored, &session);
+        assert_eq!(restored.network.proxy_url, "http://127.0.0.1:3128");
+        assert_eq!(restored.network_draft, restored.network);
     }
 }

@@ -128,7 +128,8 @@ pub(crate) fn finish_pre_request(
     scripting::apply_env_changes(state, env, &scripts);
     scripting::save_collection_changes(state, collection_id, &scripts);
     scripting::save_global_changes(state, &scripts);
-    let timeout_ms = u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX);
+    let timeout = state.timeout_for(model.timeout_ms);
+    let timeout_ms = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
     let Some(tab) = state.tabs.get_mut(tab_id) else {
         return Task::none();
     };
@@ -149,7 +150,7 @@ pub(crate) fn finish_pre_request(
             return Task::none();
         }
     };
-    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout()));
+    let runner = Runner::new(ReqwestTransport::new(client), send_options(timeout));
     let Some(tab) = state.tabs.tabs.iter().find(|t| t.id == tab_id) else {
         return Task::none();
     };
@@ -501,6 +502,42 @@ mod tests {
             String::from_utf8_lossy(&raw).into_owned()
         });
         (url, server)
+    }
+
+    #[test]
+    fn a_request_s_own_timeout_is_used_instead_of_the_global_one() {
+        let dir = TempDir::new("send-own-timeout");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.default_timeout_ms = 60_000;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/slow", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            thread::sleep(Duration::from_secs(5));
+            drop(stream);
+        });
+        let tab = state.tabs.active_tab_mut();
+        tab.url = url;
+        tab.timeout_text = "1000".into();
+
+        let started = std::time::Instant::now();
+        let task = send_request(&mut state);
+        complete(&mut state, task);
+
+        assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+        let error = state.tabs.active_tab().response.as_ref().and_then(|r| r.error.clone());
+        assert!(error.is_some(), "the request timed out");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_short_or_missing_own_timeout_falls_back_to_the_global_one() {
+        let dir = TempDir::new("own-timeout-fallback");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.default_timeout_ms = 45_000;
+        assert_eq!(state.timeout_for(None), Duration::from_secs(45));
+        assert_eq!(state.timeout_for(Some(500)), Duration::from_secs(45));
+        assert_eq!(state.timeout_for(Some(2000)), Duration::from_secs(2));
     }
 
     #[test]

@@ -1,6 +1,8 @@
+use std::path::{Path, PathBuf};
+
 use reqwest::redirect::Policy;
 use reqwest::tls::Version;
-use reqwest::{Client, NoProxy, Proxy};
+use reqwest::{Certificate, Client, Identity, NoProxy, Proxy};
 
 const USER_AGENT: &str = concat!("rustman/", env!("CARGO_PKG_VERSION"));
 
@@ -21,6 +23,36 @@ pub struct TlsOptions {
     pub pin: TlsPin,
 }
 
+/// Everything that shapes the HTTP client: TLS behaviour, extra trusted
+/// certificate authorities, a client certificate, and a proxy.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClientOptions {
+    pub tls: TlsOptions,
+    /// A PEM file of certificate authorities trusted on top of the system's.
+    pub ca_pem: Option<PathBuf>,
+    /// A certificate the client presents when a server asks for one.
+    pub client_cert: Option<ClientCert>,
+    /// A proxy for every request, instead of the ones the environment names.
+    pub proxy: Option<ProxyOptions>,
+}
+
+/// A client certificate and its private key, each a PEM file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientCert {
+    pub cert_pem: PathBuf,
+    pub key_pem: PathBuf,
+}
+
+/// A proxy URL, with `user:pass@` before the host when it needs a login,
+/// and the hosts that skip it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyOptions {
+    pub url: String,
+    /// Comma-separated hosts, domains or CIDR ranges sent directly, as in
+    /// `NO_PROXY`. Loopback hosts always are.
+    pub bypass: String,
+}
+
 /// The TLS version the handshake is restricted to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TlsPin {
@@ -38,6 +70,17 @@ pub enum TlsPin {
 /// TLS settings live on the client because it owns the connection pool, so
 /// changing them means building a new one.
 pub fn try_build_client(options: TlsOptions) -> Result<Client, String> {
+    try_build_client_with(&ClientOptions {
+        tls: options,
+        ..ClientOptions::default()
+    })
+}
+
+/// A client for `options`, or why it can't be built: an unreadable or
+/// malformed certificate file, a bad proxy URL, or TLS settings reqwest
+/// rejects. Errors name the file at fault.
+pub fn try_build_client_with(options: &ClientOptions) -> Result<Client, String> {
+    let tls = options.tls;
     // Bodies are decoded in `response::read`, behind the size cap.
     // Redirects are followed in `transport`, which strips what they mustn't
     // carry to another host.
@@ -49,15 +92,15 @@ pub fn try_build_client(options: TlsOptions) -> Result<Client, String> {
         .no_brotli()
         .no_deflate()
         .no_zstd();
-    if options.accept_invalid_certs {
+    if tls.accept_invalid_certs {
         builder = builder
             .danger_accept_invalid_certs(true)
             .danger_accept_invalid_hostnames(true);
     }
-    if options.http1_only {
+    if tls.http1_only {
         builder = builder.http1_only();
     }
-    let pinned = match options.pin {
+    let pinned = match tls.pin {
         TlsPin::Any => None,
         TlsPin::Tls12 => Some(Version::TLS_1_2),
         TlsPin::Tls13 => Some(Version::TLS_1_3),
@@ -65,10 +108,73 @@ pub fn try_build_client(options: TlsOptions) -> Result<Client, String> {
     if let Some(version) = pinned {
         builder = builder.min_tls_version(version).max_tls_version(version);
     }
-    for proxy in env_proxies() {
-        builder = builder.proxy(proxy);
+    if let Some(path) = &options.ca_pem {
+        let certificates = Certificate::from_pem_bundle(&read_pem(path, "certificate authority")?)
+            .map_err(|e| {
+                format!(
+                    "The certificate authority file {} is not valid PEM: {e}",
+                    path.display()
+                )
+            })?;
+        if certificates.is_empty() {
+            return Err(format!(
+                "The certificate authority file {} holds no certificate",
+                path.display()
+            ));
+        }
+        builder = builder.tls_certs_merge(certificates);
+    }
+    if let Some(cert) = &options.client_cert {
+        let mut pem = read_pem(&cert.cert_pem, "client certificate")?;
+        pem.push(b'\n');
+        pem.extend(read_pem(&cert.key_pem, "client key")?);
+        let identity = Identity::from_pem(&pem).map_err(|e| {
+            format!(
+                "The client certificate {} and key {} can't be used: {e}",
+                cert.cert_pem.display(),
+                cert.key_pem.display()
+            )
+        })?;
+        builder = builder.identity(identity);
+    }
+    match &options.proxy {
+        Some(proxy) => builder = builder.proxy(explicit_proxy(proxy)?),
+        None => {
+            for proxy in env_proxies() {
+                builder = builder.proxy(proxy);
+            }
+        }
     }
     builder.build().map_err(|e| e.to_string())
+}
+
+/// The bytes of the PEM file at `path`, or an error naming it as `what`.
+fn read_pem(path: &Path, what: &str) -> Result<Vec<u8>, String> {
+    const LIMIT: u64 = 1024 * 1024;
+    let size = std::fs::metadata(path)
+        .map_err(|e| format!("Can't read the {what} file {}: {e}", path.display()))?
+        .len();
+    if size > LIMIT {
+        return Err(format!(
+            "The {what} file {} is larger than 1 MB",
+            path.display()
+        ));
+    }
+    std::fs::read(path).map_err(|e| format!("Can't read the {what} file {}: {e}", path.display()))
+}
+
+/// The proxy `options` describe, never used for loopback hosts or the
+/// listed bypass hosts.
+fn explicit_proxy(options: &ProxyOptions) -> Result<Proxy, String> {
+    let url = options.url.trim();
+    let proxy = Proxy::all(url).map_err(|e| format!("The proxy URL {url:?} is not valid: {e}"))?;
+    let listed = options.bypass.trim();
+    let bypass = if listed.is_empty() {
+        LOOPBACK.to_owned()
+    } else {
+        format!("{LOOPBACK},{listed}")
+    };
+    Ok(proxy.no_proxy(NoProxy::from_string(&bypass)))
 }
 
 /// The proxies `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (or their
@@ -124,6 +230,73 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/tls")
+            .join(name)
+    }
+
+    #[test]
+    fn a_ca_file_a_client_certificate_and_a_proxy_build() {
+        let options = ClientOptions {
+            ca_pem: Some(fixture("ca.pem")),
+            client_cert: Some(ClientCert {
+                cert_pem: fixture("client.pem"),
+                key_pem: fixture("client.key"),
+            }),
+            proxy: Some(ProxyOptions {
+                url: "http://user:pw@127.0.0.1:3128".into(),
+                bypass: "internal.test, 10.0.0.0/8".into(),
+            }),
+            ..ClientOptions::default()
+        };
+        assert!(try_build_client_with(&options).is_ok());
+    }
+
+    #[test]
+    fn bad_files_and_urls_say_what_is_wrong() {
+        let missing = ClientOptions {
+            ca_pem: Some(fixture("missing.pem")),
+            ..ClientOptions::default()
+        };
+        let error = try_build_client_with(&missing).unwrap_err();
+        assert!(
+            error.starts_with("Can't read the certificate authority file")
+                && error.contains("missing.pem"),
+            "{error}"
+        );
+
+        let key_as_ca = ClientOptions {
+            ca_pem: Some(fixture("client.key")),
+            ..ClientOptions::default()
+        };
+        let error = try_build_client_with(&key_as_ca).unwrap_err();
+        assert!(
+            error.contains("holds no certificate") || error.contains("not valid PEM"),
+            "{error}"
+        );
+
+        let swapped = ClientOptions {
+            client_cert: Some(ClientCert {
+                cert_pem: fixture("client.key"),
+                key_pem: fixture("client.key"),
+            }),
+            ..ClientOptions::default()
+        };
+        let error = try_build_client_with(&swapped).unwrap_err();
+        assert!(error.starts_with("The client certificate"), "{error}");
+
+        let proxy = ClientOptions {
+            proxy: Some(ProxyOptions {
+                url: "not a url".into(),
+                bypass: String::new(),
+            }),
+            ..ClientOptions::default()
+        };
+        let error = try_build_client_with(&proxy).unwrap_err();
+        assert!(error.starts_with("The proxy URL"), "{error}");
     }
 
     #[test]

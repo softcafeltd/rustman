@@ -161,7 +161,6 @@ The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no lite
 ## Rough edges I know about
 
 - **`TabSnapshot::from` copies the request fields by hand.** `RequestTabState::to_request` is the one conversion for sending, saving and history, but the session snapshot still lists every field itself. A new field on `RequestTabState` has to be added there by hand, or it won't survive a restart.
-- **Timeout is global only.** `default_timeout_ms` lives on `AppState`, is editable in Settings → General, and round trips through the session. `request_ops` turns it into the `SendOptions` timeout, and a value under one second means 30 s. `SavedRequest` and the tab have no timeout field. See the roadmap.
 - **The Save dialog always writes a new request.** It mints a fresh id, so saving an already saved tab through the dialog makes a copy and leaves the original where it was. Ctrl/Cmd+S on a saved tab updates it in place.
 - **Startup does work it could defer.** A restored session builds every tab's code editors at boot, including tabs never opened, and the first editor's font fallback search and the syntect setup run on the UI thread.
 
@@ -214,13 +213,13 @@ Browser capture is the harder half: open a browser from the app, record what it 
 
 Map OpenAPI security schemes to auth. Then HAR import, and HAR or OpenAPI export. An in-app collection runner can reuse the CLI's loop.
 
-### 4. Variable scopes
+### 4. Variable scopes (mostly done)
 
-Collection variables, dynamic values like `{{$guid}}` and `{{$timestamp}}`, and path variables exist. Still missing: a global scope, and recursive, deterministic resolution. Flagging unresolved `{{tokens}}` before a send would help.
+Collection variables, globals (the `globals` table, `pm.globals`), dynamic values like `{{$guid}}`, path variables, warnings for undefined `{{names}}` (under the URL bar, over the response, and `rustman-cli --strict`) and `{{` completion exist. Still missing: recursive, deterministic resolution.
 
-### 5. Per-request timeout
+### 5. Per-request timeout (done)
 
-Add a `timeout_ms` to `SavedRequest` and the tab, a control to edit it, and have `request_ops` put it in `SendOptions` in place of the global when set. Low risk and isolated.
+`SavedRequest.timeout_ms`, edited in the request's Settings tab; `AppState::timeout_for` uses it when it is at least a second, else the global `default_timeout_ms`. The CLI does the same per request.
 
 ### 6. Grow the scripting engine
 

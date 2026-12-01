@@ -307,6 +307,8 @@ pub enum RequestMsg {
     Send,
     Abort,
     UnresolvedNoticeDismissed,
+    /// The request's own timeout field, as typed.
+    TimeoutChanged(String),
     /// A `{{name}}` completion was picked for the field being typed in.
     CompletionChosen(String),
     CompletionDismissed,
@@ -763,6 +765,12 @@ pub enum SettingsMsg {
     GlobalTestScriptEdited(iced::widget::text_editor::Action),
     /// Toggle one of the TLS/connection workarounds (issue #40).
     TlsOptionToggled(TlsOption),
+    NetworkEdited(crate::state::network::NetworkField, String),
+    /// Pick a file for a certificate or key field.
+    NetworkBrowse(crate::state::network::NetworkField),
+    NetworkApplied,
+    NetworkReverted,
+    CookiesCleared,
 }
 
 /// The individual TLS/connection settings, for `SettingsMsg::TlsOptionToggled`.

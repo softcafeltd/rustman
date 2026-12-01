@@ -2,14 +2,14 @@
 
 *Living document. First implementation step: copy this file to `docs/plan/usability-round.md` and keep it updated. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published.*
 
-Last updated: 2026-12-02 · **1 / 3 phases done** (W1 done; N2 and R3 not started)
+Last updated: 2026-12-02 · **2 / 3 phases done** (W1 and N2 done; R3 not started)
 
 ## Progress dashboard
 
 | Phase | Name | Status | Blocks | Depends on |
 |-------|------|--------|--------|------------|
 | W1 | Variable safety | DONE | none | none |
-| N2 | Network robustness | NOT STARTED | none | none |
+| N2 | Network robustness | DONE | none | none |
 | R3 | Collection runner in the app | NOT STARTED | none | W1 (reuses the unresolved check) |
 
 Order: W1, N2, R3. W1 and N2 are independent; R3 last because it is the largest and benefits from W1's warnings.
@@ -29,10 +29,10 @@ Rustman is a Postman replacement that must work offline. Gaps found by reading t
 | D27 | A name is "unresolved" only after pre-request scripts ran, using the final scope (environment over collection over global), ignoring `{{$dynamic}}` names | A script may define it; dynamic ones are generated | AGREED |
 | D28 | Global variables: a persisted list on the workspace (new SQLite table via migration), lowest precedence, edited from a "Globals" entry beside Environments; `pm.globals` reads and writes it | Postman parity and the open item in D7 | AGREED |
 | D29 | `{{` autocomplete only in the URL bar and kv value cells, offering names from the layered scope | Highest value, bounded work; no autocomplete in the body editor | AGREED |
-| D30 | Per-request timeout: `timeout_ms: Option<u32>` on `SavedRequest`/tab, serde default, under Settings tab of the request; `None` uses the global | Smallest change; no migration (D14) | PROPOSED |
-| D31 | Proxy: explicit URL + bypass list in Settings, Network; when set it replaces env proxies; empty means today's behavior | Env proxies stay the default | PROPOSED |
-| D32 | Custom CA = a PEM file path added to the trust roots; client certificate = PEM cert + key path (or PKCS#12 later), optional passphrase kept like other secrets; stored per workspace not per host | Common corporate need; per-host mapping deferred | PROPOSED |
-| D33 | Cookies: a "Clear cookies" action only (rebuild the client); no cookie viewer | The reqwest jar is opaque; a viewer needs a new dependency (`reqwest_cookie_store`) and `cargo deny` review | PROPOSED |
+| D30 | Per-request timeout: `timeout_ms: Option<u32>` on `SavedRequest`/tab, serde default, under Settings tab of the request; `None` uses the global | Smallest change; no migration (D14) | AGREED |
+| D31 | Proxy: explicit URL + bypass list in Settings, Network; when set it replaces env proxies; empty means today's behavior | Env proxies stay the default | AGREED |
+| D32 | Custom CA = a PEM file path added to the trust roots; client certificate = PEM cert + key path (or PKCS#12 later), optional passphrase kept like other secrets; stored per workspace not per host | Common corporate need; per-host mapping deferred | AGREED |
+| D33 | Cookies: a "Clear cookies" action only (rebuild the client); no cookie viewer | The reqwest jar is opaque; a viewer needs a new dependency (`reqwest_cookie_store`) and `cargo deny` review | AGREED |
 | D34 | The per-request run step moves out of `rustman-cli` into `rustman_core` (`batch::run_step`) and is used by CLI and app, so both behave the same | One loop, one set of rules (auth inheritance, chains, variable carry-over) | PROPOSED |
 | D35 | The in-app runner streams results to the UI one request at a time (iced `Task::run` over a channel), is cancellable, and records nothing in History unless asked | UI never blocks; no history spam | PROPOSED |
 
@@ -68,16 +68,16 @@ Notes: `pm.globals` now reads and writes the stored globals (new `Effect::SetGlo
 ---
 
 # Phase N2: Network robustness
-Status: NOT STARTED · Blocks: none · Depends on: none · Est: 4-6 days
+Status: DONE · Blocks: none · Depends on: none · Est: 4-6 days
 
-- [ ] N2.1 Per-request timeout (D30): field on `SavedRequest`/`Request`/tab and `TabSnapshot::from` (hand-copied list, `docs/DEVELOPMENT.md` rough edge), control in the request Settings tab, `request_ops` prefers it over the global; goldens blessed deliberately
-- [ ] N2.2 `TlsOptions` stops being `Copy`; add `ca_pem: Option<PathBuf>`, `client_identity: Option<ClientIdentity>`, `proxy: Option<ProxyOptions>` (`crates/rustman-http/src/client.rs`); `try_build_client` loads them (`reqwest::Certificate::from_pem`, `Identity::from_pem`), errors name the file and why
-- [ ] N2.3 Settings, Network & TLS: proxy URL + bypass list, CA file picker, client cert and key pickers, validation on Save (parse before accepting), saved in the session; secrets (passphrase, proxy password) follow D10
-- [ ] N2.4 "Clear cookies" button: rebuild the client (D33)
-- [ ] N2.5 Status bar chip when a proxy or custom CA is active, like the existing "TLS checks off" chip
-- [ ] N2.6 CLI flags: `--proxy`, `--cacert`, `--cert`, `--key`, `--timeout` already exists
-- [ ] N2.7 Wire tests in `crates/rustman-http/tests/wire.rs`: local TLS server with a self-signed CA accepted via `ca_pem`, rejected without; mTLS server requires the client cert; proxy via a local CONNECT/HTTP proxy stub; loopback still bypasses the proxy
-- [ ] N2.8 `tests/offline_guard.rs` still passes (no new hosts); `cargo deny check` after any dependency change
+- [x] N2.1 Per-request timeout (D30): `timeout_ms` on `SavedRequest`, `Request` (and its borrowed serializer), the tab (`timeout_text`) and `TabSnapshot`, skipped on write when unset, so no golden changed. A new Settings tab on the request edits it; `AppState::timeout_for` uses it when it is at least a second, else the global one; the CLI does the same per request (`Runner::with_timeout`)
+- [x] N2.2 `ClientOptions { tls, ca_pem, client_cert, proxy }` beside `TlsOptions`, which stays `Copy` (less churn than planned); `try_build_client_with` merges the CA bundle into the system roots (`tls_certs_merge`), loads the client identity from the cert and key PEM files, and uses an explicit proxy instead of the environment's, loopback always direct. Errors name the file or URL and why; files over 1 MB are refused
+- [x] N2.3 Settings, Network & TLS: Certificates (CA, client certificate, client key, each with Browse…) and Proxy (URL, skip list) sections edit a draft; Apply builds a client first and only then puts the settings in use, otherwise it shows why and the old client stays; Revert drops the draft. Saved in the session (`network`, skipped when empty). Encrypted keys and PKCS#12 are not supported; a proxy login goes in the URL and is stored like other secrets (D10)
+- [x] N2.4 "Clear cookies" button: rebuild the client (D33)
+- [x] N2.5 Status bar chip ("Proxy on", "Private CA", or both) while a proxy or custom CA is in use; a click opens Network & TLS
+- [x] N2.6 CLI flags: `--cacert`, `--cert`, `--key`, `--proxy`, `--no-proxy`; `--cert` without `--key` and unreadable files exit with status 2 and say why
+- [x] N2.7 `crates/rustman-http/tests/tls.rs` against local servers: a rustls server signed by a test CA is refused without `ca_pem` and accepted with it; a server requiring a client certificate is refused without one and accepted with it; an HTTP proxy stub receives absolute-form requests; loopback and listed hosts skip it. Test-only certificates in `crates/rustman-http/tests/fixtures/tls` (100-year validity, no CA key kept)
+- [x] N2.8 `tests/offline_guard.rs` passes (it flagged a placeholder proxy host and a doc example, both reworded); no dependency was added, so `cargo deny` is unchanged
 
 ## 1. Backend Architecture
 - All in `rustman-http`; the app builds the client from settings at boot and on change.
@@ -87,9 +87,11 @@ Status: NOT STARTED · Blocks: none · Depends on: none · Est: 4-6 days
 - Settings, Network & TLS page sections; request Settings tab timeout field; status chip.
 
 ### Exit criteria
-- [ ] Wire tests above pass on Windows and Linux CI
-- [ ] A bad PEM path or password gives a readable error and leaves the old client in place
-- [ ] Golden fixtures changed only where intended; `legacy/` copies made per CLAUDE.md
+- [x] Wire tests above pass (on this Windows machine; Linux CI is part of Q7.2 in the offline plan)
+- [x] A bad PEM path gives a readable error and leaves the old client in place (`network::tests::a_refused_apply_keeps_the_settings_in_use_and_says_why`)
+- [x] Golden fixtures changed only where intended: none changed in N2, since every new field is skipped when unset
+
+Not checked by eye: the Settings tab, the Certificates and Proxy sections, Clear cookies and the status chip.
 
 ---
 

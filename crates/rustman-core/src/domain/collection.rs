@@ -74,6 +74,9 @@ pub struct SavedRequest {
     /// Values for the `:name` segments of the URL path.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_variables: Vec<KeyValue>,
+    /// This request's own timeout in milliseconds; `None` uses the global one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
     pub body: String,
     pub body_type: BodyType,
     /// GraphQL variables as typed (JSON text); the query itself is `body`.
@@ -136,6 +139,7 @@ impl SavedRequest {
             headers: Vec::new(),
             params: Vec::new(),
             path_variables: Vec::new(),
+            timeout_ms: None,
             body: String::new(),
             body_type: BodyType::None,
             graphql_variables: String::new(),

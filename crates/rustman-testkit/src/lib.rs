@@ -204,6 +204,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         pre_request_script: String::new(),
         test_script: String::new(),
         path_variables: Vec::new(),
+        timeout_ms: None,
     }
 }
 
@@ -288,6 +289,7 @@ pub fn full_saved_request() -> SavedRequest {
         pre_request_script: "pm.environment.set(\"started\", String(Date.now()));\n".into(),
         test_script: "pm.test(\"ok\", () => pm.response.to.have.status(200));\n".into(),
         path_variables: Vec::new(),
+        timeout_ms: None,
     }
 }
 

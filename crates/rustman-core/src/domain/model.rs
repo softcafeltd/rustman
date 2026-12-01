@@ -31,6 +31,8 @@ pub struct Request {
     pub url: String,
     pub params: Vec<KeyValue>,
     pub path_variables: Vec<KeyValue>,
+    /// This request's own timeout in milliseconds; `None` uses the global one.
+    pub timeout_ms: Option<u64>,
     pub headers: Vec<KeyValue>,
     pub body: BodySettings,
     pub auth: AuthSettings,
@@ -509,6 +511,7 @@ impl From<SavedRequest> for Request {
             url: r.url,
             params: r.params,
             path_variables: r.path_variables,
+            timeout_ms: r.timeout_ms,
             headers: r.headers,
             body: BodySettings {
                 kind: r.body_type.into(),
@@ -570,6 +573,7 @@ impl From<Request> for SavedRequest {
             headers: r.headers,
             params: r.params,
             path_variables: r.path_variables,
+            timeout_ms: r.timeout_ms,
             body: r.body.text,
             body_type: r.body.kind.into(),
             graphql_variables: r.body.graphql_variables,
@@ -609,6 +613,8 @@ struct SavedRequestRef<'a> {
     params: &'a [KeyValue],
     #[serde(skip_serializing_if = "<[KeyValue]>::is_empty")]
     path_variables: &'a [KeyValue],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout_ms: Option<u64>,
     body: &'a str,
     body_type: BodyType,
     graphql_variables: &'a str,
@@ -645,6 +651,7 @@ impl Serialize for Request {
             headers: &self.headers,
             params: &self.params,
             path_variables: &self.path_variables,
+            timeout_ms: self.timeout_ms,
             body: &body.text,
             body_type: body.kind.into(),
             graphql_variables: &body.graphql_variables,

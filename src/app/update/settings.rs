@@ -29,8 +29,53 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         SettingsMsg::GlobalPreRequestScriptEdited(action) => state.global_pre_request_editor.perform(action),
         SettingsMsg::GlobalTestScriptEdited(action) => state.global_test_editor.perform(action),
         SettingsMsg::TlsOptionToggled(option) => toggle_tls(state, option),
+        SettingsMsg::NetworkEdited(field, text) => {
+            *state.network_draft.field_mut(field) = text;
+            state.network_error = None;
+        }
+        SettingsMsg::NetworkBrowse(field) => return browse(field),
+        SettingsMsg::NetworkApplied => apply_network(state),
+        SettingsMsg::NetworkReverted => {
+            state.network_draft = state.network.clone();
+            state.network_error = None;
+        }
+        SettingsMsg::CookiesCleared => {
+            state.invalidate_http_client();
+            state.status_message = Some("Cookies cleared: the next request starts without any".to_owned());
+        }
     }
     Task::none()
+}
+
+/// Uses the edited network settings once a client builds with them; a
+/// refusal keeps the settings and client in use and says why.
+fn apply_network(state: &mut AppState) {
+    match state.build_http_client(&state.network_draft) {
+        Ok(client) => {
+            state.network = state.network_draft.clone();
+            state.network_error = None;
+            state.http_client = std::cell::OnceCell::from(client);
+        }
+        Err(error) => state.network_error = Some(error),
+    }
+}
+
+fn browse(field: crate::state::network::NetworkField) -> Task<Message> {
+    Task::perform(
+        async {
+            rfd::AsyncFileDialog::new()
+                .add_filter("PEM", &["pem", "crt", "cer", "key"])
+                .add_filter("All files", &["*"])
+                .set_title("Choose a PEM file")
+                .pick_file()
+                .await
+                .map(|file| file.path().display().to_string())
+        },
+        move |picked| match picked {
+            Some(path) => Message::Settings(SettingsMsg::NetworkEdited(field, path)),
+            None => Message::App(crate::message::AppMsg::Noop),
+        },
+    )
 }
 
 fn toggle_tls(state: &mut AppState, option: TlsOption) {

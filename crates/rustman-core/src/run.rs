@@ -144,6 +144,22 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         }
     }
 
+    /// The same runner with `timeout` for the whole exchange.
+    pub fn with_timeout(&self, timeout: Duration) -> Self
+    where
+        T: Clone,
+        C: Clone,
+    {
+        Self {
+            transport: self.transport.clone(),
+            clock: self.clock.clone(),
+            options: SendOptions {
+                timeout,
+                ..self.options
+            },
+        }
+    }
+
     pub async fn execute(&self, request: ResolvedRequest<'_>) -> Execution {
         let start = self.clock.now();
         let outcome = self.transport.send(request, &self.options).await;

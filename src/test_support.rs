@@ -145,6 +145,7 @@ pub fn full_tab() -> TabSnapshot {
         active_request_tab: RequestTab::Scripts,
         active_response_tab: ResponseTab::Tests,
         path_variables: Vec::new(),
+        timeout_ms: None,
     }
 }
 
@@ -180,6 +181,7 @@ pub fn scratch_tab() -> TabSnapshot {
         active_request_tab: RequestTab::default(),
         active_response_tab: ResponseTab::default(),
         path_variables: Vec::new(),
+        timeout_ms: None,
     }
 }
 

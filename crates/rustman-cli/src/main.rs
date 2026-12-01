@@ -8,6 +8,7 @@ mod source;
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::environment::layered_with_globals;
@@ -17,7 +18,9 @@ use rustman_core::script_chain::{Listen, build_chain, variable_pairs};
 use rustman_core::domain::model::Request;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
-use rustman_http::{ReqwestTransport, TlsOptions, try_build_client};
+use rustman_http::{
+    ClientCert, ClientOptions, ProxyOptions, ReqwestTransport, TlsOptions, try_build_client_with,
+};
 #[cfg(feature = "js-scripts")]
 use rustman_js::JsHost as Engine;
 #[cfg(not(feature = "js-scripts"))]
@@ -66,6 +69,43 @@ impl ScriptHost for Scripting {
     }
 }
 
+/// The client `--insecure`, `--cacert`, `--cert`, `--key`, `--proxy` and
+/// `--no-proxy` ask for.
+fn client_options(options: &RunOptions) -> Result<ClientOptions, String> {
+    let client_cert = match (&options.cert, &options.key) {
+        (Some(cert_pem), Some(key_pem)) => Some(ClientCert {
+            cert_pem: cert_pem.clone(),
+            key_pem: key_pem.clone(),
+        }),
+        (None, None) => None,
+        _ => return Err("--cert and --key go together".to_owned()),
+    };
+    Ok(ClientOptions {
+        tls: TlsOptions {
+            accept_invalid_certs: options.insecure,
+            ..TlsOptions::default()
+        },
+        ca_pem: options.cacert.clone(),
+        client_cert,
+        proxy: options.proxy.as_ref().map(|url| ProxyOptions {
+            url: url.clone(),
+            bypass: options.no_proxy.clone(),
+        }),
+    })
+}
+
+/// The runner every request goes through unless it has its own timeout.
+fn runner(options: &RunOptions) -> Result<Runner<ReqwestTransport>, String> {
+    let client = try_build_client_with(&client_options(options)?)?;
+    Ok(Runner::new(
+        ReqwestTransport::new(client),
+        SendOptions {
+            timeout: options.timeout,
+            ..SendOptions::default()
+        },
+    ))
+}
+
 /// Sends the requests in order, reporting each as it finishes, and returns
 /// how many failed.
 fn run(options: &RunOptions) -> Result<usize, String> {
@@ -92,17 +132,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         });
     }
 
-    let client = try_build_client(TlsOptions {
-        accept_invalid_certs: options.insecure,
-        ..TlsOptions::default()
-    })?;
-    let runner = Runner::new(
-        ReqwestTransport::new(client),
-        SendOptions {
-            timeout: options.timeout,
-            ..SendOptions::default()
-        },
-    );
+    let runner = runner(options)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -136,7 +166,18 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         let mut scope = layered_with_globals(&globals, &collection.variables, Some(&env))
             .unwrap_or_else(|| env.clone());
         let before = scope.variables.clone();
-        let run = runtime.block_on(runner.run(&host, &pre, &test, request, Some(&mut scope)));
+        let own_timeout = saved
+            .timeout_ms
+            .map(Duration::from_millis)
+            .filter(|own| *own >= Duration::from_secs(1));
+        let request_runner = own_timeout.map(|own| runner.with_timeout(own));
+        let run = runtime.block_on(request_runner.as_ref().unwrap_or(&runner).run(
+            &host,
+            &pre,
+            &test,
+            request,
+            Some(&mut scope),
+        ));
         apply_script_changes(vars, &run.pre_request.collection_vars);
         apply_script_changes(vars, &run.tests.collection_vars);
         apply_script_changes(&mut globals, &run.pre_request.globals);

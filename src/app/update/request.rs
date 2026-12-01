@@ -795,6 +795,12 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             }
         }
         RequestMsg::UnresolvedNoticeDismissed => tab.sent_unresolved.clear(),
+        RequestMsg::TimeoutChanged(text) => {
+            if text.chars().all(|c| c.is_ascii_digit()) && tab.timeout_text != text {
+                tab.timeout_text = text;
+                tab.modified = true;
+            }
+        }
         RequestMsg::CompletionDismissed => tab.completion = None,
         RequestMsg::CompletionChosen(name) => return complete(state, &name),
         RequestMsg::Abort => {
@@ -2436,5 +2442,25 @@ mod completion_tests {
         assert!(state.tabs.active_tab().completion.is_none());
         let _ = handle(&mut state, RequestMsg::CompletionChosen("token".into()));
         assert_eq!(state.tabs.active_tab().params[0].value, "{{x", "nothing to complete once dismissed");
+    }
+}
+
+#[cfg(test)]
+mod timeout_field_tests {
+    use super::*;
+
+    #[test]
+    fn the_timeout_field_takes_digits_only_and_marks_the_tab_edited() {
+        let dir = crate::test_support::TempDir::new("timeout-field");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.tabs.active_tab_mut().modified = false;
+        let _ = handle(&mut state, RequestMsg::TimeoutChanged("12a".into()));
+        assert_eq!(state.tabs.active_tab().timeout_text, "");
+        assert!(!state.tabs.active_tab().modified);
+        let _ = handle(&mut state, RequestMsg::TimeoutChanged("1500".into()));
+        assert_eq!(state.tabs.active_tab().timeout_text, "1500");
+        assert!(state.tabs.active_tab().modified);
+        state.tabs.active_tab_mut().active_request_tab = crate::message::RequestTab::Settings;
+        std::hint::black_box(crate::ui::layout::view(&state));
     }
 }

@@ -16,6 +16,11 @@ Options:
   --var <KEY=VALUE>  Set a variable, over --env; repeatable
   --timeout <MS>     Timeout per request, in milliseconds [default: 30000]
   --insecure         Accept invalid TLS certificates
+  --cacert <FILE>    Also trust the certificate authorities in this PEM file
+  --cert <FILE>      Send this PEM client certificate (needs --key)
+  --key <FILE>       The client certificate's PEM private key
+  --proxy <URL>      Send every request through this proxy
+  --no-proxy <HOSTS> Comma-separated hosts that skip --proxy
   --no-scripts       Don't run pre-request and test scripts
   --strict           Fail a request that sends a {{variable}} nothing defines
   --json             Print the results as JSON
@@ -31,7 +36,7 @@ nothing could be run.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Command {
-    Run(RunOptions),
+    Run(Box<RunOptions>),
     Help,
     Version,
 }
@@ -44,6 +49,11 @@ pub(crate) struct RunOptions {
     pub(crate) vars: Vec<(String, String)>,
     pub(crate) timeout: Duration,
     pub(crate) insecure: bool,
+    pub(crate) cacert: Option<PathBuf>,
+    pub(crate) cert: Option<PathBuf>,
+    pub(crate) key: Option<PathBuf>,
+    pub(crate) proxy: Option<String>,
+    pub(crate) no_proxy: String,
     pub(crate) scripts: bool,
     pub(crate) strict: bool,
     pub(crate) json: bool,
@@ -53,7 +63,7 @@ pub(crate) struct RunOptions {
 pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
-        Some("run") => parse_run(args).map(Command::Run),
+        Some("run") => parse_run(args).map(|options| Command::Run(Box::new(options))),
         Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("-V" | "--version") => Ok(Command::Version),
         Some(other) => Err(format!("unknown command '{other}'")),
@@ -70,6 +80,11 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         vars: Vec::new(),
         timeout: Duration::from_secs(30),
         insecure: false,
+        cacert: None,
+        cert: None,
+        key: None,
+        proxy: None,
+        no_proxy: String::new(),
         scripts: true,
         strict: false,
         json: false,
@@ -107,6 +122,11 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             }
             "--data-dir" => options.data_dir = Some(PathBuf::from(value()?)),
             "--insecure" => options.insecure = true,
+            "--cacert" => options.cacert = Some(PathBuf::from(value()?)),
+            "--cert" => options.cert = Some(PathBuf::from(value()?)),
+            "--key" => options.key = Some(PathBuf::from(value()?)),
+            "--proxy" => options.proxy = Some(value()?),
+            "--no-proxy" => options.no_proxy = value()?,
             "--no-scripts" => options.scripts = false,
             "--strict" => options.strict = true,
             "--json" => options.json = true,
@@ -128,7 +148,7 @@ mod tests {
             .chain(args.iter().copied())
             .map(str::to_owned);
         match parse(args)? {
-            Command::Run(options) => Ok(options),
+            Command::Run(options) => Ok(*options),
             other => panic!("{other:?}"),
         }
     }
