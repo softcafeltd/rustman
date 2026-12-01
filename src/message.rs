@@ -15,8 +15,6 @@ pub enum Message {
     Settings(SettingsMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
-    #[cfg(feature = "self-update")]
-    Update(UpdateMsg),
     /// Keyboard modifiers changed. Tracked so a Shift+click in a plain
     /// `text_editor` (URL bar, bulk editors, global scripts) can extend the
     /// selection — iced's editor reports clicks without modifiers.
@@ -591,7 +589,6 @@ pub enum AppMsg {
         generation: u64,
         result: HttpResult,
     },
-    OpenUrl(String),
 
     ViewerReady {
         generation: u64,
@@ -663,10 +660,6 @@ pub enum SettingsMsg {
     GlobalTestScriptEdited(iced::widget::text_editor::Action),
     /// Toggle one of the TLS/connection workarounds (issue #40).
     TlsOptionToggled(TlsOption),
-    /// Three taps on the About footer reveal the creator card.
-    CreatorTapped,
-    #[cfg(feature = "self-update")]
-    AutoCheckUpdatesToggled,
 }
 
 /// The individual TLS/connection settings, for `SettingsMsg::TlsOptionToggled`.
@@ -676,26 +669,4 @@ pub enum TlsOption {
     Http1Only,
     ForceTls12,
     ForceTls13,
-}
-
-// ── Auto-update ───────────────────────────────────────────────────────────────
-
-/// Messages for the in-app updater. The enum (and its `Message::Update`
-/// carrier) only exists in builds with the `self-update` feature; in a
-/// package-manager build the whole update flow is compiled out.
-#[cfg(feature = "self-update")]
-#[derive(Debug, Clone)]
-pub enum UpdateMsg {
-    /// Start a background check against GitHub releases.
-    Check,
-    /// Result of a check: `Some` when a newer version exists.
-    Checked(Result<Option<crate::services::update::UpdateInfo>, String>),
-    /// Download + replace the binary.
-    Install,
-    /// Result of an install: the new version on success.
-    Installed(Result<String, String>),
-    /// Hide the update banner.
-    Dismiss,
-    /// Relaunch into the updated binary.
-    Restart,
 }

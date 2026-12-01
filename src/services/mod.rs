@@ -8,8 +8,6 @@ pub mod spreadsheet;
 pub use rustman_formats::{curl, import};
 pub use rustman_git::{repos, vcs};
 pub use rustman_http::websocket;
-#[cfg(feature = "self-update")]
-pub use rustman_update as update;
 
 pub mod http {
     pub use rustman_http::*;

@@ -34,9 +34,6 @@ pub struct Chrome {
     pub strip: StripScroll,
     /// Copy as cURL keeps `{{variables}}` instead of filling them in.
     pub curl_keep_variables: bool,
-    /// Why the last update check failed, for a quiet note in Settings.
-    #[cfg(feature = "self-update")]
-    pub update_check_error: Option<String>,
 }
 
 /// Where the tab strip is scrolled to, as last reported by the strip.
@@ -106,10 +103,6 @@ pub struct AppState {
     pub palette_results: crate::ui::command_palette::Results,
     /// The open Settings page; `None` when Settings is closed.
     pub settings_page: Option<crate::ui::settings::Page>,
-    /// Footer taps toward the creator easter egg (resets on unlock).
-    pub creator_taps: u8,
-    /// Triple-tapped footer: show the hidden creator card.
-    pub creator_unlocked: bool,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
     pub git_log: Vec<crate::services::vcs::CommitInfo>,
@@ -148,15 +141,6 @@ pub struct AppState {
     pub horizontal_layout: bool,
     /// UI zoom level (0.7 – 2.0). Applied via iced scale_factor.
     pub ui_scale: f64,
-    /// Auto-update progress for the banner + settings panel. Absent when the
-    /// `self-update` feature is compiled out (package-manager builds).
-    #[cfg(feature = "self-update")]
-    pub update: UpdateState,
-    /// Check GitHub releases automatically on launch (issue #57). Off means
-    /// zero boot-time network: the manual Check button still works. Absent
-    /// without the `self-update` feature.
-    #[cfg(feature = "self-update")]
-    pub auto_check_updates: bool,
     /// Default request timeout in ms, applied to every request (used to be
     /// configurable per-tab; moved to a single global setting).
     pub default_timeout_ms: u64,
@@ -178,22 +162,6 @@ pub struct AppState {
     pub session_changed_at: std::time::Instant,
     /// Current keyboard modifiers (see `Message::ModifiersChanged`).
     pub keyboard_modifiers: iced::keyboard::Modifiers,
-}
-
-/// State machine for the self-update flow. Only compiled with the
-/// `self-update` feature.
-#[cfg(feature = "self-update")]
-#[derive(Debug, Clone, Default)]
-pub enum UpdateState {
-    #[default]
-    Idle,
-    Checking,
-    Available(crate::services::update::UpdateInfo),
-    Installing,
-    /// Installed `version`; awaiting a restart to take effect.
-    Ready(String),
-    UpToDate,
-    Failed(String),
 }
 
 /// A state booted from an empty data dir, for tests that render views.

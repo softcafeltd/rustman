@@ -13,8 +13,6 @@ mod response;
 mod save_dialog;
 mod settings;
 mod sidebar;
-#[cfg(feature = "self-update")]
-mod updater;
 mod window;
 
 pub(crate) use git::branch_task as git_branch_task;
@@ -169,8 +167,6 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Settings(msg) => settings::handle(state, msg),
         Message::Layout(msg) => handle_layout(state, msg),
         Message::Window(msg) => window::handle(state, msg),
-        #[cfg(feature = "self-update")]
-        Message::Update(msg) => updater::handle(state, msg),
         Message::ModifiersChanged(modifiers) => {
             state.keyboard_modifiers = modifiers;
             Task::none()

@@ -159,7 +159,7 @@ fn body<'a>(state: &'a AppState, t: &'static Tokens, page: Page) -> Element<'a, 
         Page::Network => network::view(state, t),
         Page::Git => git::view(state, t),
         Page::Shortcuts => shortcuts::view(t),
-        Page::About => about::view(state, t),
+        Page::About => about::view(t),
     };
     let divider = container(Space::new().width(HAIRLINE).height(Length::Fill)).style(move |_| container::Style {
         background: Some(Background::Color(t.on_raised.border)),

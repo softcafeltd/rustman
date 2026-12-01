@@ -63,9 +63,6 @@ jobs:
       - name: Build (release)
         run: cargo build --release
 
-      - name: Check distro build (no self-update feature)
-        run: cargo check --workspace --no-default-features --all-targets
-
       - name: Upload binary artefact
         uses: actions/upload-artifact@v4
         with:
@@ -93,12 +90,8 @@ jobs:
       - name: Cache build artefacts
         uses: Swatinem/rust-cache@v2
 
-      # Both feature sets: distro packages build without the updater, and
-      # tests must pass there too.
       - name: Test
         run: cargo test --workspace --all-targets
-      - name: Test (no default features)
-        run: cargo test --workspace --all-targets --no-default-features
 
   lint:
     name: Lint
@@ -110,7 +103,6 @@ jobs:
       LIB_CRATES: >-
         -p rustman-cli -p rustman-core -p rustman-formats -p rustman-git
         -p rustman-http -p rustman-script -p rustman-store -p rustman-testkit
-        -p rustman-update
     steps:
       - uses: actions/checkout@v4
 

@@ -72,11 +72,6 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         tls_http1_only: state.tls_options.http1_only,
         tls_force_tls12: state.tls_options.pin == TlsPin::Tls12,
         tls_force_tls13: state.tls_options.pin == TlsPin::Tls13,
-        // Package-manager builds have no update check, so the persisted
-        // preference is always false there.
-        #[cfg(feature = "self-update")]
-        auto_check_updates: state.auto_check_updates,
-        #[cfg(not(feature = "self-update"))]
         auto_check_updates: false,
     }
 }
@@ -131,10 +126,6 @@ pub(crate) fn restore_settings(state: &mut AppState, sess: &AppSession) {
             _ => TlsPin::Any,
         },
     };
-    #[cfg(feature = "self-update")]
-    {
-        state.auto_check_updates = sess.auto_check_updates;
-    }
 }
 
 fn parse_sidebar_panel(s: &str) -> crate::message::SidebarPanel {
@@ -206,8 +197,6 @@ mod round_trip_tests {
             &mut state,
             Message::Settings(SettingsMsg::TlsOptionToggled(TlsOption::ForceTls13)),
         );
-        #[cfg(feature = "self-update")]
-        send(&mut state, Message::Settings(SettingsMsg::AutoCheckUpdatesToggled));
         state.global_pre_request_editor =
             iced::widget::text_editor::Content::with_text("set(\"a\", 1)");
         state.global_test_editor = iced::widget::text_editor::Content::with_text("assert(true)");
@@ -238,8 +227,6 @@ mod round_trip_tests {
         assert!(restored.tls_options.accept_invalid_certs);
         assert!(restored.tls_options.http1_only);
         assert_eq!(restored.tls_options.pin, TlsPin::Tls13);
-        #[cfg(feature = "self-update")]
-        assert!(restored.auto_check_updates);
         assert_eq!(restored.global_pre_request_editor.text().trim_end(), "set(\"a\", 1)");
         assert_eq!(restored.global_test_editor.text().trim_end(), "assert(true)");
         assert!((restored.ui_scale - 1.1).abs() < 1e-9, "zoom {}", restored.ui_scale);

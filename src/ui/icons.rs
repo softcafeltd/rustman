@@ -132,10 +132,6 @@ pub fn columns<'a>() -> Text<'a> {
 pub fn rows<'a>() -> Text<'a> {
     glyph('\u{e439}')
 }
-#[cfg(feature = "self-update")]
-pub fn update<'a>() -> Text<'a> {
-    glyph('\u{e07b}')
-}
 pub fn chevron_up<'a>() -> Text<'a> {
     glyph('\u{e070}')
 }

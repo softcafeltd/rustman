@@ -61,12 +61,8 @@ pub(super) fn focus_url_bar(state: &mut AppState) -> Task<Message> {
 }
 
 /// Whether the process may end at once once the session is saved: no git
-/// job is writing a working tree and no update is replacing the binary.
+/// job is writing a working tree.
 fn nothing_left_to_write(state: &AppState) -> bool {
-    #[cfg(feature = "self-update")]
-    if matches!(state.update, crate::app::UpdateState::Installing) {
-        return false;
-    }
     !state.git.jobs.is_busy()
 }
 
@@ -232,9 +228,6 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
                 std::process::exit(0);
             }
             return iced::window::close(id);
-        }
-        AppMsg::OpenUrl(url) => {
-            let _ = open::that(url);
         }
         AppMsg::AutoSaveSession => {
             if state.session_changed_at.elapsed() >= AUTOSAVE_PAUSE {

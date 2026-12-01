@@ -25,24 +25,7 @@ pub(crate) fn init() -> (AppState, Task<Message>) {
 
     let state = load(data_dir);
 
-    #[cfg(feature = "self-update")]
-    let update_task = Task::perform(crate::services::update::check(env!("CARGO_PKG_VERSION")), |res| match res {
-        Ok(opt) => Message::Update(crate::message::UpdateMsg::Checked(Ok(opt))),
-        Err(e) => Message::Update(crate::message::UpdateMsg::Checked(Err(e))),
-    });
-
-    // No network at boot unless opted in; the manual Check in Settings runs
-    // its own task. Without `self-update` the package manager delivers updates.
-    #[cfg(feature = "self-update")]
-    let update_check = if state.auto_check_updates {
-        update_task
-    } else {
-        Task::none()
-    };
-    #[cfg(not(feature = "self-update"))]
-    let update_check = Task::none();
     let boot_task = Task::batch([
-        update_check,
         crate::app::update::git_branch_task(&state),
         crate::app::update::git_default_identity_task(),
     ]);
@@ -158,8 +141,6 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         palette_selected: 0,
         palette_results: Default::default(),
         settings_page: None,
-        creator_taps: 0,
-        creator_unlocked: false,
         export_dialog_collection: None,
         save_dialog: None,
         git_log: Vec::new(),
@@ -189,10 +170,6 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         sidebar_width: crate::state::session::default_sidebar_width(),
         horizontal_layout: crate::app::WINDOW_SIZE.width >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH,
         ui_scale: crate::state::session::default_ui_scale(),
-        #[cfg(feature = "self-update")]
-        update: crate::app::UpdateState::Idle,
-        #[cfg(feature = "self-update")]
-        auto_check_updates: false,
         default_timeout_text: "30000".to_owned(),
         default_timeout_ms: 30_000,
         global_pre_request_editor: iced::widget::text_editor::Content::new(),
