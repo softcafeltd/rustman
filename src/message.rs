@@ -69,6 +69,8 @@ pub enum VarCardMsg {
     Closed,
     DraftChanged(String),
     TargetChosen(crate::state::var_card::VarTarget),
+    SecretToggled,
+    RevealToggled,
     Saved,
     EditAll,
 }

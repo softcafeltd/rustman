@@ -7,10 +7,11 @@ use crate::{
     domain::request::{BodyType, FormField, FormFieldType},
     message::{Message, RequestMsg},
     state::tabs::RequestTabState,
-    ui::{icons, theme::Palette},
+    state::var_card::{body_field, form_key_field, form_value_field, graphql_query_field, graphql_variables_field},
+    ui::{icons, request::var_card::Vars, theme::Palette, widgets::var_hover::Overdraw},
 };
 
-pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
+pub fn view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Message> {
     match tab.body_type {
         BodyType::None => container(
             column![
@@ -26,25 +27,29 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .padding([24, 8])
         .into(),
 
-        BodyType::Json | BodyType::Text => tab
-            .body_editor
-            .view()
-            .map(|m| Message::Request(RequestMsg::BodyEdited(m))),
+        BodyType::Json | BodyType::Text => {
+            let editor = tab.body_editor.view().map(|m| Message::Request(RequestMsg::BodyEdited(m)));
+            vars.wrap_editor(editor, body_field(), &tab.body_editor)
+        }
 
-        BodyType::FormData => form_data_view(tab),
+        BodyType::FormData => form_data_view(tab, vars),
 
         BodyType::GraphQL => {
             // Postman's layout: query on top, variables underneath. Both panes
             // are code editors, so both keep their own undo history and the
             // shared gutter/theme look.
-            let query: Element<Message> = tab
-                .body_editor
-                .view()
-                .map(|m| Message::Request(RequestMsg::BodyEdited(m)));
-            let variables: Element<Message> = tab
-                .graphql_variables_editor
-                .view()
-                .map(|m| Message::Request(RequestMsg::GraphQLVariablesEdited(m)));
+            let query: Element<Message> = vars.wrap_editor(
+                tab.body_editor.view().map(|m| Message::Request(RequestMsg::BodyEdited(m))),
+                graphql_query_field(),
+                &tab.body_editor,
+            );
+            let variables: Element<Message> = vars.wrap_editor(
+                tab.graphql_variables_editor
+                    .view()
+                    .map(|m| Message::Request(RequestMsg::GraphQLVariablesEdited(m))),
+                graphql_variables_field(),
+                &tab.graphql_variables_editor,
+            );
 
             column![
                 pane_label("Query"),
@@ -103,6 +108,7 @@ fn preview_actions<'a>(
 /// Height of an expanded form value, in pixels. The page editor scrolls
 /// internally, so the row never grows with the value.
 const FORM_VIEWER_HEIGHT: f32 = 240.0;
+const FORM_TEXT_SIZE: f32 = 12.0;
 
 /// Paged full-value editor under an expanded preview row. Pages reuse the
 /// response viewer's windowing (`page_starts`), and the page itself renders in
@@ -205,7 +211,31 @@ fn pane_label(label: &'static str) -> Element<'static, Message> {
         .into()
 }
 
-fn form_data_view(tab: &RequestTabState) -> Element<'_, Message> {
+fn var_cell<'a>(
+    vars: &Vars<'a>,
+    field_id: String,
+    placeholder: &'static str,
+    value: &'a str,
+    width: Length,
+    on_input: impl Fn(String) -> Message + 'a,
+) -> Element<'a, Message> {
+    let overdraw = Overdraw::default();
+    let cell = crate::ui::request::cell::text_cell(
+        placeholder,
+        value,
+        FORM_TEXT_SIZE,
+        [4, 6],
+        width,
+        Some(overdraw.clone()),
+        on_input,
+    );
+    if !crate::ui::request::cell::is_inline(value) {
+        return cell;
+    }
+    vars.wrap(cell, field_id, vars.text(value, None, FORM_TEXT_SIZE, 6.0, Palette::text(), Some(overdraw)))
+}
+
+fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Message> {
     let fields = &tab.form_fields;
     let mut col = column![].spacing(0);
     for (i, field) in fields.iter().enumerate() {
@@ -262,11 +292,11 @@ fn form_data_view(tab: &RequestTabState) -> Element<'_, Message> {
             .width(Length::Fill)
             .into()
         } else {
-            crate::ui::request::cell::text_cell(
+            var_cell(
+                vars,
+                form_value_field(&field.id),
                 "Value",
                 &field.value,
-                12.0,
-                [4, 6],
                 Length::Fill,
                 move |s| Message::Request(RequestMsg::FormFieldValueChanged(i, s)),
             )
@@ -275,12 +305,12 @@ fn form_data_view(tab: &RequestTabState) -> Element<'_, Message> {
         let row_el = container(
             row![
                 type_btn,
-                crate::ui::request::cell::text_cell(
+                var_cell(
+                    vars,
+                    form_key_field(&field.id),
                     "Key",
                     &field.key,
-                    12.0,
-                    [4, 6],
-                    120,
+                    120.into(),
                     move |s| Message::Request(RequestMsg::FormFieldKeyChanged(i, s)),
                 ),
                 value_widget,

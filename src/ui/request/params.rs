@@ -9,8 +9,9 @@ use crate::ui::components::kv_table::{Actions, Row, kv_table};
 use crate::ui::components::scroll;
 use crate::ui::theme::{SPACE_LG, TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
-use crate::state::var_card::param_field;
-use crate::ui::request::var_card::{Vars, value_text};
+use crate::state::var_card::{param_field, param_key_field};
+use crate::ui::request::var_card::Vars;
+use crate::ui::widgets::var_hover::Overdraw;
 
 const PATH_HEADING: &str = "Path variables: values for the :name segments of the URL.";
 const HELP: &str = "Query parameters stay in sync with the URL. Type ?key=value there, or add a row here.";
@@ -46,18 +47,33 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>, t: &'a Tokens) -> Elem
     let rows = tab
         .params
         .iter()
-        .map(|p| Row {
-            id: p.id.as_str(),
-            enabled: p.enabled,
-            key: p.key.as_str(),
-            value: p.value.as_str(),
-            description: p.description.as_str(),
-            key_locked: false,
-            masked: false,
-            suffix: None,
-            wrap_value: Some(Box::new(move |cell| {
-                vars.wrap(cell, param_field(&p.id), value_text(&p.value))
-            })),
+        .map(|p| {
+            let vars = vars.clone();
+            let key_overdraw = Overdraw::default();
+            let value_overdraw = Overdraw::default();
+            Row {
+                id: p.id.as_str(),
+                enabled: p.enabled,
+                key: p.key.as_str(),
+                value: p.value.as_str(),
+                description: p.description.as_str(),
+                key_locked: false,
+                masked: false,
+                suffix: None,
+                key_overdraw: Some(key_overdraw.clone()),
+                value_overdraw: Some(value_overdraw.clone()),
+                wrap_key: Some(Box::new({
+                    let vars = vars.clone();
+                    move |cell| {
+                        let text = vars.value_text(&p.key, key_overdraw);
+                        vars.wrap(cell, param_key_field(&p.id), text)
+                    }
+                })),
+                wrap_value: Some(Box::new(move |cell| {
+                    let text = vars.value_text(&p.value, value_overdraw);
+                    vars.wrap(cell, param_field(&p.id), text)
+                })),
+            }
         })
         .collect();
     let query = kv_table(t, rows, ACTIONS, "Add parameter", Some(HELP));
@@ -76,6 +92,9 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>, t: &'a Tokens) -> Elem
             key_locked: true,
             masked: false,
             suffix: None,
+            key_overdraw: None,
+            value_overdraw: None,
+            wrap_key: None,
             wrap_value: None,
         })
         .collect();

@@ -1,25 +1,40 @@
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use iced::advanced::text::{self, Paragraph as _, Renderer as _, Span};
 use iced::advanced::widget::{Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::time::Instant;
-use iced::{Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Vector, keyboard, window};
+use iced::{Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Vector, keyboard, window};
 
 use crate::ui::components::menu::{Align, place};
 
+const MASK: char = '\u{2022}';
 const DWELL: Duration = Duration::from_millis(350);
 const GRACE: Duration = Duration::from_millis(300);
 
 type Paragraph = <iced::Renderer as text::Renderer>::Paragraph;
 
-#[derive(Debug, Clone, Copy)]
+pub type Overdraw = Rc<Cell<bool>>;
+
+#[derive(Debug, Clone)]
 pub struct FieldText<'a> {
     pub value: &'a str,
     pub font: Option<Font>,
     pub size: f32,
     pub pad_x: f32,
     pub scrolls: bool,
+    pub masked: bool,
+    pub text_color: Color,
+    pub overdraw: Option<Overdraw>,
+    pub colors: Option<Rc<VariableColors>>,
+}
+
+pub struct Locator<'a> {
+    pub hit: Box<dyn Fn(Point) -> Option<(usize, String)> + 'a>,
+    pub anchor: Box<dyn Fn(usize, &str) -> Option<Rectangle> + 'a>,
 }
 
 pub struct Card<'a, M> {
@@ -38,6 +53,35 @@ pub fn var_hover<'a, M: Clone + 'a>(
     Element::new(VarHover {
         content: content.into(),
         field,
+        locator: None,
+        on_open: Box::new(on_open),
+        card,
+        on_close,
+    })
+}
+
+pub fn var_hover_at<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    locator: Locator<'a>,
+    on_open: impl Fn(String) -> M + 'a,
+    card: Option<Card<'a, M>>,
+    on_close: M,
+) -> Element<'a, M> {
+    let field = FieldText {
+        value: "",
+        font: None,
+        size: 0.0,
+        pad_x: 0.0,
+        scrolls: false,
+        masked: false,
+        text_color: Color::BLACK,
+        overdraw: None,
+        colors: None,
+    };
+    Element::new(VarHover {
+        content: content.into(),
+        field,
+        locator: Some(locator),
         on_open: Box::new(on_open),
         card,
         on_close,
@@ -47,6 +91,7 @@ pub fn var_hover<'a, M: Clone + 'a>(
 struct VarHover<'a, M> {
     content: Element<'a, M>,
     field: FieldText<'a>,
+    locator: Option<Locator<'a>>,
     on_open: Box<dyn Fn(String) -> M + 'a>,
     card: Option<Card<'a, M>>,
     on_close: M,
@@ -58,6 +103,7 @@ struct Shaped {
     font: Font,
     paragraph: Paragraph,
     names: Vec<Option<String>>,
+    colors: Option<Rc<VariableColors>>,
 }
 
 #[derive(Default)]
@@ -93,10 +139,25 @@ impl State {
         let stale = self
             .shaped
             .as_ref()
-            .is_none_or(|s| s.text != field.value || s.size != field.size || s.font != font);
+            .is_none_or(|s| s.text != field.value || s.size != field.size || s.font != font || s.colors != field.colors);
         if stale {
             let parts = segments(field.value);
-            let spans: Vec<Span<'_, (), Font>> = parts.iter().map(|(part, _)| Span::new(*part)).collect();
+            let shown: Vec<String> = parts
+                .iter()
+                .map(|(part, _)| if field.masked { MASK.to_string().repeat(part.chars().count()) } else { (*part).to_owned() })
+                .collect();
+            let spans: Vec<Span<'_, (), Font>> = shown
+                .iter()
+                .zip(&parts)
+                .map(|(shown, (_, name))| {
+                    let span = Span::new(shown.as_str());
+                    match (&field.colors, name) {
+                        (Some(colors), Some(name)) => span.color(colors.color_of(name)),
+                        (Some(_), None) => span.color(field.text_color),
+                        (None, _) => span,
+                    }
+                })
+                .collect();
             let paragraph = Paragraph::with_spans(text::Text {
                 content: &spans[..],
                 bounds: Size::INFINITE,
@@ -114,6 +175,7 @@ impl State {
                 font,
                 paragraph,
                 names: parts.into_iter().map(|(_, name)| name).collect(),
+                colors: field.colors.clone(),
             });
             self.hovered = None;
             self.anchor_span = None;
@@ -130,6 +192,14 @@ impl State {
         let index = shaped.paragraph.hit_span(local)?;
         let name = shaped.names.get(index)?.clone()?;
         Some((index, name))
+    }
+
+    fn wants_overdraw(&self, field: &FieldText<'_>, bounds: Rectangle) -> bool {
+        let Some(shaped) = self.shaped.as_ref().filter(|s| s.text == field.value && s.colors.is_some()) else {
+            return false;
+        };
+        let fits = !field.scrolls || shaped.paragraph.min_width() <= bounds.width - 2.0 * field.pad_x;
+        fits && shaped.names.iter().any(Option::is_some)
     }
 
     fn anchor(&mut self, field: &FieldText<'_>, font: Font, bounds: Rectangle, name: &str) -> Rectangle {
@@ -190,7 +260,14 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+        let node = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        if let (Some(_), Some(overdraw)) = (&self.field.colors, &self.field.overdraw) {
+            let font = self.font(renderer);
+            let state = tree.state.downcast_mut::<State>();
+            state.shape(&self.field, font);
+            overdraw.set(state.wants_overdraw(&self.field, node.bounds()));
+        }
+        node
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
@@ -235,9 +312,10 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
             _ => return,
         };
         let bounds = layout.bounds();
-        let hit = cursor
-            .position_over(bounds)
-            .and_then(|at| state.hit(&self.field, font, bounds, at));
+        let hit = cursor.position_over(bounds).and_then(|at| match &self.locator {
+            Some(locator) => (locator.hit)(Point::new(at.x - bounds.x, at.y - bounds.y)),
+            None => state.hit(&self.field, font, bounds, at),
+        });
         match hit {
             None => {
                 state.hovered = None;
@@ -295,6 +373,16 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         self.content
             .as_widget()
             .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        if self.field.overdraw.as_ref().is_some_and(|overdraw| overdraw.get())
+            && let Some(shaped) = tree.state.downcast_ref::<State>().shaped.as_ref().filter(|s| s.text == self.field.value)
+        {
+            let bounds = layout.bounds();
+            let top = bounds.y + (bounds.height - shaped.paragraph.min_height()) / 2.0;
+            let at = Point::new(bounds.x + self.field.pad_x, top);
+            renderer.with_layer(bounds, |renderer| {
+                renderer.fill_paragraph(&shaped.paragraph, at, self.field.text_color, bounds);
+            });
+        }
     }
 
     fn overlay<'b>(
@@ -315,7 +403,14 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
             .overlay(content_tree, layout, renderer, viewport, translation);
         let card = match (self.card.as_mut(), rest.first_mut()) {
             (Some(card), Some(card_tree)) => {
-                let anchor = state.anchor(&self.field, font, layout.bounds() + translation, card.name);
+                let bounds = layout.bounds() + translation;
+                let anchor = match &self.locator {
+                    Some(locator) => state
+                        .anchor_span
+                        .and_then(|key| (locator.anchor)(key, card.name))
+                        .map_or(bounds, |rect| Rectangle { x: bounds.x + rect.x, y: bounds.y + rect.y, ..rect }),
+                    None => state.anchor(&self.field, font, bounds, card.name),
+                };
                 Some(overlay::Element::new(Box::new(CardOverlay {
                     panel: &mut card.panel,
                     tree: card_tree,
@@ -435,9 +530,38 @@ impl<M: Clone> CardOverlay<'_, '_, M> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VariableColors {
-    pub defined: Vec<String>,
+    pub defined: HashSet<String>,
     pub known: iced::Color,
     pub unknown: iced::Color,
+}
+
+impl VariableColors {
+    pub fn is_known(&self, name: &str) -> bool {
+        rustman_core::dynamic::is_dynamic(name) || self.defined.contains(name)
+    }
+
+    pub fn revision(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let names = self
+            .defined
+            .iter()
+            .map(|name| {
+                let mut hasher = DefaultHasher::new();
+                name.hash(&mut hasher);
+                hasher.finish()
+            })
+            .fold(0u64, |all, one| all ^ one);
+        let mut hasher = DefaultHasher::new();
+        names.hash(&mut hasher);
+        for color in [self.known, self.unknown] {
+            color.into_rgba8().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    pub fn color_of(&self, name: &str) -> Color {
+        if self.is_known(name) { self.known } else { self.unknown }
+    }
 }
 
 pub struct VariableHighlighter {
@@ -468,8 +592,8 @@ impl text::Highlighter for VariableHighlighter {
         rustman_core::template::variable_spans(line)
             .into_iter()
             .map(|(range, name)| {
-                let known = rustman_core::dynamic::is_dynamic(&name) || self.colors.defined.contains(&name);
-                (range, if known { self.colors.known } else { self.colors.unknown })
+                let color = self.colors.color_of(&name);
+                (range, color)
             })
             .collect::<Vec<_>>()
             .into_iter()
@@ -502,7 +626,7 @@ mod tests {
 
     #[test]
     fn the_pointer_finds_the_variable_under_it_and_not_past_the_text() {
-        let field = FieldText { value: "{{base}}/users", font: None, size: 14.0, pad_x: 10.0, scrolls: true };
+        let field = FieldText { value: "{{base}}/users", font: None, size: 14.0, pad_x: 10.0, scrolls: true, masked: false, text_color: Color::BLACK, overdraw: None, colors: None };
         let mut state = State::default();
         let bounds = Rectangle::new(Point::new(100.0, 20.0), Size::new(400.0, 28.0));
         let at = |x: f32| Point::new(bounds.x + field.pad_x + x, bounds.y + 14.0);
@@ -517,10 +641,53 @@ mod tests {
     }
 
     #[test]
+    fn a_field_draws_its_own_text_only_with_colours_a_variable_and_room() {
+        let colors = Rc::new(VariableColors { defined: HashSet::new(), known: Color::BLACK, unknown: Color::WHITE });
+        let field = |value: &'static str| FieldText {
+            value,
+            font: None,
+            size: 14.0,
+            pad_x: 10.0,
+            scrolls: true,
+            masked: false,
+            text_color: Color::BLACK,
+            overdraw: None,
+            colors: Some(colors.clone()),
+        };
+        let bounds = Rectangle::new(Point::new(5.0, 20.0), Size::new(400.0, 28.0));
+        let mut state = State::default();
+        let with_variable = field("a {{x}} b");
+        assert!(!state.wants_overdraw(&with_variable, bounds), "not shaped yet");
+        state.shape(&with_variable, Font::MONOSPACE);
+        assert!(state.wants_overdraw(&with_variable, bounds));
+        let narrow = Rectangle::new(bounds.position(), Size::new(30.0, 28.0));
+        assert!(!state.wants_overdraw(&with_variable, narrow), "scrolled text stays with the input");
+        let plain = field("no variable");
+        state.shape(&plain, Font::MONOSPACE);
+        assert!(!state.wants_overdraw(&plain, bounds));
+        let uncoloured = FieldText { colors: None, ..field("{{x}}") };
+        state.shape(&uncoloured, Font::MONOSPACE);
+        assert!(!state.wants_overdraw(&uncoloured, bounds));
+    }
+
+    #[test]
+    fn a_masked_field_is_hit_tested_on_its_dots() {
+        let field = FieldText { value: "{{pw}}", font: None, size: 14.0, pad_x: 10.0, scrolls: true, masked: true, text_color: Color::BLACK, overdraw: None, colors: None };
+        let mut state = State::default();
+        let bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(400.0, 28.0));
+        assert_eq!(state.hit(&field, Font::DEFAULT, bounds, Point::new(12.0, 14.0)), Some((0, "pw".to_owned())));
+        let width = state.shaped.as_ref().unwrap().paragraph.min_width();
+        let plain = FieldText { masked: false, ..field.clone() };
+        let mut plain_state = State::default();
+        plain_state.hit(&plain, Font::DEFAULT, bounds, Point::new(12.0, 14.0));
+        assert_ne!(width, plain_state.shaped.as_ref().unwrap().paragraph.min_width());
+    }
+
+    #[test]
     fn the_highlighter_marks_defined_and_undefined_variables() {
         use iced::advanced::text::Highlighter as _;
         let (known, unknown) = (iced::Color::BLACK, iced::Color::WHITE);
-        let mut highlighter = VariableHighlighter::new(&VariableColors { defined: vec!["base".to_owned()], known, unknown });
+        let mut highlighter = VariableHighlighter::new(&VariableColors { defined: HashSet::from(["base".to_owned()]), known, unknown });
         let marks: Vec<_> = highlighter.highlight_line("{{base}}/{{missing}}/{{$guid}}").collect();
         assert_eq!(marks, [(0..8, known), (9..20, unknown), (21..30, known)]);
         assert_eq!(highlighter.current_line(), 1);

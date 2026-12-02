@@ -40,6 +40,7 @@ mod clipboard;
 pub mod command;
 mod context_menu;
 mod cursor;
+mod decorations;
 pub(crate) mod cursor_set;
 pub mod folding;
 mod font_metrics;
@@ -59,6 +60,7 @@ mod vim;
 mod wrapping;
 
 pub use context_menu::{ContextMenuEntry, ContextMenuItem};
+pub use decorations::{Decoration, Decorator};
 pub use vim::VimMode;
 
 /// Hidden re-exports for the benchmark harness in `benches/`.
@@ -451,6 +453,8 @@ pub struct CodeEditor {
     pub(crate) horizontal_scrollable_id: Id,
     /// Incremental per-line width index for the horizontal scrollbar.
     pub(crate) max_content_width_cache: RefCell<Option<MaxContentWidthCache>>,
+    pub(crate) decorator: RefCell<Option<Decorator>>,
+    pub(crate) decoration_revision: Cell<u64>,
     /// Current viewport scroll position (Y offset)
     pub(crate) viewport_scroll: f32,
     /// Viewport height (visible area)
@@ -1038,6 +1042,8 @@ impl CodeEditor {
             scrollable_id: Id::unique(),
             horizontal_scrollable_id: Id::unique(),
             max_content_width_cache: RefCell::new(None),
+            decorator: RefCell::new(None),
+            decoration_revision: Cell::new(0),
             viewport_scroll: 0.0,
             viewport_height: 600.0, // Default, will be updated
             viewport_width: 800.0,  // Default, will be updated

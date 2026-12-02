@@ -1,5 +1,6 @@
 use iced::Task;
-use rustman_core::domain::environment::{Scope, lookup, set_current_value};
+use rustman_core::domain::environment::{Scope, lookup, set_current_value_as};
+use rustman_core::domain::variable::VariableKind;
 use rustman_core::store::Change;
 
 use crate::app::AppState;
@@ -27,6 +28,22 @@ pub(super) fn handle(state: &mut AppState, msg: VarCardMsg) -> Task<Message> {
                 && card.targets.contains(&target)
             {
                 card.target = Some(target);
+                card.secret &= card.can_choose_secret();
+            }
+            Task::none()
+        }
+        VarCardMsg::SecretToggled => {
+            if let Some(card) = state.var_card.as_mut()
+                && card.can_choose_secret()
+            {
+                card.secret = !card.secret;
+                card.revealed = false;
+            }
+            Task::none()
+        }
+        VarCardMsg::RevealToggled => {
+            if let Some(card) = state.var_card.as_mut() {
+                card.revealed = !card.revealed;
             }
             Task::none()
         }
@@ -72,6 +89,8 @@ fn open(state: &mut AppState, field: String, name: String) {
         scope: found.scope,
         target: targets.first().copied(),
         targets,
+        secret: found.secret,
+        revealed: false,
     });
 }
 
@@ -93,6 +112,7 @@ fn save(state: &mut AppState) {
         return;
     };
     let value = card.draft;
+    let new_kind = if card.secret { VariableKind::Secret } else { VariableKind::Default };
     match target {
         VarTarget::Environment => {
             if let Some(env) = state.environments.iter_mut().find(|e| e.is_active) {
@@ -104,13 +124,13 @@ fn save(state: &mut AppState) {
         VarTarget::Collection => {
             let id = collection_id(state);
             if let Some(collection) = state.collections.iter_mut().find(|c| Some(&c.id) == id.as_ref()) {
-                set_current_value(&mut collection.variables, &card.name, &value);
+                set_current_value_as(&mut collection.variables, &card.name, &value, new_kind);
                 let changed = collection.clone();
                 state.write(vec![Change::PutCollection(changed)]);
             }
         }
         VarTarget::Globals => {
-            set_current_value(&mut state.globals, &card.name, &value);
+            set_current_value_as(&mut state.globals, &card.name, &value, new_kind);
             state.write(vec![Change::PutGlobals(state.globals.clone())]);
         }
     }
@@ -230,6 +250,51 @@ mod tests {
         send(&mut state, VarCardMsg::Saved);
         assert!(state.globals.iter().any(|v| v.key == "missing" && v.effective_value() == "42"));
         assert!(!state.environments[0].variables.contains_key("missing"));
+    }
+
+    #[test]
+    fn a_secret_can_be_created_for_the_collection_or_globals_but_not_an_environment() {
+        let (mut state, _dir) = state();
+        open(&mut state, "missing");
+        send(&mut state, VarCardMsg::SecretToggled);
+        assert!(!state.var_card.as_ref().unwrap().secret, "environments keep no secret flag");
+        send(&mut state, VarCardMsg::TargetChosen(VarTarget::Globals));
+        send(&mut state, VarCardMsg::SecretToggled);
+        assert!(state.var_card.as_ref().unwrap().masked());
+        std::hint::black_box(crate::ui::layout::view(&state));
+        send(&mut state, VarCardMsg::RevealToggled);
+        assert!(!state.var_card.as_ref().unwrap().masked());
+        send(&mut state, VarCardMsg::DraftChanged("hunter2".into()));
+        send(&mut state, VarCardMsg::Saved);
+        let row = state.globals.iter().find(|v| v.key == "missing").unwrap();
+        assert_eq!((row.kind, row.effective_value()), (VariableKind::Secret, "hunter2"));
+        assert!(row.value.is_empty(), "the shared initial value stays empty");
+        open(&mut state, "missing");
+        let card = state.var_card.clone().unwrap();
+        assert!(card.secret && card.masked(), "an existing secret opens masked");
+    }
+
+    #[test]
+    fn every_pane_builds_with_its_card_open() {
+        use crate::domain::request::BodyType;
+        use crate::message::RequestTab;
+        let (mut state, _dir) = state();
+        let panes = [
+            (RequestTab::Params, BodyType::None, "param:x"),
+            (RequestTab::Headers, BodyType::None, "header_key:x"),
+            (RequestTab::Body, BodyType::Json, "body"),
+            (RequestTab::Body, BodyType::GraphQL, "graphql_query"),
+            (RequestTab::Body, BodyType::GraphQL, "graphql_variables"),
+            (RequestTab::Body, BodyType::FormData, "form_value:x"),
+            (RequestTab::Auth, BodyType::None, "auth:Token"),
+        ];
+        for (request_tab, body_type, field) in panes {
+            let tab = state.tabs.active_tab_mut();
+            tab.active_request_tab = request_tab;
+            tab.body_type = body_type;
+            send(&mut state, VarCardMsg::Opened { field: field.into(), name: "missing".into() });
+            std::hint::black_box(crate::ui::layout::view(&state));
+        }
     }
 
     #[test]

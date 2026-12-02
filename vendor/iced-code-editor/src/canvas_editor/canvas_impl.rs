@@ -402,6 +402,32 @@ struct RenderContext<'a> {
     horizontal_scroll_offset: f32,
 }
 
+fn color_cuts(
+    decorations: &[super::Decoration],
+    start: usize,
+    end: usize,
+    base: Color,
+) -> Vec<(usize, usize, Color)> {
+    let mut cuts = Vec::new();
+    let mut at = start;
+    for decoration in decorations {
+        let from = decoration.start_col.max(at);
+        let to = decoration.end_col.min(end);
+        if from >= to {
+            continue;
+        }
+        if from > at {
+            cuts.push((at, from, base));
+        }
+        cuts.push((from, to, decoration.color));
+        at = to;
+    }
+    if at < end {
+        cuts.push((at, end, base));
+    }
+    cuts
+}
+
 impl CodeEditor {
     /// Draws line numbers and wrap indicators in the gutter area.
     ///
@@ -828,6 +854,7 @@ impl CodeEditor {
                 syntax_set,
             );
 
+            let decorations = self.decorations_for(visual_line.logical_line);
             let mut x_offset =
                 self.text_start_x() - ctx.horizontal_scroll_offset;
             let mut char_pos = 0;
@@ -903,14 +930,39 @@ impl CodeEditor {
                             seg_x += seg_width;
                         }
                     } else {
-                        frame.fill_text(canvas::Text {
-                            content: display_text,
-                            position: Point::new(x_offset, y + 2.0),
-                            color: token_color,
-                            size: ctx.font_size.into(),
-                            font: ctx.font,
-                            ..canvas::Text::default()
-                        });
+                        let cuts = color_cuts(
+                            &decorations,
+                            segment_start,
+                            segment_end,
+                            token_color,
+                        );
+                        let mut piece_x = x_offset;
+                        for (from, to, piece_color) in cuts {
+                            let (piece_start, piece_end) = char_range_to_byte_range(
+                                text,
+                                text_start_offset + (from - segment_start),
+                                text_start_offset + (to - segment_start),
+                            );
+                            let piece = expand_tabs(
+                                &text[piece_start..piece_end],
+                                super::TAB_WIDTH,
+                            )
+                            .into_owned();
+                            let piece_width = measure_text_width(
+                                &piece,
+                                ctx.full_char_width,
+                                ctx.char_width,
+                            );
+                            frame.fill_text(canvas::Text {
+                                content: piece,
+                                position: Point::new(piece_x, y + 2.0),
+                                color: piece_color,
+                                size: ctx.font_size.into(),
+                                font: ctx.font,
+                                ..canvas::Text::default()
+                            });
+                            piece_x += piece_width;
+                        }
                     }
 
                     x_offset += display_width;
@@ -2822,6 +2874,20 @@ mod tests {
     };
     use iced::window::RedrawRequest;
     use std::cmp::Ordering;
+
+    #[test]
+    fn a_token_is_cut_where_a_decoration_recolours_it() {
+        let base = Color::BLACK;
+        let accent = Color::WHITE;
+        let decorations = [crate::canvas_editor::Decoration { start_col: 3, end_col: 6, color: accent }];
+        assert_eq!(
+            color_cuts(&decorations, 0, 10, base),
+            [(0, 3, base), (3, 6, accent), (6, 10, base)]
+        );
+        assert_eq!(color_cuts(&decorations, 4, 10, base), [(4, 6, accent), (6, 10, base)]);
+        assert_eq!(color_cuts(&decorations, 7, 9, base), [(7, 9, base)]);
+        assert_eq!(color_cuts(&[], 2, 5, base), [(2, 5, base)]);
+    }
 
     fn editor_mouse_interaction(
         editor: &CodeEditor,

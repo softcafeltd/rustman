@@ -372,6 +372,11 @@ fn vars<'a>(state: &'a AppState, t: &'a Tokens) -> request::var_card::Vars<'a> {
         card: state.var_card.as_ref(),
         tab_id: state.tabs.active_tab().id.as_str(),
         t,
+        colors: std::rc::Rc::new(crate::ui::widgets::var_hover::VariableColors {
+            defined: state.defined_names(),
+            known: t.accent_text,
+            unknown: t.status.warning,
+        }),
     }
 }
 
@@ -381,7 +386,7 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         RequestTab::Params => request::params::view(tab, vars(state, t), t),
         RequestTab::Settings => request::settings::view(tab, u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX), t),
         RequestTab::Headers => request::headers::view(tab, state.chrome.open_menu, vars(state, t), t),
-        RequestTab::Body => request::body::view(tab),
+        RequestTab::Body => request::body::view(tab, &vars(state, t)),
         RequestTab::Auth => request::auth::view(tab, vars(state, t)),
         RequestTab::Scripts => request::scripts::view(tab),
         RequestTab::WebSocket => request::websocket::view(tab),

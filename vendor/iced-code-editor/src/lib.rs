@@ -252,7 +252,7 @@ pub use canvas_editor::lsp::{
 };
 pub use canvas_editor::{
     ArrowDirection, CodeEditor, CommandHistory, ContextMenuEntry,
-    ContextMenuItem, GutterLayout, IndentStyle, Message, VimMode,
+    ContextMenuItem, Decoration, Decorator, GutterLayout, IndentStyle, Message, VimMode,
 };
 pub use i18n::{Language, Translations};
 pub use theme::{Catalog, Style, StyleFn, TokenColors, from_iced_theme};

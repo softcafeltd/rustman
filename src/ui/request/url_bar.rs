@@ -81,7 +81,7 @@ fn url_field<'a>(
     vars: Vars<'a>,
     t: &'a Tokens,
 ) -> Element<'a, Message> {
-    let defined: Vec<String> = rustman_core::template::variable_spans(&tab.url)
+    let defined: std::collections::HashSet<String> = rustman_core::template::variable_spans(&tab.url)
         .into_iter()
         .map(|(_, name)| name)
         .filter(|name| env.is_some_and(|env| env.variables.contains_key(name)))
@@ -113,6 +113,10 @@ fn url_field<'a>(
             size: TEXT_MD,
             pad_x: SPACE_LG,
             scrolls: false,
+            masked: false,
+            text_color: Color::BLACK,
+            overdraw: None,
+            colors: None,
         },
     );
     let field = container(

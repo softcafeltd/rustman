@@ -251,6 +251,10 @@ impl AppState {
         crate::domain::environment::layered_with_globals(&self.globals, collection_variables, self.active_env())
     }
 
+    pub(crate) fn defined_names(&self) -> std::collections::HashSet<String> {
+        self.effective_env().map(|env| env.variables.into_keys().collect()).unwrap_or_default()
+    }
+
     /// Queues `changes` on the storage thread, as one transaction.
     pub(crate) fn write(&self, changes: Vec<rustman_core::store::Change>) {
         if let Some(store) = &self.store {

@@ -14,7 +14,7 @@ use crate::{
         styles::{self, tip},
         theme::{ICON_SM, Palette, TEXT_CAPTION, TEXT_MD, TEXT_SM},
         request::var_card::Vars,
-        widgets::var_hover::FieldText,
+        widgets::var_hover::{FieldText, Overdraw},
     },
 };
 
@@ -119,7 +119,7 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
 
     let fields: Element<Message> = match &tab.auth_type {
         AuthType::Bearer => column![
-            labeled_input(vars, "Token", "Paste a token", &tab.bearer_token, |s| {
+            labeled_input(&vars, "Token", "Paste a token", &tab.bearer_token, |s| {
                 Message::Request(RequestMsg::BearerTokenChanged(s))
             }),
             hint("Sent as  Authorization: Bearer <token>"),
@@ -135,12 +135,12 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
             };
 
             column![
-                labeled_input(vars, "Username", "Username", &tab.basic_user, |s| {
+                labeled_input(&vars, "Username", "Username", &tab.basic_user, |s| {
                     Message::Request(RequestMsg::BasicUserChanged(s))
                 }),
                 row![
                     labeled_input_secure(
-                        vars,
+                        &vars,
                         "Password",
                         "Password",
                         &tab.basic_pass,
@@ -166,10 +166,10 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
         }
 
         AuthType::ApiKey => column![
-            labeled_input(vars, "Key", "e.g. X-API-Key", &tab.api_key_name, |s| {
+            labeled_input(&vars, "Key", "e.g. X-API-Key", &tab.api_key_name, |s| {
                 Message::Request(RequestMsg::ApiKeyNameChanged(s))
             }),
-            labeled_input(vars, "Value", "Paste the key", &tab.api_key_value, |s| {
+            labeled_input(&vars, "Value", "Paste the key", &tab.api_key_value, |s| {
                 Message::Request(RequestMsg::ApiKeyValueChanged(s))
             }),
             row![
@@ -194,7 +194,7 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
 
         AuthType::Cookie => column![
             labeled_input(
-                vars,
+                &vars,
                 "Cookie",
                 "name=value; other=value",
                 &tab.cookie_string,
@@ -206,10 +206,10 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
         .into(),
 
         AuthType::JwtUser => column![
-            labeled_input(vars, "Subject", "sub claim, e.g. user-42", &tab.jwt_subject, |s| {
+            labeled_input(&vars, "Subject", "sub claim, e.g. user-42", &tab.jwt_subject, |s| {
                 Message::Request(RequestMsg::JwtSubjectChanged(s))
             }),
-            labeled_input(vars, "Secret", "HMAC signing secret", &tab.jwt_secret, |s| {
+            labeled_input(&vars, "Secret", "HMAC signing secret", &tab.jwt_secret, |s| {
                 Message::Request(RequestMsg::JwtSecretChanged(s))
             }),
             row![
@@ -229,7 +229,7 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
         .spacing(6)
         .into(),
 
-        AuthType::OAuth2 => oauth2_fields(tab, vars),
+        AuthType::OAuth2 => oauth2_fields(tab, &vars),
 
         AuthType::Inherit => inherit_notice(),
 
@@ -241,7 +241,7 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
     container(col).padding([12, 14]).width(Length::Fill).into()
 }
 
-fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message> {
+fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Message> {
     let oauth2 = &tab.oauth2;
     let input = |label, placeholder, field| {
         labeled_input(vars, label, placeholder, oauth2_value(oauth2, field), move |s| {
@@ -380,7 +380,7 @@ fn hint(message: &'static str) -> Element<'static, Message> {
 }
 
 fn labeled_input<'a>(
-    vars: Vars<'a>,
+    vars: &Vars<'a>,
     label: &'static str,
     placeholder: &'static str,
     value: &'a str,
@@ -390,26 +390,38 @@ fn labeled_input<'a>(
 }
 
 fn labeled_input_secure<'a>(
-    vars: Vars<'a>,
+    vars: &Vars<'a>,
     label: &'static str,
     placeholder: &'static str,
     value: &'a str,
     secure: bool,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
+    let overdraw = Overdraw::default();
+    let hidden = overdraw.clone();
     let input = text_input(placeholder, value)
         .on_input(on_input)
         .secure(secure)
         .size(TEXT_SM)
         .padding([6, 10])
         .width(Length::Fill)
-        .style(styles::field_input);
+        .style(move |theme, status| {
+            let mut style = styles::field_input(theme, status);
+            if hidden.get() {
+                style.value = iced::Color::TRANSPARENT;
+            }
+            style
+        });
     let hovered = FieldText {
-        value: if secure { "" } else { value },
+        value,
         font: None,
         size: TEXT_SM,
         pad_x: 10.0,
         scrolls: true,
+        masked: secure,
+        text_color: Palette::text(),
+        overdraw: Some(overdraw),
+        colors: Some(vars.colors.clone()),
     };
     row![field_label(label), vars.wrap(input, auth_field(label), hovered)]
     .spacing(8)

@@ -10,6 +10,7 @@ use crate::ui::components::hover_box::hover_box;
 use crate::ui::components::icon_button::IconSize;
 use crate::ui::components::{field, hairline, icon_button, tooltip, vhairline};
 use crate::ui::icons;
+use crate::ui::widgets::var_hover::Overdraw;
 use crate::ui::theme::{
     CONTROL_LG, HAIRLINE, LINE_SM, MONO, line, RADIUS_XS, SPACE_LG, SPACE_MD, TABLE_ROW_HEIGHT, TEXT_SM, Tokens,
     UI_FONT,
@@ -39,6 +40,9 @@ pub struct Row<'a, M> {
     pub masked: bool,
     /// Shown after the value input (a header's value suggestions).
     pub suffix: Option<Element<'a, M>>,
+    pub key_overdraw: Option<Overdraw>,
+    pub value_overdraw: Option<Overdraw>,
+    pub wrap_key: Option<Box<dyn FnOnce(Element<'a, M>) -> Element<'a, M> + 'a>>,
     pub wrap_value: Option<Box<dyn FnOnce(Element<'a, M>) -> Element<'a, M> + 'a>>,
 }
 
@@ -102,12 +106,16 @@ fn data_row<'a, M: Clone + 'a>(t: &'a Tokens, r: Row<'a, M>, a: Actions<M>) -> E
     let key = if r.key_locked {
         read_only_cell(t, r.key)
     } else {
-        cell(t, "Key", r.key, MONO, Some(input_id(id, KvField::Key)), false, move |s| (a.key)(id.to_owned(), s))
+        let key = cell(t, "Key", r.key, MONO, Some(input_id(id, KvField::Key)), false, r.key_overdraw, move |s| (a.key)(id.to_owned(), s));
+        match r.wrap_key {
+            Some(wrap) if crate::ui::request::cell::is_inline(r.key) => wrap(key),
+            _ => key,
+        }
     };
     let description = a.description.map(|on_input| {
-        cell(t, a.description_hint, r.description, UI_FONT, None, r.masked, move |s| on_input(id.to_owned(), s))
+        cell(t, a.description_hint, r.description, UI_FONT, None, r.masked, None, move |s| on_input(id.to_owned(), s))
     });
-    let value = cell(t, "Value", r.value, MONO, Some(input_id(id, KvField::Value)), r.masked, move |s| (a.value)(id.to_owned(), s));
+    let value = cell(t, "Value", r.value, MONO, Some(input_id(id, KvField::Value)), r.masked, r.value_overdraw, move |s| (a.value)(id.to_owned(), s));
     let value = match r.wrap_value {
         Some(wrap) if !r.masked && crate::ui::request::cell::is_inline(r.value) => wrap(value),
         _ => value,
@@ -149,8 +157,8 @@ fn placeholder_row<'a, M: Clone + 'a>(
         columns(
             t,
             Space::new().width(EDGE_CELL).into(),
-            cell(t, placeholder, "", UI_FONT, None, false, move |s| append(KvField::Key, s)),
-            cell(t, "Value", "", UI_FONT, None, false, move |s| append(KvField::Value, s)),
+            cell(t, placeholder, "", UI_FONT, None, false, None, move |s| append(KvField::Key, s)),
+            cell(t, "Value", "", UI_FONT, None, false, None, move |s| append(KvField::Value, s)),
             a.description.map(|_| Space::new().into()),
         ),
     )
@@ -203,6 +211,7 @@ fn cell<'a, M: Clone + 'a>(
     font: Font,
     id: Option<iced::widget::Id>,
     masked: bool,
+    overdraw: Option<Overdraw>,
     on_input: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
     if !masked && !crate::ui::request::cell::is_inline(value) {
@@ -217,7 +226,13 @@ fn cell<'a, M: Clone + 'a>(
         .font(font)
         .size(TEXT_SM)
         .padding([0.0, SPACE_MD])
-        .style(move |_, status| field::cell(t, status))
+        .style(move |_, status| {
+            let mut style = field::cell(t, status);
+            if overdraw.as_ref().is_some_and(|overdraw| overdraw.get()) {
+                style.value = iced::Color::TRANSPARENT;
+            }
+            style
+        })
         .into()
 }
 

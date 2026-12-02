@@ -12,8 +12,9 @@ use crate::ui::components::scroll;
 use crate::ui::icons;
 use crate::ui::theme::{TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
-use crate::state::var_card::header_field;
-use crate::ui::request::var_card::{Vars, value_text};
+use crate::state::var_card::{header_field, header_key_field};
+use crate::ui::request::var_card::Vars;
+use crate::ui::widgets::var_hover::Overdraw;
 
 const CONTENT_TYPE_SUGGESTIONS: &[&str] = &[
     "application/json",
@@ -73,21 +74,36 @@ pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, vars: Vars<
         .headers
         .iter()
         .enumerate()
-        .map(|(i, h)| Row {
-            id: h.id.as_str(),
-            enabled: h.enabled,
-            key: h.key.as_str(),
-            value: h.value.as_str(),
-            description: h.description.as_str(),
-            key_locked: false,
-            masked: false,
-            suffix: h
-                .key
-                .eq_ignore_ascii_case("content-type")
-                .then(|| suggestions(i, &h.id, open_menu == Some(MenuId::HeaderSuggestions(i)), t)),
-            wrap_value: Some(Box::new(move |cell| {
-                vars.wrap(cell, header_field(&h.id), value_text(&h.value))
-            })),
+        .map(|(i, h)| {
+            let vars = vars.clone();
+            let key_overdraw = Overdraw::default();
+            let value_overdraw = Overdraw::default();
+            Row {
+                id: h.id.as_str(),
+                enabled: h.enabled,
+                key: h.key.as_str(),
+                value: h.value.as_str(),
+                description: h.description.as_str(),
+                key_locked: false,
+                masked: false,
+                suffix: h
+                    .key
+                    .eq_ignore_ascii_case("content-type")
+                    .then(|| suggestions(i, &h.id, open_menu == Some(MenuId::HeaderSuggestions(i)), t)),
+                key_overdraw: Some(key_overdraw.clone()),
+                value_overdraw: Some(value_overdraw.clone()),
+                wrap_key: Some(Box::new({
+                    let vars = vars.clone();
+                    move |cell| {
+                        let text = vars.value_text(&h.key, key_overdraw);
+                        vars.wrap(cell, header_key_field(&h.id), text)
+                    }
+                })),
+                wrap_value: Some(Box::new(move |cell| {
+                    let text = vars.value_text(&h.value, value_overdraw);
+                    vars.wrap(cell, header_field(&h.id), text)
+                })),
+            }
         })
         .collect();
     scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add header", Some(HELP))).into()

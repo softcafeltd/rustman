@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::variable::Variable;
+use super::variable::{Variable, VariableKind};
 
 /// A named set of `{{variable}}` values.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +70,7 @@ pub enum Scope {
 pub struct Lookup {
     pub value: Option<String>,
     pub scope: Scope,
+    pub secret: bool,
 }
 
 pub fn lookup(
@@ -84,38 +85,47 @@ pub fn lookup(
         return Lookup {
             value: Some(value.clone()),
             scope: Scope::Environment(environment.name.clone()),
+            secret: false,
         };
     }
     let enabled = |rows: &[Variable]| {
         rows.iter()
             .find(|row| row.enabled && row.key.trim() == name)
-            .map(|row| row.effective_value().to_owned())
+            .map(|row| (row.effective_value().to_owned(), row.kind == VariableKind::Secret))
     };
-    if let Some(value) = enabled(collection_variables) {
+    if let Some((value, secret)) = enabled(collection_variables) {
         return Lookup {
             value: Some(value),
             scope: Scope::Collection,
+            secret,
         };
     }
-    if let Some(value) = enabled(globals) {
+    if let Some((value, secret)) = enabled(globals) {
         return Lookup {
             value: Some(value),
             scope: Scope::Globals,
+            secret,
         };
     }
     if crate::dynamic::is_dynamic(name) {
         return Lookup {
             value: None,
             scope: Scope::Dynamic,
+            secret: false,
         };
     }
     Lookup {
         value: None,
         scope: Scope::Undefined,
+        secret: false,
     }
 }
 
 pub fn set_current_value(variables: &mut Vec<Variable>, name: &str, value: &str) {
+    set_current_value_as(variables, name, value, VariableKind::Default);
+}
+
+pub fn set_current_value_as(variables: &mut Vec<Variable>, name: &str, value: &str, new_kind: VariableKind) {
     match variables.iter_mut().find(|row| row.key.trim() == name) {
         Some(row) => {
             row.current = Some(value.to_owned());
@@ -124,6 +134,7 @@ pub fn set_current_value(variables: &mut Vec<Variable>, name: &str, value: &str)
         None => variables.push(Variable {
             key: name.to_owned(),
             current: Some(value.to_owned()),
+            kind: new_kind,
             ..Variable::new_empty()
         }),
     }
@@ -148,26 +159,39 @@ mod tests {
             found("a"),
             Lookup {
                 value: Some("env".into()),
-                scope: Scope::Environment("env".into())
+                scope: Scope::Environment("env".into()),
+                secret: false
             }
         );
         assert_eq!(
             found("b"),
             Lookup {
                 value: Some("col".into()),
-                scope: Scope::Collection
+                scope: Scope::Collection,
+                secret: false
             }
         );
         assert_eq!(
             found("c"),
             Lookup {
                 value: Some("g".into()),
-                scope: Scope::Globals
+                scope: Scope::Globals,
+                secret: false
             }
         );
         assert_eq!(found("off").scope, Scope::Undefined);
         assert_eq!(found("$guid").scope, Scope::Dynamic);
         assert_eq!(lookup(&globals, &[], None, "b").scope, Scope::Globals);
+    }
+
+    #[test]
+    fn lookup_reports_a_secret_row_and_a_new_row_takes_the_given_kind() {
+        let mut globals = vec![Variable { kind: VariableKind::Secret, ..row("key", "v", true) }];
+        assert!(lookup(&globals, &[], None, "key").secret);
+        set_current_value_as(&mut globals, "fresh", "1", VariableKind::Secret);
+        set_current_value_as(&mut globals, "key", "2", VariableKind::Default);
+        assert_eq!(globals[1].kind, VariableKind::Secret);
+        assert_eq!(globals[0].kind, VariableKind::Secret, "an existing row keeps its kind");
     }
 
     #[test]

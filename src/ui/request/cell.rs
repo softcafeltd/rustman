@@ -40,6 +40,7 @@ pub fn text_cell<'a>(
     size: f32,
     padding: impl Into<iced::Padding>,
     width: impl Into<Length>,
+    overdraw: Option<crate::ui::widgets::var_hover::Overdraw>,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
     if is_inline(value) {
@@ -48,7 +49,13 @@ pub fn text_cell<'a>(
             .size(size)
             .padding(padding)
             .width(width)
-            .style(crate::ui::styles::cell_input)
+            .style(move |theme, status| {
+                let mut style = crate::ui::styles::cell_input(theme, status);
+                if overdraw.as_ref().is_some_and(|overdraw| overdraw.get()) {
+                    style.value = iced::Color::TRANSPARENT;
+                }
+                style
+            })
             .into();
     }
     // Preview path: bounded head line + size. The full value never enters a
