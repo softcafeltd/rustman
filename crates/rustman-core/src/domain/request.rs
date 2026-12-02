@@ -84,6 +84,8 @@ pub enum AuthType {
     JwtUser,
     Cookie,
     OAuth2,
+    Digest,
+    AwsSigV4,
     /// Uses the auth of the enclosing folder, or of the collection.
     Inherit,
 }
@@ -99,6 +101,8 @@ impl AuthType {
             Self::JwtUser => "jwt-user",
             Self::Cookie => "cookie",
             Self::OAuth2 => "oauth2",
+            Self::Digest => "digest",
+            Self::AwsSigV4 => "aws-sigv4",
             Self::Inherit => "inherit",
         }
     }
@@ -116,6 +120,8 @@ impl FromStr for AuthType {
             "jwt-user" => Self::JwtUser,
             "cookie" => Self::Cookie,
             "oauth2" => Self::OAuth2,
+            "digest" => Self::Digest,
+            "aws-sigv4" => Self::AwsSigV4,
             "inherit" => Self::Inherit,
             _ => Self::None,
         })

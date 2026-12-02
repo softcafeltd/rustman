@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use crate::consts::{VIEWER_PAGE_BYTES, VIEWER_PAGE_LINES};
 use crate::domain::{
     collection::SavedRequest,
+    model::{AuthField, AwsSigV4Auth, DigestAuth},
     oauth2::{OAuth2Auth, OAuth2Field},
     request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue},
     response::HttpResponse,
@@ -186,6 +187,8 @@ pub struct RequestTabState {
     pub jwt_subject: String,
     pub jwt_algo: String,
     pub oauth2: OAuth2Auth,
+    pub digest: DigestAuth,
+    pub aws_sigv4: AwsSigV4Auth,
     pub token_fetch: TokenFetch,
     pub pre_request_editor: CodeEditor,
     pub test_editor: CodeEditor,
@@ -300,6 +303,7 @@ pub enum EditKind {
     JwtSubject,
     JwtAlgo,
     OAuth2(OAuth2Field),
+    Auth(AuthField),
 }
 
 /// A restorable checkpoint of the text-editable request fields. The body is
@@ -325,6 +329,8 @@ pub struct EditSnapshot {
     jwt_subject: String,
     jwt_algo: String,
     oauth2: OAuth2Auth,
+    digest: DigestAuth,
+    aws_sigv4: AwsSigV4Auth,
     body: Option<Box<BodySnapshot>>,
 }
 
@@ -352,7 +358,7 @@ impl EditSnapshot {
                 .sum();
             b.text.len() + b.graphql_variables.len() + form
         });
-        fields.iter().map(|f| f.len()).sum::<usize>() + self.oauth2.text_bytes() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
+        fields.iter().map(|f| f.len()).sum::<usize>() + self.oauth2.text_bytes() + self.digest.user.len() + self.digest.pass.len() + self.aws_sigv4.text_bytes() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
     }
 }
 
@@ -381,6 +387,20 @@ pub struct StripLabel {
 }
 
 impl RequestTabState {
+    /// The text of a Digest or AWS Signature field.
+    pub fn auth_slot(&mut self, field: AuthField) -> Option<&mut String> {
+        Some(match field {
+            AuthField::DigestUser => &mut self.digest.user,
+            AuthField::DigestPass => &mut self.digest.pass,
+            AuthField::AwsAccessKey => &mut self.aws_sigv4.access_key,
+            AuthField::AwsSecretKey => &mut self.aws_sigv4.secret_key,
+            AuthField::AwsSessionToken => &mut self.aws_sigv4.session_token,
+            AuthField::AwsRegion => &mut self.aws_sigv4.region,
+            AuthField::AwsService => &mut self.aws_sigv4.service,
+            _ => return None,
+        })
+    }
+
     /// The tab as a request: the one conversion from editor state to the
     /// model. Identity is the tab's own; saving sets the collection.
     pub fn to_request(&self) -> rustman_core::domain::model::Request {
@@ -426,6 +446,8 @@ impl RequestTabState {
                     subject: self.jwt_subject.clone(),
                 },
                 oauth2: self.oauth2.clone(),
+                digest: self.digest.clone(),
+                aws_sigv4: self.aws_sigv4.clone(),
             },
             script_cookies: self.cookies.clone(),
             scripts: Scripts {
@@ -493,6 +515,8 @@ impl RequestTabState {
             jwt_subject: String::new(),
             jwt_algo: "HS256".to_owned(),
             oauth2: OAuth2Auth::default(),
+            digest: DigestAuth::default(),
+            aws_sigv4: AwsSigV4Auth::default(),
             token_fetch: TokenFetch::Idle,
             pre_request_editor: make_code_editor(text.pre_request_script, "js"),
             test_editor: make_code_editor(text.test_script, "js"),
@@ -568,6 +592,8 @@ impl RequestTabState {
             jwt_subject: self.jwt_subject.clone(),
             jwt_algo: self.jwt_algo.clone(),
             oauth2: self.oauth2.clone(),
+            digest: self.digest.clone(),
+            aws_sigv4: self.aws_sigv4.clone(),
             body: None,
         }
     }
@@ -595,6 +621,8 @@ impl RequestTabState {
             jwt_subject: replace(&mut self.jwt_subject, s.jwt_subject),
             jwt_algo: replace(&mut self.jwt_algo, s.jwt_algo),
             oauth2: replace(&mut self.oauth2, s.oauth2),
+            digest: replace(&mut self.digest, s.digest),
+            aws_sigv4: replace(&mut self.aws_sigv4, s.aws_sigv4),
             body,
         };
         self.url_editor = text_editor::Content::with_text(&self.url);
@@ -865,6 +893,8 @@ impl RequestTabState {
             jwt_subject: req.jwt_subject.clone(),
             jwt_algo: req.jwt_algo.clone(),
             oauth2: req.oauth2.clone(),
+            digest: req.digest.clone(),
+            aws_sigv4: req.aws_sigv4.clone(),
             checks: req.checks.clone(),
             saved_as: Some((req.collection_id.clone(), req.id.clone())),
             ..Self::from_parts(EditorText {
@@ -945,6 +975,8 @@ impl RequestTabState {
             jwt_subject: snap.jwt_subject,
             jwt_algo: snap.jwt_algo,
             oauth2: snap.oauth2,
+            digest: snap.digest,
+            aws_sigv4: snap.aws_sigv4,
             checks: snap.checks,
             saved_as: snap.saved_as,
             active_request_tab: snap.active_request_tab,
@@ -1447,6 +1479,10 @@ pub struct TabSnapshot {
     pub jwt_algo: String,
     #[serde(default, skip_serializing_if = "OAuth2Auth::is_default")]
     pub oauth2: OAuth2Auth,
+    #[serde(default, skip_serializing_if = "DigestAuth::is_default")]
+    pub digest: DigestAuth,
+    #[serde(default, skip_serializing_if = "AwsSigV4Auth::is_default")]
+    pub aws_sigv4: AwsSigV4Auth,
     pub pre_request_script: String,
     pub test_script: String,
     #[serde(default, skip_serializing_if = "rustman_core::checks::Checks::is_empty")]
@@ -1490,6 +1526,8 @@ impl From<&RequestTabState> for TabSnapshot {
             jwt_subject: t.jwt_subject.clone(),
             jwt_algo: t.jwt_algo.clone(),
             oauth2: t.oauth2.clone(),
+            digest: t.digest.clone(),
+            aws_sigv4: t.aws_sigv4.clone(),
             pre_request_script: t.pre_request_editor.content(),
             test_script: t.test_editor.content(),
             checks: t.checks.clone(),

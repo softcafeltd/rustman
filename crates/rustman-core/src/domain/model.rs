@@ -119,6 +119,8 @@ pub enum AuthKind {
     Cookie,
     Jwt,
     OAuth2,
+    Digest,
+    AwsSigV4,
     Inherit,
 }
 
@@ -133,6 +135,10 @@ pub struct AuthSettings {
     pub cookie: CookieAuth,
     pub jwt: JwtAuth,
     pub oauth2: OAuth2Auth,
+    #[serde(skip_serializing_if = "DigestAuth::is_default")]
+    pub digest: DigestAuth,
+    #[serde(skip_serializing_if = "AwsSigV4Auth::is_default")]
+    pub aws_sigv4: AwsSigV4Auth,
 }
 
 /// HTTP Basic credentials.
@@ -173,6 +179,49 @@ pub struct CookieAuth {
     pub cookies: String,
 }
 
+/// Credentials for HTTP Digest, which the server challenges for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DigestAuth {
+    pub user: String,
+    pub pass: String,
+}
+
+impl DigestAuth {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// What AWS Signature Version 4 signs with. `session_token` is for
+/// temporary credentials and may be empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwsSigV4Auth {
+    pub access_key: String,
+    pub secret_key: String,
+    pub session_token: String,
+    pub region: String,
+    pub service: String,
+}
+
+impl AwsSigV4Auth {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn text_bytes(&self) -> usize {
+        [
+            &self.access_key,
+            &self.secret_key,
+            &self.session_token,
+            &self.region,
+            &self.service,
+        ]
+        .iter()
+        .map(|field| field.len())
+        .sum()
+    }
+}
+
 /// An HS256 token signed with `secret` for `subject` when sent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JwtAuth {
@@ -207,6 +256,19 @@ pub enum Auth<S> {
         prefix: S,
         token: S,
     },
+    /// Answers the server's `WWW-Authenticate: Digest` challenge.
+    Digest {
+        user: S,
+        pass: S,
+    },
+    /// Signs the request with AWS Signature Version 4 when it is sent.
+    AwsSigV4 {
+        access_key: S,
+        secret_key: S,
+        session_token: S,
+        region: S,
+        service: S,
+    },
 }
 
 impl<S> Auth<S> {
@@ -240,6 +302,23 @@ impl<S> Auth<S> {
                 prefix: f(prefix),
                 token: f(token),
             },
+            Self::Digest { user, pass } => Auth::Digest {
+                user: f(user),
+                pass: f(pass),
+            },
+            Self::AwsSigV4 {
+                access_key,
+                secret_key,
+                session_token,
+                region,
+                service,
+            } => Auth::AwsSigV4 {
+                access_key: f(access_key),
+                secret_key: f(secret_key),
+                session_token: f(session_token),
+                region: f(region),
+                service: f(service),
+            },
         }
     }
 }
@@ -255,6 +334,13 @@ pub enum AuthField {
     JwtSubject,
     JwtSecret,
     OAuth2(super::oauth2::OAuth2Field),
+    DigestUser,
+    DigestPass,
+    AwsAccessKey,
+    AwsSecretKey,
+    AwsSessionToken,
+    AwsRegion,
+    AwsService,
 }
 
 impl AuthSettings {
@@ -268,6 +354,13 @@ impl AuthSettings {
             AuthField::JwtSubject => &mut self.jwt.subject,
             AuthField::JwtSecret => &mut self.jwt.secret,
             AuthField::OAuth2(field) => self.oauth2.field_mut(field),
+            AuthField::DigestUser => &mut self.digest.user,
+            AuthField::DigestPass => &mut self.digest.pass,
+            AuthField::AwsAccessKey => &mut self.aws_sigv4.access_key,
+            AuthField::AwsSecretKey => &mut self.aws_sigv4.secret_key,
+            AuthField::AwsSessionToken => &mut self.aws_sigv4.session_token,
+            AuthField::AwsRegion => &mut self.aws_sigv4.region,
+            AuthField::AwsService => &mut self.aws_sigv4.service,
         }
     }
 
@@ -313,6 +406,8 @@ impl AuthSettings {
                 jwt_subject: &self.jwt.subject,
                 oauth2_prefix: &self.oauth2.header_prefix,
                 oauth2_token: &self.oauth2.access_token,
+                digest: &self.digest,
+                aws: &self.aws_sigv4,
             },
         )
     }
@@ -332,6 +427,8 @@ struct AuthFields<'a> {
     jwt_subject: &'a str,
     oauth2_prefix: &'a str,
     oauth2_token: &'a str,
+    digest: &'a DigestAuth,
+    aws: &'a AwsSigV4Auth,
 }
 
 fn select_auth(kind: AuthKind, f: AuthFields<'_>) -> Auth<&str> {
@@ -350,6 +447,17 @@ fn select_auth(kind: AuthKind, f: AuthFields<'_>) -> Auth<&str> {
             name: f.key_name,
             value: f.key_value,
             location: f.key_location,
+        },
+        AuthKind::Digest => Auth::Digest {
+            user: &f.digest.user,
+            pass: &f.digest.pass,
+        },
+        AuthKind::AwsSigV4 => Auth::AwsSigV4 {
+            access_key: &f.aws.access_key,
+            secret_key: &f.aws.secret_key,
+            session_token: &f.aws.session_token,
+            region: &f.aws.region,
+            service: &f.aws.service,
         },
         AuthKind::Cookie => Auth::Cookie { cookies: f.cookies },
         AuthKind::Jwt => Auth::Jwt {
@@ -376,6 +484,8 @@ impl SavedRequest {
                 jwt_subject: &self.jwt_subject,
                 oauth2_prefix: &self.oauth2.header_prefix,
                 oauth2_token: &self.oauth2.access_token,
+                digest: &self.digest,
+                aws: &self.aws_sigv4,
             },
         )
     }
@@ -404,6 +514,8 @@ impl SavedRequest {
                 subject: self.jwt_subject.clone(),
             },
             oauth2: self.oauth2.clone(),
+            digest: self.digest.clone(),
+            aws_sigv4: self.aws_sigv4.clone(),
         }
     }
 
@@ -420,6 +532,8 @@ impl SavedRequest {
         self.jwt_secret = auth.jwt.secret;
         self.jwt_subject = auth.jwt.subject;
         self.oauth2 = auth.oauth2;
+        self.digest = auth.digest;
+        self.aws_sigv4 = auth.aws_sigv4;
     }
 
     /// The body of the active kind; see [`BodySettings::effective`].
@@ -443,6 +557,8 @@ impl Default for AuthSettings {
             cookie: CookieAuth::default(),
             jwt: JwtAuth::default(),
             oauth2: OAuth2Auth::default(),
+            digest: DigestAuth::default(),
+            aws_sigv4: AwsSigV4Auth::default(),
         }
     }
 }
@@ -481,6 +597,8 @@ impl From<AuthType> for AuthKind {
             AuthType::Cookie => Self::Cookie,
             AuthType::JwtUser => Self::Jwt,
             AuthType::OAuth2 => Self::OAuth2,
+            AuthType::Digest => Self::Digest,
+            AuthType::AwsSigV4 => Self::AwsSigV4,
             AuthType::Inherit => Self::Inherit,
         }
     }
@@ -496,6 +614,8 @@ impl From<AuthKind> for AuthType {
             AuthKind::Cookie => Self::Cookie,
             AuthKind::Jwt => Self::JwtUser,
             AuthKind::OAuth2 => Self::OAuth2,
+            AuthKind::Digest => Self::Digest,
+            AuthKind::AwsSigV4 => Self::AwsSigV4,
             AuthKind::Inherit => Self::Inherit,
         }
     }
@@ -543,6 +663,8 @@ impl From<SavedRequest> for Request {
                     subject: r.jwt_subject,
                 },
                 oauth2: r.oauth2,
+                digest: r.digest,
+                aws_sigv4: r.aws_sigv4,
             },
             script_cookies: r.cookies,
             scripts: Scripts {
@@ -564,6 +686,8 @@ impl From<Request> for SavedRequest {
             cookie,
             jwt,
             oauth2,
+            digest,
+            aws_sigv4,
         } = r.auth;
         Self {
             id: r.id.into(),
@@ -594,6 +718,8 @@ impl From<Request> for SavedRequest {
             jwt_subject: jwt.subject,
             jwt_algo: JWT_ALGO.to_owned(),
             oauth2,
+            digest,
+            aws_sigv4,
             pre_request_script: r.scripts.pre_request,
             test_script: r.scripts.test,
             checks: r.checks,
@@ -637,6 +763,10 @@ struct SavedRequestRef<'a> {
     jwt_algo: &'a str,
     #[serde(skip_serializing_if = "OAuth2Auth::is_default")]
     oauth2: &'a OAuth2Auth,
+    #[serde(skip_serializing_if = "DigestAuth::is_default")]
+    digest: &'a DigestAuth,
+    #[serde(skip_serializing_if = "AwsSigV4Auth::is_default")]
+    aws_sigv4: &'a AwsSigV4Auth,
     pre_request_script: &'a str,
     test_script: &'a str,
     #[serde(skip_serializing_if = "Checks::is_empty")]
@@ -675,6 +805,8 @@ impl Serialize for Request {
             jwt_subject: &auth.jwt.subject,
             jwt_algo: JWT_ALGO,
             oauth2: &auth.oauth2,
+            digest: &auth.digest,
+            aws_sigv4: &auth.aws_sigv4,
             pre_request_script: &self.scripts.pre_request,
             test_script: &self.scripts.test,
             checks: &self.checks,
@@ -711,6 +843,17 @@ mod tests {
                 header_prefix: "Token".into(),
                 access_token: "o".into(),
                 ..OAuth2Auth::default()
+            },
+            digest: DigestAuth {
+                user: "du".into(),
+                pass: "dp".into(),
+            },
+            aws_sigv4: AwsSigV4Auth {
+                access_key: "ak".into(),
+                secret_key: "sk".into(),
+                session_token: "st".into(),
+                region: "eu-west-1".into(),
+                service: "s3".into(),
             },
         }
     }
@@ -749,6 +892,23 @@ mod tests {
                 Auth::OAuth2 {
                     prefix: "Token",
                     token: "o",
+                },
+            ),
+            (
+                AuthKind::Digest,
+                Auth::Digest {
+                    user: "du",
+                    pass: "dp",
+                },
+            ),
+            (
+                AuthKind::AwsSigV4,
+                Auth::AwsSigV4 {
+                    access_key: "ak",
+                    secret_key: "sk",
+                    session_token: "st",
+                    region: "eu-west-1",
+                    service: "s3",
                 },
             ),
             (AuthKind::Inherit, Auth::None),

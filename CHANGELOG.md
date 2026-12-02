@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Digest and AWS Signature Version 4 auth, on requests, folders and collections: the Digest answer (MD5, MD5-sess, SHA-256, SHA-256-sess, `auth` and `auth-int`) is built when the server challenges, and SigV4 signs the final request with the time of sending, checked against the RFC 2617, RFC 7616 and AWS test vectors. They import and export as Postman `digest` and `awsv4`, export as cURL `--digest` and `--aws-sigv4`, and their secrets stay out of Git.
 - Data-driven runs: a CSV or JSON data file in the collection runner and `rustman-cli run --data FILE -n COUNT`. Each row's columns are variables for that pass, and `pm.iterationData`, `pm.info.iteration` and `pm.info.iterationCount` read them in scripts.
 - Code generation (Ctrl/Cmd+Shift+E, the request menu, the command palette): the request as JavaScript (fetch, axios), Python, Go, Rust, Java, C#, PHP or cURL, with auth, form and multipart bodies, and **Keep {{variables}}**.
 - No-code checks and "save from response" rows on every request (Checks tab). They run natively in the app, the runner and `rustman-cli`, work with scripts off, and export to Postman as a generated test script.

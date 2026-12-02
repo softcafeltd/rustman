@@ -27,6 +27,7 @@ Static review of the app, the workspace crates and the two vendored dependencies
 | F15 | Script sandbox | The current scripting language has no file, network or process access, caps string length and nesting depth. The JavaScript engine planned in phase J5 needs its own limits (task J5.8). | Info | Verified for current engine |
 | F16 | Opening files | `open::that` hands a saved response file to the OS default application. Local only, user initiated. | Low | Accepted |
 | F17 | Collection variables | Collection variable values are saved with the collection, so they are included in Git commits and exports, unlike auth fields. Dynamic variables (`{{$guid}}` and similar) are generated locally. | Low | Accepted: matches Postman; keep secrets in an environment (not committed) |
+| F18 | Digest and AWS Signature auth | Both are computed inside the transport (`crates/rustman-http/src/digest.rs`, `sigv4.rs`) from the request's own fields and sent only to the URL the user entered: Digest sends one retry to that same URL after its 401, SigV4 adds headers to the request being sent. No new host, no new dependency (`hmac`, `md-5` and `sha2` were already in the tree). Their secrets are stripped from Git and exports like the other credentials. | None | Verified |
 
 ## Decision: secrets at rest (S1.7)
 

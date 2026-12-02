@@ -5271,14 +5271,18 @@ dependencies = [
  "async-compression",
  "base64 0.23.0",
  "futures-util",
+ "hmac",
  "http",
+ "md-5",
  "reqwest",
  "rustls",
  "rustman-core",
+ "sha2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]

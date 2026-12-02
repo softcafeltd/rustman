@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::AuthSettings;
 use crate::checks::Checks;
+use super::model::{AwsSigV4Auth, DigestAuth};
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
@@ -101,6 +102,10 @@ pub struct SavedRequest {
     pub jwt_algo: String,
     #[serde(default, skip_serializing_if = "OAuth2Auth::is_default")]
     pub oauth2: OAuth2Auth,
+    #[serde(default, skip_serializing_if = "DigestAuth::is_default")]
+    pub digest: DigestAuth,
+    #[serde(default, skip_serializing_if = "AwsSigV4Auth::is_default")]
+    pub aws_sigv4: AwsSigV4Auth,
     pub pre_request_script: String,
     pub test_script: String,
     #[serde(default, skip_serializing_if = "Checks::is_empty")]
@@ -160,6 +165,8 @@ impl SavedRequest {
             jwt_subject: String::new(),
             jwt_algo: default_jwt_algo(),
             oauth2: OAuth2Auth::default(),
+            digest: DigestAuth::default(),
+            aws_sigv4: AwsSigV4Auth::default(),
             pre_request_script: String::new(),
             test_script: String::new(),
             checks: Checks::default(),

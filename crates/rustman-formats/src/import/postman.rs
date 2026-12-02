@@ -382,6 +382,8 @@ struct PostmanAuth {
     apikey: Option<AuthSettings>,
     jwt: Option<AuthSettings>,
     oauth2: Option<AuthSettings>,
+    digest: Option<AuthSettings>,
+    awsv4: Option<AuthSettings>,
 }
 
 /// One scheme's settings: v2.1 writes a `[{"key", "value"}]` list, v2.0 a
@@ -856,7 +858,7 @@ impl ParsedAuth {
     }
 
     /// `auth` as Rustman sends it, or `None` for a scheme it can't send
-    /// (digest, awsv4, …).
+    /// (hawk, ntlm, …).
     fn from_postman(auth: &PostmanAuth) -> Option<Self> {
         let setting = |settings: &Option<AuthSettings>, key: &str| {
             settings
@@ -885,6 +887,19 @@ impl ParsedAuth {
                 } else {
                     ApiKeyLocation::Header
                 };
+            }
+            "digest" => {
+                settings.active = AuthKind::Digest;
+                settings.digest.user = setting(&auth.digest, "username");
+                settings.digest.pass = setting(&auth.digest, "password");
+            }
+            "awsv4" => {
+                settings.active = AuthKind::AwsSigV4;
+                settings.aws_sigv4.access_key = setting(&auth.awsv4, "accessKey");
+                settings.aws_sigv4.secret_key = setting(&auth.awsv4, "secretKey");
+                settings.aws_sigv4.session_token = setting(&auth.awsv4, "sessionToken");
+                settings.aws_sigv4.region = setting(&auth.awsv4, "region");
+                settings.aws_sigv4.service = setting(&auth.awsv4, "service");
             }
             "jwt" => return jwt_from_postman(auth.jwt.as_ref()).map(Self::new),
             "oauth2" => return oauth2_from_postman(auth.oauth2.as_ref()),
@@ -1278,6 +1293,23 @@ fn export_auth(auth: &RequestAuth) -> Value {
                 setting("key", &auth.api_key.name),
                 setting("value", &auth.api_key.value),
                 setting("in", auth.api_key.location.as_str()),
+            ],
+        }),
+        AuthKind::Digest => json!({
+            "type": "digest",
+            "digest": [
+                setting("username", &auth.digest.user),
+                setting("password", &auth.digest.pass),
+            ],
+        }),
+        AuthKind::AwsSigV4 => json!({
+            "type": "awsv4",
+            "awsv4": [
+                setting("accessKey", &auth.aws_sigv4.access_key),
+                setting("secretKey", &auth.aws_sigv4.secret_key),
+                setting("sessionToken", &auth.aws_sigv4.session_token),
+                setting("region", &auth.aws_sigv4.region),
+                setting("service", &auth.aws_sigv4.service),
             ],
         }),
         AuthKind::Jwt => json!({
@@ -1955,6 +1987,14 @@ mod import_export_tests {
                 r.oauth2.username.as_str(),
                 r.oauth2.password.as_str(),
             ],
+            AuthType::Digest => vec![r.digest.user.as_str(), r.digest.pass.as_str()],
+            AuthType::AwsSigV4 => vec![
+                r.aws_sigv4.access_key.as_str(),
+                r.aws_sigv4.secret_key.as_str(),
+                r.aws_sigv4.session_token.as_str(),
+                r.aws_sigv4.region.as_str(),
+                r.aws_sigv4.service.as_str(),
+            ],
             AuthType::Inherit => vec![],
         };
         (r.auth_type.clone(), settings)
@@ -1978,6 +2018,14 @@ mod import_export_tests {
             AuthKind::Jwt => strs(&[&auth.jwt.secret, &auth.jwt.subject]),
             AuthKind::Cookie => strs(&[&auth.cookie.cookies]),
             AuthKind::OAuth2 => strs(&[&auth.oauth2.access_token, &auth.oauth2.header_prefix]),
+            AuthKind::Digest => strs(&[&auth.digest.user, &auth.digest.pass]),
+            AuthKind::AwsSigV4 => strs(&[
+                &auth.aws_sigv4.access_key,
+                &auth.aws_sigv4.secret_key,
+                &auth.aws_sigv4.session_token,
+                &auth.aws_sigv4.region,
+                &auth.aws_sigv4.service,
+            ]),
         };
         (auth.active, values)
     }
@@ -2000,6 +2048,8 @@ mod import_export_tests {
             AuthType::ApiKey,
             AuthType::JwtUser,
             AuthType::OAuth2,
+            AuthType::Digest,
+            AuthType::AwsSigV4,
             AuthType::Inherit,
         ] {
             assert!(covered.contains(&auth), "{auth:?} not exercised");
@@ -2272,7 +2322,7 @@ mod import_export_tests {
                         {"key": "addTokenTo", "value": "queryParams"}
                     ]
                 }}},
-                {"name": "Signed", "auth": {"type": "awsv4"}, "item": [
+                {"name": "Signed", "auth": {"type": "hawk"}, "item": [
                     {"name": "Inside", "request": "https://example.invalid/s3"}
                 ]},
                 {"name": "RS256", "request": {"url": "https://example.invalid", "auth": {
@@ -2299,7 +2349,7 @@ mod import_export_tests {
             warnings,
             [
                 dropped("OAuth", "oauth2"),
-                dropped("Signed", "awsv4"),
+                dropped("Signed", "hawk"),
                 dropped("RS256", "jwt"),
                 dropped("Claims", "jwt"),
             ]

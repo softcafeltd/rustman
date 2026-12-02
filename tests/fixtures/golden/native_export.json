@@ -227,6 +227,17 @@
                 "username": "alice",
                 "password": "oauth-password"
               },
+              "digest": {
+                "user": "digest-user",
+                "pass": "digest-secret"
+              },
+              "aws_sigv4": {
+                "access_key": "AKIDEXAMPLE",
+                "secret_key": "aws-secret-key",
+                "session_token": "aws-session-token",
+                "region": "us-east-1",
+                "service": "execute-api"
+              },
               "pre_request_script": "pm.environment.set(\"started\", String(Date.now()));\n",
               "test_script": "pm.test(\"ok\", () => pm.response.to.have.status(200));\n"
             },

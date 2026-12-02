@@ -5,6 +5,7 @@ use iced::{
 
 use crate::{
     domain::oauth2::{OAuth2Auth, OAuth2Field, OAuth2Grant},
+    domain::model::AuthField,
     domain::request::AuthType,
     message::{Message, RequestMsg},
     state::tabs::{RequestTabState, TokenFetch},
@@ -64,6 +65,14 @@ const AUTH_TYPES: &[Choice] = &[
     Choice {
         id: "oauth2",
         label: "OAuth 2.0",
+    },
+    Choice {
+        id: "digest",
+        label: "Digest Auth",
+    },
+    Choice {
+        id: "aws-sigv4",
+        label: "AWS Signature",
     },
     Choice {
         id: "cookie",
@@ -230,6 +239,40 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
         .into(),
 
         AuthType::OAuth2 => oauth2_fields(tab, &vars),
+
+        AuthType::Digest => {
+            let input = |label, placeholder, field, value| {
+                labeled_input(&vars, label, placeholder, value, move |s| {
+                    Message::Request(RequestMsg::AuthEdited(field, s))
+                })
+            };
+            column![
+                input("Username", "Username", AuthField::DigestUser, &tab.digest.user),
+                input("Password", "Password", AuthField::DigestPass, &tab.digest.pass),
+                hint("The request is sent once, and again with a Digest header when the server answers 401 with a Digest challenge"),
+            ]
+            .spacing(6)
+            .into()
+        }
+
+        AuthType::AwsSigV4 => {
+            let aws = &tab.aws_sigv4;
+            let input = |label, placeholder, field, value| {
+                labeled_input(&vars, label, placeholder, value, move |s| {
+                    Message::Request(RequestMsg::AuthEdited(field, s))
+                })
+            };
+            column![
+                input("Access key", "AKIA…", AuthField::AwsAccessKey, &aws.access_key),
+                input("Secret key", "Secret access key", AuthField::AwsSecretKey, &aws.secret_key),
+                input("Session token", "Only for temporary credentials", AuthField::AwsSessionToken, &aws.session_token),
+                input("Region", "e.g. us-east-1", AuthField::AwsRegion, &aws.region),
+                input("Service", "e.g. execute-api, s3", AuthField::AwsService, &aws.service),
+                hint("Signed when sent, with the time of sending. A file upload is signed only for s3 (UNSIGNED-PAYLOAD)"),
+            ]
+            .spacing(6)
+            .into()
+        }
 
         AuthType::Inherit => inherit_notice(),
 

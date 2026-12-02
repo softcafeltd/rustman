@@ -531,6 +531,12 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             tab.jwt_algo = v;
             tab.modified = true;
         }
+        RequestMsg::AuthEdited(field, v) => {
+            if let Some(slot) = tab.auth_slot(field) {
+                *slot = v;
+                tab.modified = true;
+            }
+        }
         RequestMsg::OAuth2Edited(field, v) => {
             *tab.oauth2.field_mut(field) = v;
             tab.modified = true;
@@ -961,6 +967,7 @@ fn edit_class(msg: &RequestMsg) -> EditClass {
         M::JwtSubjectChanged(_) => EditClass::Coalesce(K::JwtSubject),
         M::JwtAlgoChanged(_) => EditClass::Coalesce(K::JwtAlgo),
         M::OAuth2Edited(field, _) => EditClass::Coalesce(K::OAuth2(*field)),
+        M::AuthEdited(field, _) => EditClass::Coalesce(K::Auth(*field)),
         M::OAuth2GrantChanged(_) => EditClass::Discrete,
         M::HeaderAdded
         | M::HeaderRemoved(_)

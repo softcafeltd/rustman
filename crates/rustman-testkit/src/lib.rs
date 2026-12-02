@@ -9,7 +9,7 @@ use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
 use rustman_core::domain::history::HistoryEntry;
-use rustman_core::domain::model::AuthSettings;
+use rustman_core::domain::model::{AuthSettings, AwsSigV4Auth, DigestAuth};
 use rustman_core::domain::oauth2::{OAuth2Auth, OAuth2Grant};
 use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
@@ -121,6 +121,8 @@ pub fn every_auth_type() -> Vec<AuthType> {
         AuthType::JwtUser,
         AuthType::Cookie,
         AuthType::OAuth2,
+        AuthType::Digest,
+        AuthType::AwsSigV4,
         AuthType::Inherit,
     ];
     for a in &all {
@@ -132,6 +134,8 @@ pub fn every_auth_type() -> Vec<AuthType> {
             | AuthType::JwtUser
             | AuthType::Cookie
             | AuthType::OAuth2
+            | AuthType::Digest
+            | AuthType::AwsSigV4
             | AuthType::Inherit => {}
         }
     }
@@ -201,6 +205,8 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         jwt_subject: String::new(),
         jwt_algo: "HS256".into(),
         oauth2: OAuth2Auth::default(),
+        digest: Default::default(),
+        aws_sigv4: Default::default(),
         pre_request_script: String::new(),
         test_script: String::new(),
         path_variables: Vec::new(),
@@ -287,6 +293,17 @@ pub fn full_saved_request() -> SavedRequest {
             username: "alice".into(),
             password: "oauth-password".into(),
         },
+        digest: DigestAuth {
+            user: "digest-user".into(),
+            pass: "digest-secret".into(),
+        },
+        aws_sigv4: AwsSigV4Auth {
+            access_key: "AKIDEXAMPLE".into(),
+            secret_key: "aws-secret-key".into(),
+            session_token: "aws-session-token".into(),
+            region: "us-east-1".into(),
+            service: "execute-api".into(),
+        },
         pre_request_script: "pm.environment.set(\"started\", String(Date.now()));\n".into(),
         test_script: "pm.test(\"ok\", () => pm.response.to.have.status(200));\n".into(),
         path_variables: Vec::new(),
@@ -372,6 +389,21 @@ pub fn request_variants() -> Vec<SavedRequest> {
         ..OAuth2Auth::default()
     };
 
+    let mut digest = blank_request("req-digest", "Read invoice");
+    digest.url = "{{base_url}}/invoices/1".into();
+    digest.auth_type = AuthType::Digest;
+    digest.digest.user = "{{digest_user}}".into();
+    digest.digest.pass = "{{digest_pass}}".into();
+
+    let mut aws = blank_request("req-aws", "Read object");
+    aws.url = "{{base_url}}/objects/1".into();
+    aws.auth_type = AuthType::AwsSigV4;
+    aws.aws_sigv4.access_key = "{{aws_key}}".into();
+    aws.aws_sigv4.secret_key = "{{aws_secret}}".into();
+    aws.aws_sigv4.session_token = "{{aws_token}}".into();
+    aws.aws_sigv4.region = "us-east-1".into();
+    aws.aws_sigv4.service = "s3".into();
+
     let mut inherit = blank_request("req-inherit", "Read profile");
     inherit.url = "{{base_url}}/me".into();
     inherit.auth_type = AuthType::Inherit;
@@ -385,6 +417,8 @@ pub fn request_variants() -> Vec<SavedRequest> {
         cookie,
         api_key_query,
         oauth2,
+        digest,
+        aws,
         inherit,
     ];
     for (i, r) in out.iter_mut().enumerate() {

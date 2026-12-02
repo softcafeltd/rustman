@@ -496,6 +496,35 @@ fn java_leaves_out_headers_the_client_forbids() {
 }
 
 #[test]
+fn digest_and_aws_signature_are_curl_only_and_never_silently_dropped() {
+    let digest = request(
+        HttpMethod::Get,
+        Auth::Digest { user: "u".into(), pass: "p".into() },
+        ResolvedBody::None,
+    );
+    let aws = request(
+        HttpMethod::Get,
+        Auth::AwsSigV4 {
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+            session_token: "tok".into(),
+            region: "us-east-1".into(),
+            service: "s3".into(),
+        },
+        ResolvedBody::None,
+    );
+    for lang in others() {
+        assert!(generate(lang, &digest, Options::default()).is_err(), "{}", lang.label());
+        assert!(generate(lang, &aws, Options::default()).is_err(), "{}", lang.label());
+    }
+    let curl = code(Lang::Curl, &digest);
+    assert!(curl.contains("--digest") && curl.contains("--user u:p"), "{curl}");
+    let curl = code(Lang::Curl, &aws);
+    assert!(curl.contains("--aws-sigv4 aws:amz:us-east-1:s3"), "{curl}");
+    assert!(curl.contains("--user ak:sk") && curl.contains("x-amz-security-token: tok"), "{curl}");
+}
+
+#[test]
 fn curl_is_the_existing_exporter() {
     let req = find("json");
     assert_eq!(code(Lang::Curl, &req), crate::curl::export(&req).unwrap());

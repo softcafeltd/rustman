@@ -319,6 +319,7 @@ pub enum RequestMsg {
     JwtAlgoChanged(String),
     // OAuth 2.0 auth
     OAuth2Edited(crate::domain::oauth2::OAuth2Field, String),
+    AuthEdited(crate::domain::model::AuthField, String),
     OAuth2GrantChanged(String),
     FetchOAuth2Token,
     // Form file upload

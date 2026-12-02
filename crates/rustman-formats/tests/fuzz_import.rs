@@ -1096,6 +1096,9 @@ fn set_credentials(collection: &mut ImportedCollection, value: &str) {
             &mut request.oauth2.access_token,
             &mut request.oauth2.client_secret,
             &mut request.oauth2.password,
+            &mut request.digest.pass,
+            &mut request.aws_sigv4.secret_key,
+            &mut request.aws_sigv4.session_token,
         ] {
             value.clone_into(field);
         }

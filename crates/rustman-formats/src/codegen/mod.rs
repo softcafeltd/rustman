@@ -129,6 +129,12 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn build(request: &ResolvedRequest<'_>, options: Options) -> Result<Self, String> {
+        if let Auth::Digest { .. } | Auth::AwsSigV4 { .. } = request.auth {
+            return Err(
+                "Digest and AWS Signature auth depend on the server's challenge or the time of sending, so only cURL can express them"
+                    .to_owned(),
+            );
+        }
         let mut headers: Vec<(String, String)> = request
             .headers
             .iter()

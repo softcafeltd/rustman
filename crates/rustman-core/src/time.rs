@@ -10,3 +10,28 @@ pub fn now_millis() -> i64 {
         .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
         .unwrap_or_default()
 }
+
+/// `unix_seconds` as the basic ISO 8601 form AWS signatures use, such as
+/// `20150830T123600Z`.
+pub fn amz_date(unix_seconds: i64) -> String {
+    let (year, month, day) = crate::dynamic::civil_from_days(unix_seconds.div_euclid(86_400));
+    let in_day = unix_seconds.rem_euclid(86_400);
+    format!(
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        in_day / 3600,
+        in_day % 3600 / 60,
+        in_day % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::amz_date;
+
+    #[test]
+    fn amz_dates_match_known_instants() {
+        assert_eq!(amz_date(0), "19700101T000000Z");
+        assert_eq!(amz_date(1_440_938_160), "20150830T123600Z");
+        assert_eq!(amz_date(1_700_000_000), "20231114T221320Z");
+    }
+}

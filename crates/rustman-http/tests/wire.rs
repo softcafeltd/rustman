@@ -496,3 +496,120 @@ async fn loopback_skips_the_environment_s_proxy_and_other_hosts_use_it() {
         "http://proxied.invalid/remote"
     );
 }
+
+fn challenge_401(header: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: {header}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+const DIGEST_CHALLENGE: &str = "Digest realm=\"testrealm@host.com\", qop=\"auth,auth-int\", \
+    nonce=\"dcd98b7102dd2f0e8b11d0f600bfb0c093\", opaque=\"5ccc069c403ebaf9f0171e9517f40e41\"";
+
+fn digest_request(url: &str) -> SavedRequest {
+    let mut req = post(format!("{url}/dir/index.html?x=1"), BodyType::None);
+    req.method = HttpMethod::Get;
+    req.auth_type = AuthType::Digest;
+    "Mufasa".clone_into(&mut req.digest.user);
+    "Circle Of Life".clone_into(&mut req.digest.pass);
+    req
+}
+
+#[tokio::test]
+async fn digest_answers_the_challenge_with_one_retry() {
+    let (url, server) = serve(vec![challenge_401(DIGEST_CHALLENGE), ok()]);
+    let response = send_to_test_server(&digest_request(&url)).await;
+    let wire = server.join().unwrap();
+    assert_eq!(response.status, 200);
+    assert_eq!(wire.len(), 2);
+    assert!(wire[0].header("authorization").is_empty(), "the first try sends no credentials");
+    let answer = wire[1].header("authorization")[0];
+    assert!(answer.starts_with("Digest username=\"Mufasa\", realm=\"testrealm@host.com\""), "{answer}");
+    assert!(answer.contains("uri=\"/dir/index.html?x=1\""), "{answer}");
+    assert!(answer.contains("qop=auth, nc=00000001, cnonce=\""), "{answer}");
+    assert!(answer.contains("opaque=\"5ccc069c403ebaf9f0171e9517f40e41\""), "{answer}");
+    assert_eq!(wire[1].target(), "/dir/index.html?x=1");
+}
+
+#[tokio::test]
+async fn digest_gives_up_after_one_retry_and_ignores_other_schemes() {
+    let (url, server) = serve(vec![challenge_401(DIGEST_CHALLENGE), challenge_401(DIGEST_CHALLENGE)]);
+    let response = send_to_test_server(&digest_request(&url)).await;
+    assert_eq!(response.status, 401);
+    assert_eq!(server.join().unwrap().len(), 2);
+
+    let (url, server) = serve(vec![challenge_401("Basic realm=\"x\"")]);
+    let response = send_to_test_server(&digest_request(&url)).await;
+    assert_eq!(response.status, 401);
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn digest_without_a_username_sends_nothing_extra() {
+    let (url, server) = serve(vec![challenge_401(DIGEST_CHALLENGE)]);
+    let mut req = digest_request(&url);
+    req.digest.user.clear();
+    let response = send_to_test_server(&req).await;
+    assert_eq!(response.status, 401);
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
+fn signed_request(url: &str, service: &str) -> SavedRequest {
+    let mut req = post(format!("{url}/items?b=2&a=1"), BodyType::Json);
+    "{\"a\":1}".clone_into(&mut req.body);
+    req.auth_type = AuthType::AwsSigV4;
+    "AKIDEXAMPLE".clone_into(&mut req.aws_sigv4.access_key);
+    "secret".clone_into(&mut req.aws_sigv4.secret_key);
+    "us-east-1".clone_into(&mut req.aws_sigv4.region);
+    service.clone_into(&mut req.aws_sigv4.service);
+    req
+}
+
+#[tokio::test]
+async fn aws_signature_signs_the_request_as_sent() {
+    let (url, server) = serve_once(ok());
+    send_to_test_server(&signed_request(&url, "execute-api")).await;
+    let wire = server.join().unwrap();
+    let authorization = wire.header("authorization")[0];
+    assert!(
+        authorization.starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/"),
+        "{authorization}"
+    );
+    assert!(authorization.contains("/us-east-1/execute-api/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature="));
+    let signature = authorization.rsplit("Signature=").next().unwrap();
+    assert_eq!(signature.len(), 64);
+    assert!(signature.chars().all(|c| c.is_ascii_hexdigit()));
+    let date = wire.header("x-amz-date")[0];
+    assert_eq!(date.len(), 16);
+    assert!(date.ends_with('Z') && date.contains('T'));
+    assert!(wire.header("x-amz-content-sha256").is_empty());
+    assert_eq!(wire.body_text(), "{\"a\":1}");
+}
+
+#[tokio::test]
+async fn aws_signature_signs_a_file_upload_only_for_s3() {
+    let upload = |url: &str, service: &str| {
+        let mut req = signed_request(url, service);
+        req.body_type = BodyType::FormData;
+        req.form_data_fields = vec![file("f", "a.txt", b"data", "text/plain")];
+        req
+    };
+    let (url, server) = serve_once(ok());
+    send_to_test_server(&upload(&url, "s3")).await;
+    let wire = server.join().unwrap();
+    assert_eq!(wire.header("x-amz-content-sha256"), ["UNSIGNED-PAYLOAD"]);
+    assert!(wire.header("authorization")[0].contains("/s3/aws4_request"));
+
+    let response = send(&upload("http://127.0.0.1:9", "execute-api")).await;
+    let error = response.error.unwrap_or_default();
+    assert!(error.contains("only for s3"), "{error}");
+}
+
+#[tokio::test]
+async fn aws_signature_with_a_field_missing_is_an_error_and_sends_nothing() {
+    let mut req = signed_request("http://127.0.0.1:9", "iam");
+    req.aws_sigv4.region.clear();
+    let error = send(&req).await.error.unwrap_or_default();
+    assert!(error.contains("needs an access key"), "{error}");
+}

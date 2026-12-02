@@ -4,10 +4,12 @@
 
 mod auth;
 mod client;
+mod digest;
 mod error;
 mod redirect;
 mod request;
 mod response;
+mod sigv4;
 mod transport;
 pub mod websocket;
 

@@ -38,6 +38,9 @@ pub fn strip_secrets(request: &mut SavedRequest) {
         &mut request.oauth2.access_token,
         &mut request.oauth2.client_secret,
         &mut request.oauth2.password,
+        &mut request.digest.pass,
+        &mut request.aws_sigv4.secret_key,
+        &mut request.aws_sigv4.session_token,
     ];
     let cookies = request.cookies.iter_mut().map(|row| &mut row.value);
     let headers = request
@@ -68,6 +71,9 @@ pub fn strip_auth_secrets(auth: &mut AuthSettings) {
         &mut auth.oauth2.access_token,
         &mut auth.oauth2.client_secret,
         &mut auth.oauth2.password,
+        &mut auth.digest.pass,
+        &mut auth.aws_sigv4.secret_key,
+        &mut auth.aws_sigv4.session_token,
     ];
     for value in values {
         if is_secret_value(value) {
@@ -137,7 +143,12 @@ mod tests {
     #[test]
     fn a_shared_file_loses_current_values_and_secret_initial_values() {
         let mut variables = vec![
-            variable("plain", "https://a.test", VariableKind::Default, Some("http://localhost")),
+            variable(
+                "plain",
+                "https://a.test",
+                VariableKind::Default,
+                Some("http://localhost"),
+            ),
             variable("token", "s3cret", VariableKind::Secret, Some("mine")),
             variable("ref", "{{vault_token}}", VariableKind::Secret, None),
         ];
@@ -211,6 +222,40 @@ mod tests {
         assert_eq!(request.oauth2.password, "{{pw}}");
         assert_eq!(request.oauth2.client_id, "id");
         assert_eq!(request.oauth2.token_url, "https://auth.test/token");
+    }
+
+    #[test]
+    fn digest_and_aws_secrets_are_blanked_but_names_and_scope_stay() {
+        let mut request = SavedRequest::new_in("c".into(), "r".into());
+        request.digest.user = "bob".into();
+        request.digest.pass = "pw".into();
+        request.aws_sigv4.access_key = "AKID".into();
+        request.aws_sigv4.secret_key = "sk".into();
+        request.aws_sigv4.session_token = "{{token}}".into();
+        request.aws_sigv4.region = "us-east-1".into();
+        request.aws_sigv4.service = "s3".into();
+
+        strip_secrets(&mut request);
+
+        assert_eq!(request.digest.pass, "");
+        assert_eq!(request.digest.user, "bob");
+        assert_eq!(request.aws_sigv4.secret_key, "");
+        assert_eq!(request.aws_sigv4.session_token, "{{token}}");
+        assert_eq!(request.aws_sigv4.access_key, "AKID");
+        assert_eq!(request.aws_sigv4.region, "us-east-1");
+        assert_eq!(request.aws_sigv4.service, "s3");
+
+        let mut auth = AuthSettings::default();
+        auth.digest.pass = "pw".into();
+        auth.aws_sigv4.secret_key = "sk".into();
+        strip_auth_secrets(&mut auth);
+        assert_eq!(
+            (
+                auth.digest.pass.as_str(),
+                auth.aws_sigv4.secret_key.as_str()
+            ),
+            ("", "")
+        );
     }
 
     #[test]

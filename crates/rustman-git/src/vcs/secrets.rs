@@ -64,6 +64,12 @@ fn keep_auth(theirs: &mut AuthSettings, mine: &AuthSettings) {
     keep(&mut theirs.oauth2.access_token, &mine.oauth2.access_token);
     keep(&mut theirs.oauth2.client_secret, &mine.oauth2.client_secret);
     keep(&mut theirs.oauth2.password, &mine.oauth2.password);
+    keep(&mut theirs.digest.pass, &mine.digest.pass);
+    keep(&mut theirs.aws_sigv4.secret_key, &mine.aws_sigv4.secret_key);
+    keep(
+        &mut theirs.aws_sigv4.session_token,
+        &mine.aws_sigv4.session_token,
+    );
 }
 
 fn keep_local_variables(theirs: &mut [Variable], mine: &[Variable]) {
@@ -89,6 +95,12 @@ fn merge(theirs: &mut SavedRequest, mine: &SavedRequest) {
     keep(&mut theirs.oauth2.access_token, &mine.oauth2.access_token);
     keep(&mut theirs.oauth2.client_secret, &mine.oauth2.client_secret);
     keep(&mut theirs.oauth2.password, &mine.oauth2.password);
+    keep(&mut theirs.digest.pass, &mine.digest.pass);
+    keep(&mut theirs.aws_sigv4.secret_key, &mine.aws_sigv4.secret_key);
+    keep(
+        &mut theirs.aws_sigv4.session_token,
+        &mine.aws_sigv4.session_token,
+    );
     keep_rows(&mut theirs.headers, &mine.headers, &stripped.headers);
     keep_rows(&mut theirs.cookies, &mine.cookies, &stripped.cookies);
 }

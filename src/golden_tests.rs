@@ -720,6 +720,8 @@ fn legacy_git_collection_with_secrets_keeps_them() {
     let mut expected = sample_collection();
     for request in expected.groups[0].groups[0].requests.iter_mut() {
         request.oauth2 = Default::default();
+        request.digest = Default::default();
+        request.aws_sigv4 = Default::default();
     }
     let legacy_scripts: Vec<(String, String, String)> = loaded[0]
         .all_requests()

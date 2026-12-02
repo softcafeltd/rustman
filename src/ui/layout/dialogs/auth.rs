@@ -38,6 +38,8 @@ const FOLDER_TYPES: &[Choice] = &[
     Choice { id: "apikey", label: "API Key" },
     Choice { id: "jwt-user", label: "JWT (HS256)" },
     Choice { id: "oauth2", label: "OAuth 2.0" },
+    Choice { id: "digest", label: "Digest Auth" },
+    Choice { id: "aws-sigv4", label: "AWS Signature" },
 ];
 
 const KEY_LOCATIONS: &[Choice] = &[
@@ -165,6 +167,17 @@ fn fields<'a>(t: &'a Tokens, auth: &'a AuthSettings, fetch: &'a TokenFetch) -> V
             input_row(t, "Secret", "HMAC signing secret", &auth.jwt.secret, AuthField::JwtSecret),
         ],
         AuthKind::OAuth2 => oauth2_rows(t, auth, fetch),
+        AuthKind::Digest => vec![
+            input_row(t, "Username", "Username", &auth.digest.user, AuthField::DigestUser),
+            input_row(t, "Password", "Password", &auth.digest.pass, AuthField::DigestPass),
+        ],
+        AuthKind::AwsSigV4 => vec![
+            input_row(t, "Access key", "AKIA…", &auth.aws_sigv4.access_key, AuthField::AwsAccessKey),
+            input_row(t, "Secret key", "Secret access key", &auth.aws_sigv4.secret_key, AuthField::AwsSecretKey),
+            input_row(t, "Session token", "Only for temporary credentials", &auth.aws_sigv4.session_token, AuthField::AwsSessionToken),
+            input_row(t, "Region", "e.g. us-east-1", &auth.aws_sigv4.region, AuthField::AwsRegion),
+            input_row(t, "Service", "e.g. execute-api, s3", &auth.aws_sigv4.service, AuthField::AwsService),
+        ],
         AuthKind::None | AuthKind::Cookie | AuthKind::Inherit => Vec::new(),
     }
 }

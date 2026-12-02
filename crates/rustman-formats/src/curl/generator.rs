@@ -17,7 +17,7 @@ pub fn export(req: &ResolvedRequest<'_>) -> Result<String, String> {
         parts.push(format!("--request {}", req.method));
     }
     parts.push(format!("--url {}", shell_escape(&req.full_url())));
-    parts.extend(auth_header(&req.auth));
+    parts.extend(auth_args(&req.auth));
     parts.extend(
         req.headers
             .iter()
@@ -40,8 +40,37 @@ fn header_arg(name: &str, value: &str) -> String {
     format!("--header {}", shell_escape(&header))
 }
 
-/// The option the auth adds, if any; a query API key is in the URL and a
+/// The options the auth adds, if any; a query API key is in the URL and a
 /// cookie goes with the other cookies.
+fn auth_args(auth: &Auth<String>) -> Vec<String> {
+    match auth {
+        Auth::Digest { user, pass } if !user.is_empty() => vec![
+            "--digest".to_owned(),
+            format!("--user {}", shell_escape(&format!("{user}:{pass}"))),
+        ],
+        Auth::AwsSigV4 {
+            access_key,
+            secret_key,
+            session_token,
+            region,
+            service,
+        } if !access_key.is_empty() => {
+            let mut args = vec![
+                format!(
+                    "--aws-sigv4 {}",
+                    shell_escape(&format!("aws:amz:{region}:{service}"))
+                ),
+                format!("--user {}", shell_escape(&format!("{access_key}:{secret_key}"))),
+            ];
+            if !session_token.is_empty() {
+                args.push(header_arg("x-amz-security-token", session_token));
+            }
+            args
+        }
+        other => auth_header(other).into_iter().collect(),
+    }
+}
+
 fn auth_header(auth: &Auth<String>) -> Option<String> {
     match auth {
         Auth::Bearer { token } if !token.is_empty() => {

@@ -13,6 +13,12 @@ pub(crate) enum SendError {
     ApiKeyHeader(String),
     #[error("{0}")]
     GraphQl(String),
+    #[error("AWS Signature needs an access key, a secret key, a region and a service")]
+    SigV4Incomplete,
+    #[error(
+        "AWS Signature can sign a file upload only for s3; send the body as text to sign it for {0}"
+    )]
+    SigV4Streaming(String),
     #[error("File field '{0}' has no data — pick a file first")]
     MissingFile(String),
     #[error("Base64 decode: {0}")]
