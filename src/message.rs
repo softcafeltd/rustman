@@ -388,6 +388,8 @@ pub enum RequestMsg {
     /// The picked file's name and its bytes, or why they couldn't be read.
     ImportFileReady(Option<(String, Result<Vec<u8>, String>)>),
     ExportCurl,
+    OpenCodeDialog,
+    CodeLangChanged(crate::services::codegen::Lang),
     /// The cURL dialog's "keep {{variables}}" toggle.
     CurlKeepVariablesToggled,
     CloseCurlModal,

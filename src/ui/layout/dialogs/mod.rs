@@ -1,7 +1,7 @@
 //! The app's dialogs on one raised shell: title row, body, right-aligned
 //! footer. Esc and a click on the scrim dismiss them.
 
-use iced::widget::{Space, Text, column, container, row, text};
+use iced::widget::{Space, Text, column, container, pick_list, row, text};
 use iced::{Alignment, Background, Border, Element, Length, Padding};
 
 use crate::app::AppState;
@@ -383,12 +383,28 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
             Message::Request(RequestMsg::CurlKeepVariablesToggled),
         ),
     );
-    body = body.push(panel(t, shown)).push(Space::new().height(SPACE_XL)).push(keep);
+    let lang = state.chrome.code_lang;
+    let picker = pick_list(&crate::services::codegen::Lang::ALL[..], Some(lang), |l| {
+        Message::Request(RequestMsg::CodeLangChanged(l))
+    })
+    .text_size(TEXT_SM)
+    .padding([5, 10])
+    .style(crate::ui::styles::pick_list)
+    .width(Length::Fill);
+    body = body
+        .push(picker)
+        .push(Space::new().height(SPACE_MD))
+        .push(panel(t, shown))
+        .push(Space::new().height(SPACE_XL))
+        .push(keep);
     let copy = button_with_icon(t, icons::copy(), "Copy", Variant::Primary, Size::Large)
         .on_press(Message::Request(RequestMsg::CopyCurlToClipboard));
     Dialog {
         width: WIDE,
-        title: title(t, "Copy as cURL"),
+        title: title(
+            t,
+            if lang == crate::services::codegen::Lang::Curl { "Copy as cURL" } else { "Generate code" },
+        ),
         subtitle: None,
         body: body.into(),
         footer: vec![cancel(t, "Close", Message::Request(RequestMsg::CloseCurlModal)), copy.into()],

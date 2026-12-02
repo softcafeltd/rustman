@@ -238,6 +238,9 @@ fn global_keys(event: Event, status: event::Status, window_id: window::Id) -> Op
         keyboard::Key::Character("w") if modifiers.command() => {
             Some(Message::Request(RequestMsg::CloseCurrentTab))
         }
+        keyboard::Key::Character("e") if modifiers.command() && modifiers.shift() => {
+            Some(Message::Request(RequestMsg::OpenCodeDialog))
+        }
         keyboard::Key::Character("e") if modifiers.command() => {
             Some(Message::Request(RequestMsg::ExportCurl))
         }

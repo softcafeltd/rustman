@@ -34,6 +34,8 @@ pub struct Chrome {
     pub strip: StripScroll,
     /// Copy as cURL keeps `{{variables}}` instead of filling them in.
     pub curl_keep_variables: bool,
+    /// The language the Generate code dialog opens in.
+    pub code_lang: crate::services::codegen::Lang,
 }
 
 /// Where the tab strip is scrolled to, as last reported by the strip.

@@ -5,7 +5,7 @@ pub mod files;
 pub mod format;
 pub mod spreadsheet;
 
-pub use rustman_formats::{curl, import};
+pub use rustman_formats::{codegen, curl, import};
 pub use rustman_git::{repos, vcs};
 pub use rustman_http::websocket;
 

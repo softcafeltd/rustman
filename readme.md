@@ -65,6 +65,8 @@ The app makes no network call you didn't ask for. There is no update check and n
 ### Requests and responses
 
 - **HTTP through reqwest.** No browser CORS limits. gzip, deflate, brotli and zstd responses are decoded, and the response keeps its real `Content-Encoding`, `Content-Length` and size on the wire. The response header shows how many redirects were followed.
+- **JSONPath filter.** Ctrl/Cmd+J (or the filter button in the response header) opens a filter bar over a complete JSON response. `$.items[?(@.price > 10)].name`, `$..id`, `[0:2]`, `[-1]`, `[*]` and `['a b']` are supported; one match shows its value and can copy its path, several show an array.
+- **Checks.** A request's Checks tab holds no-code assertions (status, time, a header, a JSONPath value, the body or its size, with equals, contains, less than, exists and their opposites) and "save from response" rows that copy a value into the environment, the collection or the globals. They run in the app, the collection runner and `rustman-cli run`, with or without scripts, show in the Tests tab, and fail the request when one fails. A Postman export writes them as a test script. The JSONPath filter has a button that adds the matched value as a check.
 - **Large responses.** Bodies up to 10 MB are kept; past that, the first 10 MB is shown. The viewer pages through the body, and search covers all of it.
 - **Network & TLS.** Send HTTP/1.1 only, ignore certificate errors (the status bar shows a **TLS checks off** chip while that is on), or force TLS 1.2 or 1.3. Trust a private certificate authority, send a client certificate for mutual TLS, set a proxy with a skip list, and clear cookies. Settings that can't be loaded are refused with the reason, and the ones in use stay.
 - **Timeout.** Settings → General → Request timeout applies to every request; a request's own Settings tab can set its own. The default is 30 s.
@@ -83,6 +85,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 
 - **cURL import.** Paste a command into the URL bar, or press Ctrl/Cmd+I to import one from the clipboard. "Copy as cURL" from Chrome, Firefox and Edge works in its bash, Windows cmd and PowerShell forms. Anything that can't be imported, such as a `-d @file` body, `-k`, digest auth or a proxy, is listed in a note rather than dropped. HTTPie commands import the same way.
 - **cURL export.** Ctrl/Cmd+E copies the request as a cURL command, with `{{variables}}` filled in, or kept as written with **Keep {{variables}}**.
+- **Code generation.** Ctrl/Cmd+Shift+E opens Generate code: the same request as JavaScript (fetch, axios), Python (requests), Go (net/http), Rust (reqwest), Java (HttpClient), C# (HttpClient), PHP (cURL) or cURL. Auth, form and multipart bodies, and **Keep {{variables}}** work in every language.
 - **Postman.** Import v2.0 and v2.1 collections with their folders, auth (inherited auth too), text and XML bodies, URL-encoded and form-data bodies with file fields, disabled rows, descriptions, URL path variables, collection variables, and collection, folder and request scripts. Postman environment files import and export. Export a collection as Postman v2.1, or as Rustman JSON, which imports back without loss. **Include secrets** in the export dialog is off by default: passwords, tokens, API keys, cookies and credential headers are left out of the file, and `{{variables}}` are always kept.
 - **OpenAPI.** Import a JSON or YAML spec from the file picker.
 - Import errors and warnings name the item at fault. Importing a collection you already have asks whether to replace it, skip it or import a copy.
@@ -109,7 +112,9 @@ Ctrl on Linux and Windows, Cmd on macOS. Settings → Shortcuts has the same lis
 | Command palette | Ctrl/Cmd+K |
 | Focus the URL | Ctrl/Cmd+L |
 | Find in the response (with the response focused) | Ctrl/Cmd+F |
+| Filter a JSON response with JSONPath | Ctrl/Cmd+J |
 | Copy as cURL | Ctrl/Cmd+E |
+| Generate code | Ctrl/Cmd+Shift+E |
 | Import cURL from the clipboard | Ctrl/Cmd+I |
 | Next or previous tab | Ctrl/Cmd+Tab and Ctrl/Cmd+Shift+Tab, or Ctrl/Cmd+PageDown and PageUp |
 | Go to tab 1–9 | Alt+1 to Alt+9 |

@@ -9,7 +9,7 @@ use crate::consts::{IMPORT_FILE_LIMIT, PASTE_GUARD_LEN, URL_GUARD_LEN};
 use crate::domain::request::{BodyType, sync_params_from_url, sync_url_from_params};
 use crate::jobs::JobKind;
 use crate::message::{AppMsg, FormatTarget, Message, PickedFile, RequestMsg};
-use crate::services::curl;
+use crate::services::{codegen, curl};
 use crate::services::import::{PastedCommand, classify_pasted_command, httpie};
 use crate::state::tabs::{Completion, CompletionField, EditKind, RequestTabState, body_syntax, editor_message_edits_content};
 use rustman_core::text::human_size;
@@ -18,18 +18,38 @@ use rustman_core::text::human_size;
 /// paste never adds parsing time to iced's own input shaping.
 const ASYNC_IMPORT_LEN: usize = 256 * 1024;
 
-/// The active tab as a cURL command. `{{variables}}` are filled from the
-/// active environment, so the command runs as copied, unless the user
+/// The active tab as code in the chosen language. `{{variables}}` are filled
+/// from the active environment, so the code runs as copied, unless the user
 /// asked to keep them.
-fn export_curl(state: &AppState) -> Result<String, String> {
-    let env = if state.chrome.curl_keep_variables { None } else { state.effective_env() };
+fn export_code(state: &AppState) -> Result<String, String> {
+    let keep_variables = state.chrome.curl_keep_variables;
+    let env = if keep_variables { None } else { state.effective_env() };
     let tab = state.tabs.active_tab();
     let request = state.with_inherited_auth(tab, tab.to_request());
-    curl::export(&request.resolve(env.as_ref()))
+    codegen::generate(
+        state.chrome.code_lang,
+        &request.resolve(env.as_ref()),
+        codegen::Options { keep_variables },
+    )
 }
 
-/// Sends the active tab unless its URL is empty, and records what went out
-/// for the loading state and the failure card.
+fn open_code_dialog(state: &mut AppState) {
+    match export_code(state) {
+        Ok(code) => {
+            state.curl_modal_command = code;
+            state.curl_modal_open = true;
+        }
+        Err(err) => state.status_message = Some(err),
+    }
+}
+
+fn refresh_code(state: &mut AppState) {
+    match export_code(state) {
+        Ok(code) => state.curl_modal_command = code,
+        Err(err) => state.status_message = Some(err),
+    }
+}
+
 /// Moves the focus into `field` of the row an append just made, cursor at
 /// the end, so typing carries on there: the placeholder the first key went
 /// into is a row further down by the next frame.
@@ -696,26 +716,29 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             };
             tab.body_editor.set_indent_style(style);
         }
-        RequestMsg::ExportCurl => match export_curl(state) {
-            Ok(cmd) => {
-                state.curl_modal_command = cmd;
-                state.curl_modal_open = true;
-            }
-            Err(err) => state.status_message = Some(err),
-        },
+        RequestMsg::ExportCurl => {
+            state.chrome.code_lang = codegen::Lang::Curl;
+            open_code_dialog(state);
+        }
+        RequestMsg::OpenCodeDialog => open_code_dialog(state),
+        RequestMsg::CodeLangChanged(lang) => {
+            state.chrome.code_lang = lang;
+            refresh_code(state);
+        }
         RequestMsg::CurlKeepVariablesToggled => {
             state.chrome.curl_keep_variables = !state.chrome.curl_keep_variables;
-            match export_curl(state) {
-                Ok(cmd) => state.curl_modal_command = cmd,
-                Err(err) => state.status_message = Some(err),
-            }
+            refresh_code(state);
         }
         RequestMsg::CloseCurlModal => {
             state.curl_modal_open = false;
         }
         RequestMsg::CopyCurlToClipboard => {
             let cmd = state.curl_modal_command.clone();
-            state.status_message = Some("cURL command copied!".to_owned());
+            state.status_message = Some(if state.chrome.code_lang == codegen::Lang::Curl {
+                "cURL command copied!".to_owned()
+            } else {
+                format!("{} code copied!", state.chrome.code_lang.label())
+            });
             return iced::clipboard::write::<Message>(cmd);
         }
         RequestMsg::BodyTypeChanged(b) => {

@@ -210,4 +210,26 @@ mod tests {
         request(&mut state, crate::message::RequestMsg::CurlKeepVariablesToggled);
         assert!(state.curl_modal_command.contains("{{base}}/users"), "{}", state.curl_modal_command);
     }
+
+    #[test]
+    fn the_code_dialog_follows_the_picked_language_and_ctrl_e_returns_to_curl() {
+        use crate::message::RequestMsg;
+        use crate::services::codegen::Lang;
+        let dir = crate::test_support::TempDir::new("code-lang");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let request = |state: &mut crate::app::AppState, msg| {
+            let _ = crate::app::update::update(state, Message::Request(msg));
+        };
+        request(&mut state, RequestMsg::UrlChanged("https://api.example/users".into()));
+        request(&mut state, RequestMsg::OpenCodeDialog);
+        assert!(state.curl_modal_open);
+        assert!(state.curl_modal_command.starts_with("curl"), "{}", state.curl_modal_command);
+        request(&mut state, RequestMsg::CodeLangChanged(Lang::PythonRequests));
+        assert!(state.curl_modal_command.contains("import requests"), "{}", state.curl_modal_command);
+        request(&mut state, RequestMsg::CloseCurlModal);
+        request(&mut state, RequestMsg::OpenCodeDialog);
+        assert!(state.curl_modal_command.contains("import requests"), "reopens on the last language");
+        request(&mut state, RequestMsg::ExportCurl);
+        assert!(state.curl_modal_command.starts_with("curl"), "{}", state.curl_modal_command);
+    }
 }

@@ -43,7 +43,7 @@ const fn suggested(command: Command) -> Command {
     }
 }
 
-pub static COMMANDS: [Command; 23] = [
+pub static COMMANDS: [Command; 24] = [
     suggested(command("New Tab", Some("T"), icons::plus, || Message::Request(RequestMsg::NewTab))),
     command("Send Request", Some("Enter"), icons::send, || Message::Request(RequestMsg::Send)),
     command("Save Request", Some("S"), icons::check, || Message::Request(RequestMsg::SaveRequest)),
@@ -53,6 +53,7 @@ pub static COMMANDS: [Command; 23] = [
         Message::Response(crate::message::ResponseMsg::FilterOpen)
     }),
     command("Export Request as cURL", Some("E"), icons::curl, || Message::Request(RequestMsg::ExportCurl)),
+    command("Generate Code", None, icons::braces, || Message::Request(RequestMsg::OpenCodeDialog)),
     command("Import cURL / HTTPie Command", None, icons::import, || {
         Message::Request(RequestMsg::OpenImportDialog)
     }),

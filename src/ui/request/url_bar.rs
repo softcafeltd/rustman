@@ -257,6 +257,9 @@ fn actions_menu(open: bool, t: &Tokens) -> Element<'_, Message> {
                     .icon(icons::curl())
                     .shortcut(shortcut("E"))
                     .into(),
+                Item::new("Generate code…", Message::Request(RequestMsg::OpenCodeDialog))
+                    .icon(icons::braces())
+                    .into(),
             ],
             MENU_WIDTH,
         )
