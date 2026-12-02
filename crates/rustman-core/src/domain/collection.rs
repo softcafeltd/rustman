@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::model::AuthSettings;
+use crate::checks::Checks;
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
@@ -102,6 +103,8 @@ pub struct SavedRequest {
     pub oauth2: OAuth2Auth,
     pub pre_request_script: String,
     pub test_script: String,
+    #[serde(default, skip_serializing_if = "Checks::is_empty")]
+    pub checks: Checks,
 }
 
 impl SavedRequest {
@@ -159,7 +162,43 @@ impl SavedRequest {
             oauth2: OAuth2Auth::default(),
             pre_request_script: String::new(),
             test_script: String::new(),
+            checks: Checks::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod checks_serde_tests {
+    use super::SavedRequest;
+    use crate::checks::{Check, Op, Subject};
+    use crate::domain::model::Request;
+
+    #[test]
+    fn a_request_without_checks_writes_no_checks_key() {
+        let saved = SavedRequest::new_in("c".into(), "r".into());
+        assert!(!serde_json::to_string(&saved).unwrap().contains("checks"));
+        let request = Request::from(saved);
+        assert!(!serde_json::to_string(&request).unwrap().contains("checks"));
+    }
+
+    #[test]
+    fn checks_survive_both_shapes_and_old_files_load() {
+        let mut saved = SavedRequest::new_in("c".into(), "r".into());
+        saved.checks.rules = vec![Check::new(Subject::Status, Op::Equals, "200")];
+        let text = serde_json::to_string(&saved).unwrap();
+        assert!(text.contains("\"checks\""));
+        let back: SavedRequest = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.checks, saved.checks);
+        let request = Request::from(back);
+        assert_eq!(request.checks, saved.checks);
+        let via_request: SavedRequest =
+            serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
+        assert_eq!(via_request.checks, saved.checks);
+
+        let mut old: serde_json::Value = serde_json::to_value(SavedRequest::new_in("c".into(), "r".into())).unwrap();
+        old.as_object_mut().unwrap().remove("checks");
+        let loaded: SavedRequest = serde_json::from_value(old).unwrap();
+        assert!(loaded.checks.is_empty());
     }
 }
 

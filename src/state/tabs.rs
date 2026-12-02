@@ -189,6 +189,7 @@ pub struct RequestTabState {
     pub token_fetch: TokenFetch,
     pub pre_request_editor: CodeEditor,
     pub test_editor: CodeEditor,
+    pub checks: rustman_core::checks::Checks,
     pub active_request_tab: crate::message::RequestTab,
     pub active_response_tab: crate::message::ResponseTab,
     pub response: Option<HttpResponse>,
@@ -433,6 +434,7 @@ impl RequestTabState {
             },
             path_variables: self.path_variables.clone(),
             timeout_ms: self.timeout_ms(),
+            checks: self.checks.clone(),
         }
     }
 
@@ -494,6 +496,7 @@ impl RequestTabState {
             token_fetch: TokenFetch::Idle,
             pre_request_editor: make_code_editor(text.pre_request_script, "js"),
             test_editor: make_code_editor(text.test_script, "js"),
+            checks: rustman_core::checks::Checks::default(),
             active_request_tab: crate::message::RequestTab::Params,
             active_response_tab: crate::message::ResponseTab::Body,
             ws: WsState::default(),
@@ -862,6 +865,7 @@ impl RequestTabState {
             jwt_subject: req.jwt_subject.clone(),
             jwt_algo: req.jwt_algo.clone(),
             oauth2: req.oauth2.clone(),
+            checks: req.checks.clone(),
             saved_as: Some((req.collection_id.clone(), req.id.clone())),
             ..Self::from_parts(EditorText {
                 url,
@@ -941,6 +945,7 @@ impl RequestTabState {
             jwt_subject: snap.jwt_subject,
             jwt_algo: snap.jwt_algo,
             oauth2: snap.oauth2,
+            checks: snap.checks,
             saved_as: snap.saved_as,
             active_request_tab: snap.active_request_tab,
             active_response_tab: snap.active_response_tab,
@@ -1444,6 +1449,8 @@ pub struct TabSnapshot {
     pub oauth2: OAuth2Auth,
     pub pre_request_script: String,
     pub test_script: String,
+    #[serde(default, skip_serializing_if = "rustman_core::checks::Checks::is_empty")]
+    pub checks: rustman_core::checks::Checks,
     pub saved_as: Option<(String, String)>,
     #[serde(default)]
     pub active_request_tab: crate::message::RequestTab,
@@ -1485,6 +1492,7 @@ impl From<&RequestTabState> for TabSnapshot {
             oauth2: t.oauth2.clone(),
             pre_request_script: t.pre_request_editor.content(),
             test_script: t.test_editor.content(),
+            checks: t.checks.clone(),
             saved_as: t.saved_as.clone(),
             active_request_tab: t.active_request_tab.clone(),
             active_response_tab: t.active_response_tab.clone(),

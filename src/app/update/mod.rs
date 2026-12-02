@@ -5,6 +5,7 @@ use crate::message::{LayoutMsg, Message};
 use super::AppState;
 
 mod app_msg;
+mod checks;
 mod git;
 mod import;
 mod palette;

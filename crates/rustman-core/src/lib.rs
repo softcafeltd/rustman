@@ -4,6 +4,7 @@
 //! I/O.
 
 pub mod batch;
+pub mod checks;
 pub mod domain;
 pub mod dynamic;
 pub mod json_path;

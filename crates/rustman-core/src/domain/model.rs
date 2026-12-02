@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::collection::SavedRequest;
+use crate::checks::Checks;
 use super::ids::{CollectionId, GroupId, RequestId};
 use super::oauth2::OAuth2Auth;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
@@ -39,6 +40,7 @@ pub struct Request {
     /// What the scripting `cookie()` built-in reads. Not sent.
     pub script_cookies: Vec<KeyValue>,
     pub scripts: Scripts,
+    pub checks: Checks,
 }
 
 /// The pre-request and test scripts.
@@ -547,6 +549,7 @@ impl From<SavedRequest> for Request {
                 pre_request: r.pre_request_script,
                 test: r.test_script,
             },
+            checks: r.checks,
         }
     }
 }
@@ -593,6 +596,7 @@ impl From<Request> for SavedRequest {
             oauth2,
             pre_request_script: r.scripts.pre_request,
             test_script: r.scripts.test,
+            checks: r.checks,
         }
     }
 }
@@ -635,6 +639,8 @@ struct SavedRequestRef<'a> {
     oauth2: &'a OAuth2Auth,
     pre_request_script: &'a str,
     test_script: &'a str,
+    #[serde(skip_serializing_if = "Checks::is_empty")]
+    checks: &'a Checks,
 }
 
 impl Serialize for Request {
@@ -671,6 +677,7 @@ impl Serialize for Request {
             oauth2: &auth.oauth2,
             pre_request_script: &self.scripts.pre_request,
             test_script: &self.scripts.test,
+            checks: &self.checks,
         }
         .serialize(serializer)
     }

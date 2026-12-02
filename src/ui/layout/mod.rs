@@ -389,6 +389,7 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         RequestTab::Body => request::body::view(tab, &vars(state, t)),
         RequestTab::Auth => request::auth::view(tab, vars(state, t)),
         RequestTab::Scripts => request::scripts::view(tab),
+        RequestTab::Checks => request::checks::view(tab),
         RequestTab::WebSocket => request::websocket::view(tab),
     };
     let mut pane = column![];

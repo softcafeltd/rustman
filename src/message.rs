@@ -354,6 +354,10 @@ pub enum RequestMsg {
     UnresolvedNoticeDismissed,
     /// The request's own timeout field, as typed.
     TimeoutChanged(String),
+    CheckAdd,
+    CheckEdit(String, CheckEdit),
+    ExtractAdd,
+    ExtractEdit(String, ExtractEdit),
     /// A `{{name}}` completion was picked for the field being typed in.
     CompletionChosen(String),
     CompletionDismissed,
@@ -401,8 +405,29 @@ pub enum RequestTab {
     Body,
     Auth,
     Scripts,
+    Checks,
     Settings,
     WebSocket,
+}
+
+#[derive(Debug, Clone)]
+pub enum CheckEdit {
+    Toggle,
+    Remove,
+    Kind(String),
+    Arg(String),
+    Op(rustman_core::checks::Op),
+    Expected(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum ExtractEdit {
+    Toggle,
+    Remove,
+    Kind(String),
+    Arg(String),
+    Scope(rustman_core::checks::VariableScope),
+    Name(String),
 }
 
 // ── Response ──────────────────────────────────────────────────────────────────
@@ -445,6 +470,7 @@ pub enum ResponseMsg {
     },
     FilterEdited(iced_code_editor::Message),
     CopyFilterPath,
+    CheckFilterValue,
 }
 
 /// A cell of a key-value table's placeholder row.

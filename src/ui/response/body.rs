@@ -128,6 +128,18 @@ fn filter_bar(filter: &ResponseFilter) -> Element<'_, Message> {
             .style(crate::ui::styles::ghost_button),
         "Copy path of the match",
     );
+    let check_value = crate::ui::styles::tip(
+        button(icons::check().size(11))
+            .on_press_maybe(
+                filter
+                    .only_value
+                    .is_some()
+                    .then_some(Message::Response(ResponseMsg::CheckFilterValue)),
+            )
+            .padding([4, 6])
+            .style(crate::ui::styles::ghost_button),
+        "Add a check: this path equals this value",
+    );
     let close = crate::ui::styles::tip(
         button(icons::close().size(11))
             .on_press(Message::Response(ResponseMsg::FilterClose))
@@ -142,6 +154,7 @@ fn filter_bar(filter: &ResponseFilter) -> Element<'_, Message> {
             input,
             container(status).width(Length::Shrink),
             Space::new().width(Length::Fill),
+            check_value,
             copy_path,
             close,
         ]

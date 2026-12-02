@@ -194,7 +194,8 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let Some(response) = state.tabs.tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.response.as_ref()) else {
                 return Task::none();
             };
-            let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty()) || !request.scripts.test.trim().is_empty();
+            let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty()) || !request.scripts.test.trim().is_empty()
+                || !request.checks.is_empty();
             let tests = has_tests.then(|| {
                 let response = HttpResponse { binary_data: None, ..response.clone() };
                 let collection_id = saved_as.map(|(collection_id, _)| collection_id);
@@ -444,6 +445,42 @@ mod response_tests {
         respond(&mut state, generation, request, Some("a"));
         assert_eq!(state.environments[0].variables["token"], "new");
         assert_eq!(state.environments[1].variables["token"], "old", "switched to after the send");
+    }
+
+    #[test]
+    fn checks_run_against_the_response_and_save_into_the_environment() {
+        use rustman_core::checks::{Check, Extractor, Op, Subject, VariableScope};
+        let dir = TempDir::new("response-checks");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        let tab = state.tabs.active_tab_mut();
+        tab.checks.rules = vec![
+            Check::new(Subject::Status, Op::Equals, "200"),
+            Check::new(Subject::Status, Op::Equals, "404"),
+        ];
+        tab.checks.extractors = vec![Extractor::new(Subject::Status, VariableScope::Environment, "code")];
+        state.environments = vec![crate::domain::environment::AppEnvironment {
+            id: "a".into(),
+            name: "a".into(),
+            variables: Default::default(),
+            is_active: true,
+        }];
+        let (generation, request) = send(&mut state);
+        respond(&mut state, generation, request, Some("a"));
+        let results: Vec<_> = state
+            .tabs
+            .active_tab()
+            .test_results
+            .iter()
+            .map(|r| (r.name.clone(), r.passed))
+            .collect();
+        assert_eq!(
+            results,
+            vec![
+                ("status equals 200".to_owned(), true),
+                ("status equals 404 (got 200)".to_owned(), false),
+            ]
+        );
+        assert_eq!(state.environments[0].variables["code"], "200");
     }
 
     /// The test-script run on a response, which happens on the UI thread.

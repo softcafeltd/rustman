@@ -342,6 +342,25 @@ impl JsonPath {
         Ok(Self(parser.segments()?))
     }
 
+    pub fn js_accessor(&self) -> Option<String> {
+        let mut out = String::new();
+        for segment in &self.0 {
+            if segment.descend {
+                return None;
+            }
+            match &segment.selector {
+                Selector::Name(name) => {
+                    out.push('[');
+                    out.push_str(&serde_json::to_string(name).ok()?);
+                    out.push(']');
+                }
+                Selector::Index(index) if *index >= 0 => out.push_str(&format!("[{index}]")),
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
+
     pub fn select<'a>(&self, root: &'a Value) -> Selection<'a> {
         let mut truncated = false;
         let mut nodes = vec![Selected {
@@ -548,6 +567,7 @@ pub struct Filtered {
     pub count: usize,
     pub truncated: bool,
     pub only_path: Option<String>,
+    pub only_value: Option<String>,
 }
 
 pub fn filter_body(body: &str, query: &str) -> Result<Filtered, FilterError> {
@@ -568,6 +588,13 @@ pub fn filter_body(body: &str, query: &str) -> Result<Filtered, FilterError> {
         truncated: selection.truncated,
         only_path: match selection.items.as_slice() {
             [one] => Some(one.path.clone()),
+            _ => None,
+        },
+        only_value: match selection.items.as_slice() {
+            [one] => Some(match one.value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            }),
             _ => None,
         },
     })

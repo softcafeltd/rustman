@@ -333,14 +333,16 @@ pub fn run_tests(
     chain: &ScriptChain,
     request: &Request,
     response: &HttpResponse,
-    env: Option<&mut AppEnvironment>,
+    mut env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
     let scripts = labelled(chain, "Test script", &request.scripts.test);
     // As sent, before a test script changes a variable it was sent with.
     let sent = Sent::of(request, env.as_deref());
-    run_scripts(host, &scripts, chain, env, |_, env| {
+    let mut outcome = run_scripts(host, &scripts, chain, env.as_deref_mut(), |_, env| {
         sent.input(request, env, response)
-    })
+    });
+    crate::checks::apply(&request.checks, response, env, &mut outcome);
+    outcome
 }
 
 /// Runs the non-blank `scripts` in order until one fails, each with the

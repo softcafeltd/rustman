@@ -314,6 +314,38 @@ mod tests {
     }
 
     #[test]
+    fn checks_extract_for_the_next_request_and_a_failed_check_fails_the_request() {
+        use crate::checks::{Check, Extractor, Op, Subject, VariableScope};
+        let collection = Collection::new("c".into());
+        let mut login = saved(&collection, "login", "");
+        login.checks.rules = vec![Check::new(Subject::Status, Op::Equals, "401")];
+        login.checks.extractors = vec![Extractor::new(
+            Subject::Status,
+            VariableScope::Environment,
+            "code",
+        )];
+        let profile = saved(&collection, "profile", "{{code}}");
+        let mut strict = saved(&collection, "strict", "x");
+        strict.checks.rules = vec![Check::new(Subject::Status, Op::Equals, "500")];
+        let runner = Runner::with_clock(Echo, Still::default(), SendOptions::default());
+        let host = FakeHost::default();
+        let mut batch = Batch::new(env());
+
+        let first = block_on(batch.run_step(&runner, &host, &collection, &[], &login));
+        let second = block_on(batch.run_step(&runner, &host, &collection, &[], &profile));
+        let third = block_on(batch.run_step(&runner, &host, &collection, &[], &strict));
+
+        assert!(first.outcome.tests.iter().all(|t| t.passed));
+        assert_eq!(second.run.response.unwrap().body, "401");
+        assert_eq!(batch.env.variables["code"], "401");
+        assert!(!third.outcome.passed);
+        assert_eq!(
+            third.outcome.tests[0].name,
+            "status equals 500 (got 200)"
+        );
+    }
+
+    #[test]
     fn an_undefined_name_is_reported_and_fails_only_under_strict() {
         let collection = Collection::new("c".into());
         let request = saved(&collection, "r", "{{missing}}");

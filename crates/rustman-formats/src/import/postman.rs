@@ -1112,7 +1112,18 @@ fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
         add_missing(&mut request, kept_request);
     }
     item.insert("request".to_owned(), Value::Object(request));
-    let mut events = events_json(&req.pre_request_script, &req.test_script);
+    let test_script = if req.checks.is_empty() {
+        req.test_script.clone()
+    } else {
+        let generated = rustman_core::checks::script_export(&req.checks);
+        if req.test_script.trim().is_empty() {
+            generated
+        } else {
+            format!("{}
+{generated}", req.test_script)
+        }
+    };
+    let mut events = events_json(&req.pre_request_script, &test_script);
     if let Some(Value::Array(left)) = kept.and_then(|k| k.get("event")) {
         events.extend(left.iter().cloned());
     }
@@ -1402,6 +1413,31 @@ mod import_export_tests {
         import_one(&export(&collection_of(req), WITH_SECRETS))
             .requests
             .remove(0)
+    }
+
+    #[test]
+    fn checks_export_as_a_test_script_after_the_request_s_own() {
+        use rustman_core::checks::{Check, Extractor, Op, Subject, VariableScope};
+        let mut req = SavedRequest::new_in("c".into(), "r".into());
+        req.test_script = "pm.test(\"own\", () => {});".into();
+        req.checks.rules = vec![Check::new(Subject::Status, Op::Equals, "200")];
+        req.checks.extractors = vec![Extractor::new(
+            Subject::Json("$.token".into()),
+            VariableScope::Environment,
+            "token",
+        )];
+        let back = round_trip(req);
+        assert!(back.test_script.starts_with("pm.test(\"own\", () => {});"));
+        assert!(back.test_script.contains("pm.test(\"status equals 200\""));
+        assert!(back.test_script.contains("pm.environment.set(\"token\""));
+        assert!(back.checks.is_empty());
+    }
+
+    #[test]
+    fn a_request_without_checks_exports_its_script_untouched() {
+        let mut req = SavedRequest::new_in("c".into(), "r".into());
+        req.test_script = "pm.test(\"own\", () => {});".into();
+        assert_eq!(round_trip(req).test_script, "pm.test(\"own\", () => {});");
     }
 
     // ── v2.1 ──────────────────────────────────────────────────────────────

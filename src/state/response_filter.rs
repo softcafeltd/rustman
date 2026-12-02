@@ -17,6 +17,7 @@ pub struct ResponseFilter {
     pub generation: u64,
     pub status: FilterStatus,
     pub only_path: Option<String>,
+    pub only_value: Option<String>,
     pub editor: CodeEditor,
     pub has_result: bool,
 }
@@ -28,6 +29,7 @@ impl ResponseFilter {
             generation: 0,
             status: FilterStatus::Idle,
             only_path: None,
+            only_value: None,
             editor: make_code_editor("", "json"),
             has_result: false,
         }
@@ -41,6 +43,7 @@ impl ResponseFilter {
     pub fn clear_result(&mut self) {
         self.has_result = false;
         self.only_path = None;
+        self.only_value = None;
         self.editor = make_code_editor("", "json");
     }
 
@@ -54,6 +57,7 @@ impl ResponseFilter {
                 self.editor = make_code_editor(&found.text, "json");
                 self.has_result = true;
                 self.only_path = found.only_path;
+                self.only_value = found.only_value;
                 self.status = FilterStatus::Matches {
                     count: found.count,
                     truncated: found.truncated,

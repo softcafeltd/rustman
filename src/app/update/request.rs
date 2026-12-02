@@ -801,6 +801,24 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 tab.modified = true;
             }
         }
+        RequestMsg::CheckAdd => {
+            super::checks::add_check(&mut tab.checks);
+            tab.modified = true;
+        }
+        RequestMsg::CheckEdit(id, edit) => {
+            if super::checks::edit_check(&mut tab.checks, &id, edit) {
+                tab.modified = true;
+            }
+        }
+        RequestMsg::ExtractAdd => {
+            super::checks::add_extractor(&mut tab.checks);
+            tab.modified = true;
+        }
+        RequestMsg::ExtractEdit(id, edit) => {
+            if super::checks::edit_extractor(&mut tab.checks, &id, edit) {
+                tab.modified = true;
+            }
+        }
         RequestMsg::CompletionDismissed => tab.completion = None,
         RequestMsg::CompletionChosen(name) => return complete(state, &name),
         RequestMsg::Abort => {

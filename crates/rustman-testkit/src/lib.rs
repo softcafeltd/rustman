@@ -205,6 +205,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         test_script: String::new(),
         path_variables: Vec::new(),
         timeout_ms: None,
+        checks: Default::default(),
     }
 }
 
@@ -290,6 +291,7 @@ pub fn full_saved_request() -> SavedRequest {
         test_script: "pm.test(\"ok\", () => pm.response.to.have.status(200));\n".into(),
         path_variables: Vec::new(),
         timeout_ms: None,
+        checks: Default::default(),
     }
 }
 

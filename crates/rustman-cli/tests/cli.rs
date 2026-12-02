@@ -657,3 +657,44 @@ fn proxy_and_certificate_flags_shape_the_client() {
     assert_eq!(missing.status.code(), Some(2));
     assert!(stderr(&missing).contains("no-such-ca.pem"), "{}", stderr(&missing));
 }
+
+fn checks_collection_file(dir: &TempDir, base: &str, expected_status: &str) -> String {
+    use rustman_core::checks::{Check, Extractor, Op, Subject, VariableScope};
+    let (mut collection, _) = collection();
+    collection.variables = [("base", base)]
+        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
+        .to_vec();
+    let mut first = request(&collection, "First", "/ok", 0);
+    first.checks.rules = vec![
+        Check::new(Subject::Status, Op::Equals, expected_status),
+        Check::new(Subject::Body, Op::Equals, "ok"),
+    ];
+    first.checks.extractors = vec![Extractor::new(Subject::Body, VariableScope::Collection, "token")];
+    let second = request(&collection, "Second", "/ok", 1);
+    let path = dir.path().join("checks.json");
+    let file = ImportedCollection { collection, requests: vec![first, second], groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn checks_run_without_scripts_and_what_they_extract_reaches_the_next_request() {
+    let dir = TempDir::new("cli-checks");
+    let (base, sent) = serve();
+    let file = checks_collection_file(&dir, &base, "200");
+    let output = cli(&["run", &file, "--no-scripts"]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let heads = heads(&sent);
+    assert_eq!(heads.len(), 2);
+    assert!(heads[1].to_ascii_lowercase().contains("x-token: ok"), "{}", heads[1]);
+}
+
+#[test]
+fn a_failed_check_fails_the_run_and_names_the_actual_value() {
+    let dir = TempDir::new("cli-checks-fail");
+    let (base, _sent) = serve();
+    let file = checks_collection_file(&dir, &base, "500");
+    let output = cli(&["run", &file, "--no-scripts"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("status equals 500 (got 200)"), "{}", stdout(&output));
+}

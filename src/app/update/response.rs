@@ -284,6 +284,22 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
                     .map(|m| Message::Response(ResponseMsg::FilterEdited(m)));
             }
         }
+        ResponseMsg::CheckFilterValue => {
+            let tab = state.tabs.active_tab_mut();
+            let found = tab
+                .response_filter
+                .as_ref()
+                .and_then(|filter| filter.only_path.clone().zip(filter.only_value.clone()));
+            if let Some((path, value)) = found {
+                tab.checks.rules.push(rustman_core::checks::Check::new(
+                    rustman_core::checks::Subject::Json(path),
+                    rustman_core::checks::Op::Equals,
+                    value,
+                ));
+                tab.modified = true;
+                state.status_message = Some("Added a check to this request (Checks tab)".to_owned());
+            }
+        }
         ResponseMsg::CopyFilterPath => {
             let path = state
                 .tabs
