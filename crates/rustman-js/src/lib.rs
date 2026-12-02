@@ -67,6 +67,11 @@ fn input_json(input: &ScriptInput) -> Value {
         "collectionVariables": pairs(&input.collection_vars),
         "globals": pairs(&input.globals),
         "cookies": pairs(&input.cookies),
+        "iteration": input.iteration.as_ref().map(|i| json!({
+            "index": i.index,
+            "count": i.count,
+            "data": pairs(&i.data),
+        })),
         "request": {
             "method": input.method,
             "url": input.url,

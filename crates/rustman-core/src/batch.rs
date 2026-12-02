@@ -13,6 +13,7 @@ use crate::domain::environment::{AppEnvironment, layered_with_globals};
 use crate::domain::group::{Group, inherited_auth};
 use crate::domain::model::{Request, Scripts};
 use crate::domain::variable::{Variable, apply_script_changes};
+use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
 use crate::script::ScriptHost;
 use crate::script_chain::{Listen, build_chain, variable_pairs};
@@ -31,6 +32,8 @@ pub struct Batch {
     /// from the first request of that collection on.
     pub collection_vars: HashMap<String, Vec<Variable>>,
     pub global_scripts: Scripts,
+    /// The data row this pass reads, over the environment's variables.
+    pub iteration: Option<Iteration>,
 }
 
 /// One request's run, and how it is reported.
@@ -49,6 +52,7 @@ impl Batch {
             globals: Vec::new(),
             collection_vars: HashMap::new(),
             global_scripts: Scripts::default(),
+            iteration: None,
         }
     }
 
@@ -81,6 +85,7 @@ impl Batch {
         let chain = |global: &str, listen| {
             let mut chain = build_chain(global, &current, groups, group_id, listen);
             chain.globals = variable_pairs(&self.globals);
+            chain.iteration.clone_from(&self.iteration);
             chain
         };
         let pre = chain(&self.global_scripts.pre_request, Listen::PreRequest);
@@ -88,6 +93,9 @@ impl Batch {
 
         let mut scope = layered_with_globals(&self.globals, &current.variables, Some(&self.env))
             .unwrap_or_else(|| self.env.clone());
+        if let Some(iteration) = &self.iteration {
+            scope.variables.extend(iteration.data.iter().cloned());
+        }
         let before = scope.variables.clone();
         let own = saved
             .timeout_ms
@@ -115,6 +123,7 @@ impl Batch {
         );
         let mut outcome = Outcome::new(&saved.name, url, &run);
         outcome.unresolved = unresolved;
+        outcome.iteration = self.iteration.as_ref().map(|i| i.index + 1);
         Step { outcome, run }
     }
 }
@@ -135,6 +144,9 @@ pub struct Outcome {
     /// `{{names}}` sent as written because nothing defined them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unresolved: Vec<String>,
+    /// The one-based pass of a data-driven run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iteration: Option<usize>,
     pub passed: bool,
 }
 
@@ -173,6 +185,7 @@ impl Outcome {
             error,
             tests,
             unresolved: Vec::new(),
+            iteration: None,
         }
     }
 
@@ -365,5 +378,34 @@ mod tests {
             (report["total"].as_u64(), report["failed"].as_u64()),
             (Some(1), Some(0))
         );
+    }
+
+    #[test]
+    fn each_pass_reads_its_data_row_without_leaking_it_into_the_environment() {
+        let collection = Collection::new("c".into());
+        let request = saved(&collection, "profile", "{{user}}");
+        let runner = Runner::with_clock(Echo, Still::default(), SendOptions::default());
+        let host = FakeHost::default();
+        let mut batch = Batch::new(env());
+        batch.env.variables.insert("user".into(), "from-env".into());
+        let mut bodies = Vec::new();
+        for (index, user) in ["ann", "bob"].into_iter().enumerate() {
+            batch.iteration = Some(Iteration {
+                index,
+                count: 2,
+                data: vec![("user".into(), user.into())],
+            });
+            let step = block_on(batch.run_step(&runner, &host, &collection, &[], &request));
+            assert_eq!(step.outcome.iteration, Some(index + 1));
+            bodies.push(step.run.response.unwrap().body);
+        }
+        assert_eq!(bodies, ["ann", "bob"]);
+        assert_eq!(batch.env.variables["user"], "from-env");
+        batch.iteration = None;
+        let step = block_on(batch.run_step(&runner, &host, &collection, &[], &request));
+        assert_eq!(step.run.response.unwrap().body, "from-env");
+        assert_eq!(step.outcome.iteration, None);
+        let json = serde_json::to_value(&step.outcome).unwrap();
+        assert!(json.get("iteration").is_none());
     }
 }

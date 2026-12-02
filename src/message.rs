@@ -95,6 +95,9 @@ pub enum RunnerMsg {
     EnvironmentChosen(String),
     ExportRequested,
     Exported(Result<String, String>),
+    DataPick,
+    DataLoaded(Result<crate::state::runner::DataFile, String>),
+    DataCleared,
 }
 
 #[derive(Debug, Clone)]

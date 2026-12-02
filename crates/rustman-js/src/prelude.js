@@ -446,9 +446,13 @@
     (name) => emit({ t: "unset_global", name })
   );
   const local = scopeOf([]);
+  const iterationData = scopeOf(input.iteration ? input.iteration.data : []);
+  delete iterationData.set;
+  delete iterationData.clear;
+  iterationData.toJSON = iterationData.toObject;
 
   const resolve = (name) => {
-    for (const scope of [local, environment, collectionVariables, globals]) {
+    for (const scope of [local, iterationData, environment, collectionVariables, globals]) {
       if (scope.has(name)) return scope.get(name);
     }
     return undefined;
@@ -686,8 +690,8 @@
   const pm = {
     info: {
       eventName: input.phase,
-      iteration: 0,
-      iterationCount: 1,
+      iteration: input.iteration ? input.iteration.index : 0,
+      iterationCount: input.iteration ? input.iteration.count : 1,
       requestName: input.request.name,
       requestId: input.request.id,
     },
@@ -695,6 +699,7 @@
     collectionVariables,
     globals,
     variables,
+    iterationData,
     request,
     response,
     cookies,

@@ -698,3 +698,84 @@ fn a_failed_check_fails_the_run_and_names_the_actual_value() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stdout(&output).contains("status equals 500 (got 200)"), "{}", stdout(&output));
 }
+
+fn healthy_only(dir: &TempDir, base: &str) -> String {
+    let (mut collection, requests) = collection();
+    collection.variables = [("base", base)]
+        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
+        .to_vec();
+    let path = dir.path().join("healthy.json");
+    let file = ImportedCollection { collection, requests: requests[..1].to_vec(), groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_data_file_runs_the_collection_once_per_row_with_its_columns_as_variables() {
+    let dir = TempDir::new("cli-data");
+    let (base, sent) = serve();
+    let file = healthy_only(&dir, &base);
+    let data = dir.path().join("rows.csv");
+    std::fs::write(&data, "token,note\nalpha,one\n\"be,ta\",two\ngamma,three\n").unwrap();
+    let output = cli(&["run", &file, "--data", &data.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let printed = stdout(&output);
+    assert!(printed.contains("Iteration 1 of 3") && printed.contains("Iteration 3 of 3"), "{printed}");
+    assert!(printed.ends_with("3 requests, 0 failed\n"), "{printed}");
+    let tokens: Vec<String> = heads(&sent)
+        .iter()
+        .map(|h| h.lines().find(|l| l.to_ascii_lowercase().starts_with("x-token:")).unwrap()[8..].trim().to_owned())
+        .collect();
+    assert_eq!(tokens, ["alpha", "be,ta", "gamma"]);
+}
+
+#[test]
+fn n_limits_the_rows_and_json_output_numbers_each_pass() {
+    let dir = TempDir::new("cli-data-json");
+    let (base, sent) = serve();
+    let file = healthy_only(&dir, &base);
+    let data = dir.path().join("rows.json");
+    std::fs::write(&data, r#"[{"token":"a"},{"token":"b"},{"token":"c"}]"#).unwrap();
+    let output = cli(&["run", &file, "--json", "--data", &data.to_string_lossy(), "-n", "2"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(heads(&sent).len(), 2);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let passes: Vec<u64> = report["requests"].as_array().unwrap().iter().map(|r| r["iteration"].as_u64().unwrap()).collect();
+    assert_eq!(passes, [1, 2]);
+}
+
+#[test]
+fn n_without_data_repeats_the_run_and_a_failure_anywhere_fails_it() {
+    let dir = TempDir::new("cli-repeat");
+    let file = collection_file(&dir);
+    let (base, sent) = serve();
+    let output = cli(&["run", &file, "-n", "2", "--var", &format!("base={base}"), "--var", "token=t"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(heads(&sent).len(), 4);
+    assert!(stdout(&output).ends_with("4 requests, 2 failed\n"), "{}", stdout(&output));
+}
+
+#[test]
+fn a_bad_data_file_is_a_usage_error_and_sends_nothing() {
+    let dir = TempDir::new("cli-data-bad");
+    let (base, sent) = serve();
+    let file = healthy_only(&dir, &base);
+    let data = dir.path().join("bad.csv");
+    std::fs::write(&data, "a,b\n1,2,3\n").unwrap();
+    let output = cli(&["run", &file, "--data", &data.to_string_lossy()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("row 1"), "{}", stderr(&output));
+    let missing = cli(&["run", &file, "--data", &dir.path().join("nope.csv").to_string_lossy()]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(heads(&sent).is_empty());
+}
+
+#[test]
+fn output_without_data_has_no_iteration_lines_or_fields() {
+    let dir = TempDir::new("cli-golden");
+    let file = healthy_only(&dir, &serve().0);
+    let text = cli(&["run", &file]);
+    assert!(!stdout(&text).contains("Iteration"));
+    let json = cli(&["run", &file, "--json"]);
+    assert!(!stdout(&json).contains("iteration"));
+}

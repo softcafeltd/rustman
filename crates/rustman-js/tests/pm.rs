@@ -432,3 +432,34 @@ fn globals_read_the_input_and_report_their_changes() {
         ]
     );
 }
+
+#[test]
+fn iteration_data_and_info_reach_the_script_and_win_over_the_environment() {
+    use rustman_core::iteration::Iteration;
+    let input = ScriptInput {
+        env: pairs(&[("user", "from-env")]),
+        iteration: Some(Iteration {
+            index: 1,
+            count: 3,
+            data: pairs(&[("user", "bob"), ("age", "41")]),
+        }),
+        ..ScriptInput::default()
+    };
+    let source = "console.log(pm.info.iteration, pm.info.iterationCount, pm.iterationData.get('user'),         pm.iterationData.has('nope'), pm.variables.get('user'), pm.environment.get('user'),         JSON.stringify(pm.iterationData.toObject()), typeof pm.iterationData.set);";
+    let effects = JsHost.run(source, input).unwrap();
+    assert_eq!(
+        effects,
+        vec![Effect::Log(
+            "1 3 bob false bob from-env {\"user\":\"bob\",\"age\":\"41\"} undefined".into()
+        )]
+    );
+}
+
+#[test]
+fn without_a_data_file_info_reports_one_pass_and_the_data_is_empty() {
+    let effects = pre_request(
+        "console.log(pm.info.iteration, pm.info.iterationCount, pm.iterationData.has('x'));",
+    )
+    .unwrap();
+    assert_eq!(effects, vec![Effect::Log("0 1 false".into())]);
+}

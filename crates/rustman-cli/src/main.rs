@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use rustman_core::batch::Batch;
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{Group, ImportedCollection};
+use rustman_core::iteration::{self, Iteration, Row};
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{
@@ -100,6 +101,33 @@ fn runner(options: &RunOptions) -> Result<Runner<ReqwestTransport>, String> {
     ))
 }
 
+const MAX_DATA_FILE: u64 = 64 * 1024 * 1024;
+
+/// The passes a run makes: one per row of `--data` (the first `-n` of
+/// them), else `-n` plain repeats, else a single pass without iteration.
+fn passes(options: &RunOptions) -> Result<Vec<Option<Row>>, String> {
+    let Some(path) = &options.data else {
+        return Ok(match options.iterations {
+            Some(count) => vec![Some(Row::new()); count],
+            None => vec![None],
+        });
+    };
+    let size = std::fs::metadata(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+        .len();
+    if size > MAX_DATA_FILE {
+        return Err(format!("{} is larger than 64 MB", path.display()));
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let mut rows = iteration::parse(&name, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(count) = options.iterations {
+        rows.truncate(count);
+    }
+    Ok(rows.into_iter().map(Some).collect())
+}
+
 /// Sends the requests in order, reporting each as it finishes, and returns
 /// how many failed.
 fn run(options: &RunOptions) -> Result<usize, String> {
@@ -126,6 +154,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         });
     }
 
+    let passes = passes(options)?;
     let runner = runner(options)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -140,15 +169,25 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     batch.globals = loaded.globals;
     batch.global_scripts = loaded.global;
     let mut out = io::stdout().lock();
-    let mut outcomes = Vec::with_capacity(requests.len());
-    for (saved, ic) in requests {
-        let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
-        let step = runtime.block_on(batch.run_step(&runner, &host, &ic.collection, &groups, saved));
-        let outcome = if options.strict { step.outcome.strict() } else { step.outcome };
-        if !options.json {
-            report::line(&mut out, &outcome).map_err(output_error)?;
+    let count = passes.len();
+    let mut outcomes = Vec::with_capacity(requests.len() * count);
+    for (index, data) in passes.into_iter().enumerate() {
+        if let Some(data) = data {
+            batch.iteration = Some(Iteration { index, count, data });
+            if !options.json {
+                writeln!(out, "Iteration {} of {count}", index + 1).map_err(output_error)?;
+            }
         }
-        outcomes.push(outcome);
+        for &(saved, ic) in &requests {
+            let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
+            let step =
+                runtime.block_on(batch.run_step(&runner, &host, &ic.collection, &groups, saved));
+            let outcome = if options.strict { step.outcome.strict() } else { step.outcome };
+            if !options.json {
+                report::line(&mut out, &outcome).map_err(output_error)?;
+            }
+            outcomes.push(outcome);
+        }
     }
     if options.json {
         report::json(&mut out, &outcomes)

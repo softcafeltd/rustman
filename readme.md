@@ -80,6 +80,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 ### Collection runner
 
 - **Run…** in a collection's or folder's menu sends its requests in order, with the chosen environment, an optional delay, stop at first failure and a name filter. Each request shows its status, time and tests, and the selected one its response, console and undefined variables. Stop, run the failed ones again, and save the results as the same JSON `rustman-cli run --json` prints. What scripts set carries over to the next request and is kept after the run unless you turn that off.
+- **Data-driven runs.** Pick a CSV (header row, quoted fields) or a JSON array of objects as the data file and the runner sends the requests once per row, each column a variable for that pass that wins over the environment. Scripts read it with `pm.iterationData` and `pm.info.iteration`. The runner lists up to 1000 rows. `rustman-cli run --data rows.csv` has no row limit, and `-n 3` runs only the first three rows (or repeats the run three times without `--data`).
 
 ### Import and export
 

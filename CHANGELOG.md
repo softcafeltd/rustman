@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Data-driven runs: a CSV or JSON data file in the collection runner and `rustman-cli run --data FILE -n COUNT`. Each row's columns are variables for that pass, and `pm.iterationData`, `pm.info.iteration` and `pm.info.iterationCount` read them in scripts.
 - Code generation (Ctrl/Cmd+Shift+E, the request menu, the command palette): the request as JavaScript (fetch, axios), Python, Go, Rust, Java, C#, PHP or cURL, with auth, form and multipart bodies, and **Keep {{variables}}**.
 - No-code checks and "save from response" rows on every request (Checks tab). They run natively in the app, the runner and `rustman-cli`, work with scripts off, and export to Postman as a generated test script.
 - JSONPath filter for JSON responses (Ctrl/Cmd+J): a filter bar over the body with `$`, names, indexes, negative indexes, slices, wildcards, recursive descent and `[?(@.key op value)]` filters, a match count, and copy path for a single match.

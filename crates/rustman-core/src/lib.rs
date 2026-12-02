@@ -7,6 +7,7 @@ pub mod batch;
 pub mod checks;
 pub mod domain;
 pub mod dynamic;
+pub mod iteration;
 pub mod json_path;
 pub mod jwt;
 pub mod run;

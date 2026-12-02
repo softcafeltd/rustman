@@ -22,6 +22,8 @@ Options:
   --proxy <URL>      Send every request through this proxy
   --no-proxy <HOSTS> Comma-separated hosts that skip --proxy
   --no-scripts       Don't run pre-request and test scripts
+  --data <FILE>      Run once per row of this CSV or JSON file; columns become variables
+  -n <COUNT>         Passes to run: the first COUNT rows of --data, else COUNT repeats
   --strict           Fail a request that sends a {{variable}} nothing defines
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
@@ -58,6 +60,8 @@ pub(crate) struct RunOptions {
     pub(crate) strict: bool,
     pub(crate) json: bool,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) data: Option<PathBuf>,
+    pub(crate) iterations: Option<usize>,
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
@@ -89,6 +93,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         strict: false,
         json: false,
         data_dir: None,
+        data: None,
+        iterations: None,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -119,6 +125,17 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
                     .parse()
                     .map_err(|_| format!("--timeout takes milliseconds, not '{ms}'"))?;
                 options.timeout = Duration::from_millis(ms);
+            }
+            "--data" => options.data = Some(PathBuf::from(value()?)),
+            "-n" | "--iterations" => {
+                let count = value()?;
+                options.iterations = Some(
+                    count
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("{flag} takes a number above 0, not '{count}'"))?,
+                );
             }
             "--data-dir" => options.data_dir = Some(PathBuf::from(value()?)),
             "--insecure" => options.insecure = true,
@@ -188,6 +205,15 @@ mod tests {
     }
 
     #[test]
+    fn data_and_iterations_are_read() {
+        let options = run(&["a", "--data", "rows.csv", "-n", "3"]).unwrap();
+        assert_eq!(options.data, Some(PathBuf::from("rows.csv")));
+        assert_eq!(options.iterations, Some(3));
+        let options = run(&["a", "--iterations=2"]).unwrap();
+        assert_eq!((options.data, options.iterations), (None, Some(2)));
+    }
+
+    #[test]
     fn mistakes_are_named() {
         assert_eq!(run(&[]).unwrap_err(), "missing SOURCE");
         assert_eq!(run(&["a", "b"]).unwrap_err(), "unexpected argument 'b'");
@@ -204,6 +230,11 @@ mod tests {
             run(&["a", "--timeout", "soon"]).unwrap_err(),
             "--timeout takes milliseconds, not 'soon'"
         );
+        assert_eq!(
+            run(&["a", "-n", "0"]).unwrap_err(),
+            "-n takes a number above 0, not '0'"
+        );
+        assert_eq!(run(&["a", "--data"]).unwrap_err(), "--data needs a value");
         assert_eq!(parse(Vec::new()).unwrap_err(), "missing command");
         assert_eq!(parse(["--help".to_owned()]).unwrap(), Command::Help);
     }

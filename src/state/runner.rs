@@ -1,4 +1,5 @@
 use rustman_core::batch::Outcome;
+use rustman_core::iteration::Row;
 use tokio_util::sync::CancellationToken;
 
 /// How much of a response body the runner keeps for its detail pane.
@@ -11,6 +12,8 @@ pub struct RunnerState {
     pub collection_id: String,
     pub title: String,
     pub items: Vec<RunItem>,
+    /// The requests of the run once, which `items` repeats for each data row.
+    pub templates: Vec<RunItem>,
     pub selected: Option<usize>,
     pub options: RunOptions,
     pub phase: RunPhase,
@@ -30,7 +33,19 @@ pub struct RunOptions {
     pub filter: String,
     /// The environment the run uses; `None` runs without one.
     pub env_id: Option<String>,
+    /// Runs the requests once per row of this file.
+    pub data: Option<DataFile>,
 }
+
+/// A CSV or JSON data file, read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataFile {
+    pub name: String,
+    pub rows: Vec<Row>,
+}
+
+/// The most rows the runner lists; `rustman-cli run --data` has no such limit.
+pub const MAX_DATA_ROWS: usize = 1000;
 
 impl RunOptions {
     pub fn delay_ms(&self) -> u64 {
@@ -54,6 +69,8 @@ pub struct RunItem {
     pub method: &'static str,
     pub running: bool,
     pub result: Option<Box<RunResult>>,
+    /// The zero-based data row this item runs with.
+    pub iteration: Option<usize>,
 }
 
 /// How a request went, with what the detail pane shows.
@@ -67,6 +84,22 @@ pub struct RunResult {
 }
 
 impl RunnerState {
+    /// Lists the requests once, or once per row of the data file.
+    pub fn relist(&mut self) {
+        self.selected = None;
+        self.items = match &self.options.data {
+            None => self.templates.clone(),
+            Some(data) => (0..data.rows.len())
+                .flat_map(|row| {
+                    self.templates.iter().map(move |template| RunItem {
+                        iteration: Some(row),
+                        ..template.clone()
+                    })
+                })
+                .collect(),
+        };
+    }
+
     /// The items whose name contains the filter, by index.
     pub fn shown(&self) -> Vec<usize> {
         let needle = self.options.filter.trim().to_lowercase();

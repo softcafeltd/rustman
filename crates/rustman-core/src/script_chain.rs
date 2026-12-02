@@ -180,6 +180,7 @@ pub fn build_chain(
         scripts,
         collection_vars: variable_pairs(&collection.variables),
         globals: Vec::new(),
+        iteration: None,
     }
 }
 

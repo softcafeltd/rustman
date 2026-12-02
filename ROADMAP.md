@@ -18,7 +18,7 @@ The best free, offline-first alternative to Postman: native, fast, account-free,
 - **Finish the Git story.** Optional commit on save, a `.gitignore` at init, one file per request so reordering stops rewriting a whole collection, conflict handling in the app, stable ordering, and secrets in query params.
 - **More import and export.** Map OpenAPI security schemes to auth, then HAR import, and HAR or OpenAPI export.
 - **Deterministic variable resolution.** Recursive substitution with cycle detection.
-- **Scripting engine.** More of the Postman sandbox in order of need: `pm.response.to.have.jsonSchema`, `pm.iterationData` and the remaining CryptoJS ciphers. Every addition gets a test and an entry in the supported list.
+- **Scripting engine.** More of the Postman sandbox in order of need: `pm.response.to.have.jsonSchema` and the remaining CryptoJS ciphers. Every addition gets a test and an entry in the supported list.
 - **CLI in the release archives.** Ship `rustman-cli` next to the app.
 
 ## Later

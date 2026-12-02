@@ -17,7 +17,9 @@ use tokio_util::sync::CancellationToken;
 use crate::app::AppState;
 use crate::message::{Message, RunChanges, RunnerMsg};
 use crate::services::http::ReqwestTransport;
-use crate::state::runner::{BODY_KEPT, RunItem, RunOptions, RunPhase, RunResult, RunnerState};
+use crate::state::runner::{
+    BODY_KEPT, DataFile, MAX_DATA_ROWS, RunItem, RunOptions, RunPhase, RunResult, RunnerState,
+};
 use crate::state::sidebar::AuthTarget;
 
 pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
@@ -81,6 +83,22 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         RunnerMsg::FilterChanged(text) => edit_options(state, |o| o.filter = text),
         RunnerMsg::EnvironmentChosen(id) => edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id)),
         RunnerMsg::ExportRequested => return export(state),
+        RunnerMsg::DataPick => {
+            if state.runner.as_ref().is_some_and(|r| !r.is_running()) {
+                return pick_data_file();
+            }
+        }
+        RunnerMsg::DataLoaded(Ok(data)) => {
+            edit_runner(state, |runner| {
+                runner.options.data = Some(data);
+                runner.relist();
+            });
+        }
+        RunnerMsg::DataLoaded(Err(e)) => state.status_message = Some(e),
+        RunnerMsg::DataCleared => edit_runner(state, |runner| {
+            runner.options.data = None;
+            runner.relist();
+        }),
         RunnerMsg::Exported(result) => {
             state.status_message = Some(match result {
                 Ok(path) => format!("Saved the run's results to {path}"),
@@ -102,6 +120,59 @@ fn edit_options(state: &mut AppState, edit: impl FnOnce(&mut RunOptions)) {
     {
         edit(&mut runner.options);
     }
+}
+
+fn edit_runner(state: &mut AppState, edit: impl FnOnce(&mut RunnerState)) {
+    if let Some(runner) = state.runner.as_mut()
+        && !runner.is_running()
+    {
+        edit(runner);
+    }
+}
+
+const MAX_DATA_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn pick_data_file() -> Task<Message> {
+    Task::perform(
+        async {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("Data", &["csv", "json"])
+                .set_title("Choose a data file")
+                .pick_file()
+                .await?;
+            let path = file.path().to_path_buf();
+            Some(
+                tokio::task::spawn_blocking(move || read_data_file(&path))
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Could not read the data file: {e}"))),
+            )
+        },
+        |picked| match picked {
+            Some(result) => Message::Runner(RunnerMsg::DataLoaded(result)),
+            None => Message::App(crate::message::AppMsg::Noop),
+        },
+    )
+}
+
+fn read_data_file(path: &std::path::Path) -> Result<DataFile, String> {
+    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let size = std::fs::metadata(path).map_err(|e| format!("Could not read {name}: {e}"))?.len();
+    if size > MAX_DATA_FILE_BYTES {
+        return Err(format!("{name} is larger than 16 MB"));
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {name}: {e}"))?;
+    data_file(&name, &text)
+}
+
+fn data_file(name: &str, text: &str) -> Result<DataFile, String> {
+    let rows = rustman_core::iteration::parse(name, text).map_err(|e| format!("{name}: {e}"))?;
+    if rows.len() > MAX_DATA_ROWS {
+        return Err(format!(
+            "{name} has {} rows; the runner lists at most {MAX_DATA_ROWS}. Use rustman-cli run --data for more",
+            rows.len()
+        ));
+    }
+    Ok(DataFile { name: name.to_owned(), rows })
 }
 
 fn failed_indices(runner: &RunnerState) -> Vec<usize> {
@@ -172,7 +243,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
             format!("{} / {}", collection.name, group.name)
         }
     };
-    let items = requests
+    let templates: Vec<RunItem> = requests
         .into_iter()
         .map(|r| RunItem {
             request_id: r.id.clone(),
@@ -180,12 +251,14 @@ fn open(state: &mut AppState, target: AuthTarget) {
             method: r.method.as_str(),
             running: false,
             result: None,
+            iteration: None,
         })
         .collect();
     state.runner = Some(RunnerState {
         collection_id,
         title,
-        items,
+        items: templates.clone(),
+        templates,
         selected: None,
         options: RunOptions {
             delay_text: String::new(),
@@ -193,6 +266,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
             keep_changes: true,
             filter: String::new(),
             env_id: state.active_env().map(|e| e.id.clone()),
+            data: None,
         },
         phase: RunPhase::Ready,
         generation: 0,
@@ -206,7 +280,8 @@ struct Job {
     cancel: CancellationToken,
     collection: Collection,
     groups: Vec<Group>,
-    requests: Vec<(usize, SavedRequest)>,
+    requests: Vec<(usize, Option<usize>, SavedRequest)>,
+    rows: Vec<rustman_core::iteration::Row>,
     batch: Batch,
     runner: Runner<ReqwestTransport>,
     delay: Duration,
@@ -247,13 +322,14 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         return Task::none();
     };
     let saved = state.requests.get(&collection.id).map_or(&[][..], Vec::as_slice);
-    let requests: Vec<(usize, SavedRequest)> = indices
+    let requests: Vec<(usize, Option<usize>, SavedRequest)> = indices
         .iter()
         .filter_map(|&index| {
-            let id = &runner_state.items.get(index)?.request_id;
-            saved.iter().find(|r| &r.id == id).map(|r| (index, r.clone()))
+            let item = runner_state.items.get(index)?;
+            saved.iter().find(|r| r.id == item.request_id).map(|r| (index, item.iteration, r.clone()))
         })
         .collect();
+    let rows = runner_state.options.data.as_ref().map(|d| d.rows.clone()).unwrap_or_default();
     if requests.is_empty() {
         return Task::none();
     }
@@ -267,7 +343,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
     runner_state.phase = RunPhase::Running;
     let cancel = CancellationToken::new();
     runner_state.cancel = Some(cancel.clone());
-    for (index, _) in &requests {
+    for (index, _, _) in &requests {
         if let Some(item) = runner_state.items.get_mut(*index) {
             item.result = None;
         }
@@ -281,6 +357,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         collection,
         groups,
         requests,
+        rows,
         batch,
         runner: Runner::new(ReqwestTransport::new(client), SendOptions { timeout, ..SendOptions::default() }),
         delay: Duration::from_millis(runner_state.options.delay_ms()),
@@ -313,10 +390,17 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
     };
     let host = crate::app::scripting::Engine;
     let count = job.requests.len();
-    for (position, (index, saved)) in job.requests.iter().enumerate() {
+    for (position, (index, iteration, saved)) in job.requests.iter().enumerate() {
         if job.cancel.is_cancelled() {
             break;
         }
+        job.batch.iteration = iteration.and_then(|row| {
+            Some(rustman_core::iteration::Iteration {
+                index: row,
+                count: job.rows.len(),
+                data: job.rows.get(row)?.clone(),
+            })
+        });
         let _ = out.send(RunnerMsg::StepStarted { generation, index: *index });
         let step = runtime.block_on(async {
             tokio::select! {
@@ -617,5 +701,60 @@ mod tests {
         send(&mut state, RunnerMsg::Closed);
         assert!(state.runner.is_none());
         assert!(!state.modal_open());
+    }
+
+    #[test]
+    fn a_data_file_lists_each_request_per_row_and_sends_each_row_s_values() {
+        let (base, server) = serve(&[200, 200]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let mut one = request(&collection, "One", "/one", 0);
+        one.headers = vec![KeyValue { key: "X-User".into(), value: "{{user}}".into(), ..KeyValue::new_empty() }];
+        let (mut state, _dir) = state_with(&base, vec![one], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+
+        let data = data_file("users.csv", "user
+ann
+bob
+").unwrap();
+        send(&mut state, RunnerMsg::DataLoaded(Ok(data)));
+        let runner = state.runner.as_ref().unwrap();
+        assert_eq!(runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(), [Some(0), Some(1)]);
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        send(&mut state, RunnerMsg::Started);
+        let heads = server.join().unwrap();
+        assert!(heads[0].contains("x-user: ann"), "{}", heads[0]);
+        assert!(heads[1].contains("x-user: bob"), "{}", heads[1]);
+        let runner = state.runner.as_ref().unwrap();
+        let passes: Vec<_> = runner.items.iter().map(|i| i.result.as_ref().unwrap().outcome.iteration).collect();
+        assert_eq!(passes, [Some(1), Some(2)]);
+        assert!(!state.environments[0].variables.contains_key("user"), "data never leaks into the environment");
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        send(&mut state, RunnerMsg::DataCleared);
+        let runner = state.runner.as_ref().unwrap();
+        assert_eq!(runner.items.len(), 1);
+        assert_eq!(runner.items[0].iteration, None);
+    }
+
+    #[test]
+    fn a_bad_or_huge_data_file_is_refused_with_a_reason() {
+        assert!(data_file("a.csv", "a,b
+1,2,3
+").unwrap_err().contains("row 1"));
+        assert!(data_file("a.json", "{}").unwrap_err().contains("array"));
+        let mut text = String::from("a
+");
+        text.push_str(&"1
+".repeat(MAX_DATA_ROWS + 1));
+        assert!(data_file("big.csv", &text).unwrap_err().contains("rustman-cli"));
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, RunnerMsg::DataLoaded(Err("boom".into())));
+        assert_eq!(state.status_message.as_deref(), Some("boom"));
+        assert!(state.runner.as_ref().unwrap().options.data.is_none());
     }
 }

@@ -119,8 +119,22 @@ fn options_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tok
         .padding([SPACE_XS + 1.0, SPACE_MD])
         .width(FILTER_FIELD)
         .style(field_style);
+    let data: Element<'a, Message> = match &runner.options.data {
+        None => button_on(t, Surface::Raised, "Choose file…", Variant::Secondary, Size::Regular)
+            .on_press_maybe(editable.then_some(send(RunnerMsg::DataPick)))
+            .into(),
+        Some(file) => row![
+            text(format!("{} · {} rows", file.name, file.rows.len())).size(TEXT_SM).color(t.text),
+            button_on(t, Surface::Raised, "Clear", Variant::Ghost, Size::Regular)
+                .on_press_maybe(editable.then_some(send(RunnerMsg::DataCleared))),
+        ]
+        .spacing(SPACE_MD)
+        .align_y(Alignment::Center)
+        .into(),
+    };
     row![
         labelled(t, "Environment", environment),
+        labelled(t, "Data file (CSV or JSON)", data),
         labelled(t, "Delay (ms)", delay),
         labelled(t, "Only", filter),
         labelled(t, "Stop at first failure", switch(t, runner.options.stop_on_failure, send(RunnerMsg::StopOnFailureToggled))),
@@ -181,6 +195,13 @@ fn status_color(t: &Tokens, result: Option<&RunResult>, running: bool) -> iced::
     }
 }
 
+fn item_name(item: &RunItem) -> String {
+    match item.iteration {
+        Some(row) => format!("#{} {}", row + 1, item.name),
+        None => item.name.clone(),
+    }
+}
+
 fn status_label(item: &RunItem) -> String {
     match &item.result {
         _ if item.running => "…".to_owned(),
@@ -208,7 +229,7 @@ fn list<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message>
         let line_row = row![
             container(text(status_label(item)).size(TEXT_SM).font(MONO).color(color)).width(36),
             text(item.method).size(TEXT_CAPTION).font(MONO).color(t.text_muted).width(52),
-            text(item.name.as_str()).size(TEXT_SM).color(t.text).width(Length::Fill),
+            text(item_name(item)).size(TEXT_SM).color(t.text).width(Length::Fill),
             text(meta).size(TEXT_CAPTION).color(t.text_muted),
         ]
         .spacing(SPACE_XS)
@@ -259,7 +280,7 @@ fn detail<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Messag
     let outcome = &result.outcome;
     let status = if outcome.status == 0 { "No response".to_owned() } else { format!("{} · {} ms", outcome.status, outcome.duration_ms) };
     let mut content = column![
-        text(item.name.as_str()).size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text),
+        text(item_name(item)).size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text),
         mono(t, format!("{} {}", outcome.method, outcome.url)),
         text(status).size(TEXT_SM).color(status_color(t, Some(result), false)),
     ]

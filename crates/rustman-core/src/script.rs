@@ -30,6 +30,7 @@ pub struct ScriptInput {
     pub request_headers: Vec<(String, String)>,
     pub collection_vars: Vec<(String, String)>,
     pub globals: Vec<(String, String)>,
+    pub iteration: Option<crate::iteration::Iteration>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -92,6 +93,7 @@ pub struct ScriptChain {
     pub scripts: Vec<ChainScript>,
     pub collection_vars: Vec<(String, String)>,
     pub globals: Vec<(String, String)>,
+    pub iteration: Option<crate::iteration::Iteration>,
 }
 
 impl ScriptChain {
@@ -104,6 +106,7 @@ impl ScriptChain {
             }],
             collection_vars: Vec::new(),
             globals: Vec::new(),
+            iteration: None,
         }
     }
 }
@@ -231,6 +234,7 @@ impl ScriptInput {
             request_headers: enabled_pairs(&request.headers),
             collection_vars: Vec::new(),
             globals: Vec::new(),
+            iteration: None,
         }
     }
 
@@ -287,6 +291,7 @@ impl Sent {
             request_headers: enabled_pairs(&request.headers),
             collection_vars: Vec::new(),
             globals: Vec::new(),
+            iteration: None,
         }
     }
 }
@@ -360,6 +365,7 @@ fn run_scripts(
         let mut script_input = input(&outcome, env.as_deref());
         script_input.collection_vars = vars_after(&chain.collection_vars, &outcome.collection_vars);
         script_input.globals = vars_after(&chain.globals, &outcome.globals);
+        script_input.iteration.clone_from(&chain.iteration);
         let effects = match host.run(source, script_input) {
             Ok(effects) => effects,
             Err(e) => {
