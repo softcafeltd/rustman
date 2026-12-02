@@ -435,6 +435,16 @@ pub enum ResponseMsg {
     SearchPrev,
     /// Show or hide the raw error on the failure card.
     FailureDetailsToggled,
+    FilterOpen,
+    FilterClose,
+    FilterChanged(String),
+    FilterDone {
+        tab_id: String,
+        generation: u64,
+        result: Result<rustman_core::json_path::Filtered, rustman_core::json_path::FilterError>,
+    },
+    FilterEdited(iced_code_editor::Message),
+    CopyFilterPath,
 }
 
 /// A cell of a key-value table's placeholder row.

@@ -12,7 +12,7 @@ use crate::ui::theme::{CONTROL_LG, TEXT_MD, Tokens};
 use super::rule;
 
 /// What each shortcut does, its keys, and whether they take the platform modifier.
-const SHORTCUTS: [(&str, &str, bool); 13] = [
+const SHORTCUTS: [(&str, &str, bool); 14] = [
     ("Send request", "Enter", true),
     ("New tab", "T", true),
     ("Close tab", "W", true),
@@ -20,6 +20,7 @@ const SHORTCUTS: [(&str, &str, bool); 13] = [
     ("Search or run a command", "K", true),
     ("Focus the URL", "L", true),
     ("Find in the response", "F", true),
+    ("Filter the response with JSONPath", "J", true),
     ("Copy as cURL", "E", true),
     ("Import cURL from the clipboard", "I", true),
     ("Next tab", "Tab", true),

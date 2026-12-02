@@ -265,6 +265,9 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
                         .as_ref()
                         .and_then(crate::services::format::html_preview_text);
                     tab.viewer_processing = false;
+                    if tab.response_filter.is_some() {
+                        return super::response::run_filter(tab);
+                    }
                 }
             }
         }

@@ -230,6 +230,7 @@ pub struct RequestTabState {
     pub viewer_search: crate::services::format::BodySearch,
     pub viewer_full_is_json: bool,
     pub viewer_processing: bool,
+    pub response_filter: Option<crate::state::response_filter::ResponseFilter>,
     pub response_preview: ResponsePreview,
     /// Results of the last test-script run against this tab's response.
     pub test_results: Vec<TestResult>,
@@ -515,6 +516,7 @@ impl RequestTabState {
             viewer_search: crate::services::format::BodySearch::default(),
             viewer_full_is_json: false,
             viewer_processing: false,
+            response_filter: None,
             response_preview: ResponsePreview::default(),
             test_results: Vec::new(),
             script_error: None,
@@ -898,6 +900,7 @@ impl RequestTabState {
         self.viewer_search = old.viewer_search;
         self.viewer_full_is_json = old.viewer_full_is_json;
         self.viewer_processing = old.viewer_processing;
+        self.response_filter = old.response_filter;
         self.response_preview = old.response_preview;
         self.test_results = old.test_results;
         self.script_error = old.script_error;

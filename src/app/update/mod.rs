@@ -133,6 +133,12 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | crate::message::ResponseMsg::SearchToggleCase
                 | crate::message::ResponseMsg::SearchNext
                 | crate::message::ResponseMsg::SearchPrev
+                | crate::message::ResponseMsg::FilterOpen
+                | crate::message::ResponseMsg::FilterClose
+                | crate::message::ResponseMsg::FilterChanged(_)
+                | crate::message::ResponseMsg::FilterDone { .. }
+                | crate::message::ResponseMsg::FilterEdited(_)
+                | crate::message::ResponseMsg::CopyFilterPath
         )
     )
 }

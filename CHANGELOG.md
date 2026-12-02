@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- JSONPath filter for JSON responses (Ctrl/Cmd+J): a filter bar over the body with `$`, names, indexes, negative indexes, slices, wildcards, recursive descent and `[?(@.key op value)]` filters, a match count, and copy path for a single match.
 - Offline-first lockdown: no self-update, no code that opens a browser, no outside hosts. `tests/offline_guard.rs` fails the build if an outside host, a git dependency or an updater or telemetry crate appears, and `docs/SECURITY_AUDIT.md` records the review.
 - Collection variables with type and description, global variables (Environments, Globals), dynamic variables such as `{{$guid}}`, URL path variables and `{{` completion.
 - Warnings for undefined `{{variables}}` under the URL bar and over the response, and `--strict` in `rustman-cli`.

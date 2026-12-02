@@ -248,6 +248,9 @@ fn global_keys(event: Event, status: event::Status, window_id: window::Id) -> Op
         keyboard::Key::Character("i") if modifiers.command() => {
             Some(Message::Request(RequestMsg::ImportFromClipboard))
         }
+        keyboard::Key::Character("j") if modifiers.command() => {
+            Some(Message::Response(crate::message::ResponseMsg::FilterOpen))
+        }
         keyboard::Key::Character("f") if modifiers.command() && !modifiers.shift() => None,
         keyboard::Key::Character("f") if modifiers.command() && modifiers.shift() => {
             Some(Message::Palette(PaletteMsg::Open))

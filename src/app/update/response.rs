@@ -4,6 +4,7 @@ use crate::app::AppState;
 use crate::domain::response::HttpResponse;
 use crate::message::{Message, ResponseMsg, ResponseTab};
 use crate::services::format;
+use crate::state::response_filter::{FilterStatus, ResponseFilter};
 use crate::state::tabs::{RequestTabState, editor_message_edits_content};
 
 pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
@@ -233,12 +234,106 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
         }
         ResponseMsg::SearchNext => return step_search(state.tabs.active_tab_mut(), true),
         ResponseMsg::SearchPrev => return step_search(state.tabs.active_tab_mut(), false),
+        ResponseMsg::FilterOpen => {
+            let tab = state.tabs.active_tab_mut();
+            tab.active_response_tab = ResponseTab::Body;
+            if let Some(reason) = tab.filter_unavailable() {
+                state.status_message = Some(reason.to_owned());
+                return Task::none();
+            }
+            tab.response_filter.get_or_insert_with(ResponseFilter::new);
+            tab.response_editor.lose_focus();
+            let id = crate::ui::response::body::FILTER_INPUT_ID;
+            return Task::batch([
+                iced::widget::operation::focus(id),
+                iced::widget::operation::select_all(id),
+            ]);
+        }
+        ResponseMsg::FilterClose => {
+            state.tabs.active_tab_mut().response_filter = None;
+        }
+        ResponseMsg::FilterChanged(query) => {
+            let tab = state.tabs.active_tab_mut();
+            if let Some(filter) = tab.response_filter.as_mut() {
+                filter.query = query;
+            }
+            return run_filter(tab);
+        }
+        ResponseMsg::FilterDone {
+            tab_id,
+            generation,
+            result,
+        } => {
+            if let Some(filter) = state
+                .tabs
+                .get_mut(&tab_id)
+                .and_then(|tab| tab.response_filter.as_mut())
+                && filter.generation == generation
+            {
+                filter.apply(result);
+            }
+        }
+        ResponseMsg::FilterEdited(msg) => {
+            if editor_message_edits_content(&msg) || matches!(msg, iced_code_editor::Message::VimKey(_)) {
+                return Task::none();
+            }
+            if let Some(filter) = state.tabs.active_tab_mut().response_filter.as_mut() {
+                return filter
+                    .editor
+                    .update(&msg)
+                    .map(|m| Message::Response(ResponseMsg::FilterEdited(m)));
+            }
+        }
+        ResponseMsg::CopyFilterPath => {
+            let path = state
+                .tabs
+                .active_tab()
+                .response_filter
+                .as_ref()
+                .and_then(|filter| filter.only_path.clone());
+            if let Some(path) = path {
+                state.status_message = Some("Copied path".to_owned());
+                return clipboard::write::<Message>(path);
+            }
+        }
         ResponseMsg::ConsoleEdited(action) => {
             let tab = state.tabs.active_tab_mut();
             tab.console_editor.perform(action);
         }
     }
     Task::none()
+}
+
+pub fn run_filter(tab: &mut RequestTabState) -> Task<Message> {
+    let Some(filter) = tab.response_filter.as_mut() else {
+        return Task::none();
+    };
+    let generation = filter.next_generation();
+    let query = filter.query.trim().to_owned();
+    if query.is_empty() {
+        filter.status = FilterStatus::Idle;
+        filter.clear_result();
+        return Task::none();
+    }
+    let Some(body) = tab.response.as_ref().map(|r| r.body.clone()) else {
+        return Task::none();
+    };
+    filter.status = FilterStatus::Running;
+    let tab_id = tab.id.clone();
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || rustman_core::json_path::filter_body(&body, &query))
+                .await
+                .unwrap_or(Err(rustman_core::json_path::FilterError::NotJson))
+        },
+        move |result| {
+            Message::Response(ResponseMsg::FilterDone {
+                tab_id: tab_id.clone(),
+                generation,
+                result,
+            })
+        },
+    )
 }
 
 /// How long after a page-switching reveal the first `Scrolled` of the new
@@ -555,6 +650,141 @@ mod body_search_tests {
             send(&mut state, ResponseMsg::ViewerEdited(EditorMessage::ArrowKey(iced_code_editor::ArrowDirection::Down, false)));
             send(&mut state, ResponseMsg::ViewerEdited(msg.clone()));
             assert_eq!(state.tabs.active_tab().response_editor.content(), shown, "{msg:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+    use crate::test_support::TempDir;
+    use rustman_core::json_path::filter_body;
+
+    fn state_with_body(body: &str, is_json: bool) -> (AppState, TempDir) {
+        let dir = TempDir::new("filter");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let tab = state.tabs.active_tab_mut();
+        tab.response = Some(HttpResponse {
+            status: 200,
+            body: body.to_owned(),
+            ..HttpResponse::default()
+        });
+        tab.set_viewer_content(body, is_json);
+        (state, dir)
+    }
+
+    fn finish(state: &mut AppState, generation: u64, query: &str) {
+        let tab = state.tabs.active_tab();
+        let result = filter_body(&tab.response.as_ref().unwrap().body, query);
+        let tab_id = tab.id.clone();
+        let _ = handle(
+            state,
+            ResponseMsg::FilterDone {
+                tab_id,
+                generation,
+                result,
+            },
+        );
+    }
+
+    #[test]
+    fn typing_a_path_filters_the_body() {
+        let (mut state, _dir) = state_with_body("{\"items\":[{\"n\":1},{\"n\":20}]}", true);
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        assert!(state.tabs.active_tab().response_filter.is_some());
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.items[?(@.n > 5)].n".into()));
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert!(matches!(filter.status, FilterStatus::Running));
+        let generation = filter.generation;
+        finish(&mut state, generation, "$.items[?(@.n > 5)].n");
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert_eq!(filter.status_text(), "1 match");
+        assert_eq!(filter.editor.content(), "20");
+        assert_eq!(filter.only_path.as_deref(), Some("$.items[1].n"));
+    }
+
+    #[test]
+    fn a_newer_query_drops_an_older_result() {
+        let (mut state, _dir) = state_with_body("{\"a\":1,\"b\":2}", true);
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
+        let old = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.b".into()));
+        finish(&mut state, old, "$.a");
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert!(matches!(filter.status, FilterStatus::Running));
+        assert!(!filter.has_result);
+        let current = filter.generation;
+        finish(&mut state, current, "$.b");
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert_eq!(filter.editor.content(), "2");
+    }
+
+    #[test]
+    fn a_bad_path_keeps_the_last_good_result() {
+        let (mut state, _dir) = state_with_body("{\"a\":1}", true);
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
+        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        finish(&mut state, generation, "$.a");
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a[".into()));
+        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        finish(&mut state, generation, "$.a[");
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert!(filter.is_error());
+        assert_eq!(filter.editor.content(), "1");
+    }
+
+    #[test]
+    fn clearing_the_query_shows_the_body_again_and_close_drops_the_filter() {
+        let (mut state, _dir) = state_with_body("{\"a\":1}", true);
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
+        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        finish(&mut state, generation, "$.a");
+        let _ = handle(&mut state, ResponseMsg::FilterChanged(String::new()));
+        let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
+        assert!(!filter.has_result);
+        assert_eq!(filter.status_text(), "");
+        let _ = handle(&mut state, ResponseMsg::FilterClose);
+        assert!(state.tabs.active_tab().response_filter.is_none());
+    }
+
+    #[test]
+    fn only_a_complete_json_response_can_be_filtered() {
+        let (mut state, _dir) = state_with_body("plain text", false);
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        assert!(state.tabs.active_tab().response_filter.is_none());
+        assert!(state.status_message.is_some());
+
+        let (mut state, _dir) = state_with_body("{\"a\":1}", true);
+        state.tabs.active_tab_mut().response.as_mut().unwrap().body_stored = true;
+        let _ = handle(&mut state, ResponseMsg::FilterOpen);
+        assert!(state.tabs.active_tab().response_filter.is_none());
+    }
+
+    #[test]
+    fn a_result_for_a_closed_tab_is_ignored() {
+        let (mut state, _dir) = state_with_body("{\"a\":1}", true);
+        let _ = handle(
+            &mut state,
+            ResponseMsg::FilterDone {
+                tab_id: "gone".to_owned(),
+                generation: 1,
+                result: filter_body("{\"a\":1}", "$.a"),
+            },
+        );
+    }
+
+    #[test]
+    fn filter_messages_do_not_dirty_the_session() {
+        for msg in [
+            ResponseMsg::FilterOpen,
+            ResponseMsg::FilterClose,
+            ResponseMsg::FilterChanged("x".into()),
+            ResponseMsg::CopyFilterPath,
+        ] {
+            assert!(!super::super::marks_session_dirty(&Message::Response(msg)));
         }
     }
 }

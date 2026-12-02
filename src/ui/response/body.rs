@@ -9,7 +9,10 @@ use crate::{
     domain::response::HttpResponse,
     message::{Message, ResponseMsg},
     services::spreadsheet::ParsedSheet,
-    state::tabs::{RequestTabState, ResponsePreview},
+    state::{
+        response_filter::ResponseFilter,
+        tabs::{RequestTabState, ResponsePreview},
+    },
     ui::{
         icons,
         theme::{MONO, Palette, SPACE_LG, SPACE_XS, TEXT_CAPTION, TEXT_LG, TEXT_SM},
@@ -63,6 +66,28 @@ fn text_body<'a>(tab: &'a RequestTabState, resp: &'a HttpResponse) -> Element<'a
             .map(|m| Message::Response(ResponseMsg::ViewerEdited(m)))
     };
     let mut panel = column![].height(Length::Fill);
+    if let Some(filter) = &tab.response_filter {
+        panel = panel.push(filter_bar(filter));
+        let shown: Element<Message> = if filter.has_result {
+            filter
+                .editor
+                .view()
+                .map(|m| Message::Response(ResponseMsg::FilterEdited(m)))
+        } else if filter.query.trim().is_empty() {
+            body
+        } else {
+            container(
+                text(filter.status_text())
+                    .size(TEXT_SM)
+                    .color(Palette::text_subtle()),
+            )
+            .padding([8, 12])
+            .into()
+        };
+        return panel
+            .push(container(shown).width(Length::Fill).height(Length::Fill))
+            .into();
+    }
     if let Some(bar) = paging_bar(tab, resp) {
         panel = panel.push(bar);
     }
@@ -72,6 +97,60 @@ fn text_body<'a>(tab: &'a RequestTabState, resp: &'a HttpResponse) -> Element<'a
     panel
         .push(container(body).width(Length::Fill).height(Length::Fill))
         .into()
+}
+
+pub const FILTER_INPUT_ID: &str = "response-body-filter";
+
+fn filter_bar(filter: &ResponseFilter) -> Element<'_, Message> {
+    let input = text_input("JSONPath, e.g. $.items[?(@.price > 10)].name", &filter.query)
+        .id(FILTER_INPUT_ID)
+        .on_input(|q| Message::Response(ResponseMsg::FilterChanged(q)))
+        .size(TEXT_SM)
+        .padding([3, 8])
+        .width(Length::Fixed(360.0))
+        .style(crate::ui::styles::field_input);
+
+    let status = text(filter.status_text()).size(TEXT_CAPTION).color(if filter.is_error() {
+        Palette::error()
+    } else {
+        Palette::text_muted()
+    });
+
+    let copy_path = crate::ui::styles::tip(
+        button(icons::copy().size(11))
+            .on_press_maybe(
+                filter
+                    .only_path
+                    .is_some()
+                    .then_some(Message::Response(ResponseMsg::CopyFilterPath)),
+            )
+            .padding([4, 6])
+            .style(crate::ui::styles::ghost_button),
+        "Copy path of the match",
+    );
+    let close = crate::ui::styles::tip(
+        button(icons::close().size(11))
+            .on_press(Message::Response(ResponseMsg::FilterClose))
+            .padding([4, 6])
+            .style(crate::ui::styles::ghost_button),
+        "Close filter",
+    );
+
+    container(
+        row![
+            icons::braces().size(11).color(Palette::text_subtle()),
+            input,
+            container(status).width(Length::Shrink),
+            Space::new().width(Length::Fill),
+            copy_path,
+            close,
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 12])
+    .width(Length::Fill)
+    .into()
 }
 
 /// Shown only for a body too large for one viewer page: which page this

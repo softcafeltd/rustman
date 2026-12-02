@@ -27,12 +27,13 @@ const DOT: &str = "·";
 pub fn trailing<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'a, Message>> {
     let resp = tab.response.as_ref().filter(|r| r.error.is_none())?;
     let view = tab.response_view.as_ref()?;
+    let filterable = tab.filter_unavailable().is_none();
     Some(
         row![
             status_dot::status_text(view.status.as_str(), t.status_color(resp.status)),
             meta(view, t),
             vsep(t, INLINE_SEPARATOR),
-            actions(resp, t),
+            actions(resp, filterable, t),
         ]
         .spacing(SPACE_MD)
         .align_y(Alignment::Center)
@@ -62,7 +63,7 @@ fn meta<'a>(view: &'a ResponseView, t: &'a Tokens) -> Element<'a, Message> {
     line.into()
 }
 
-fn actions<'a>(resp: &HttpResponse, t: &'a Tokens) -> Element<'a, Message> {
+fn actions<'a>(resp: &HttpResponse, filterable: bool, t: &'a Tokens) -> Element<'a, Message> {
     let action = |icon, msg: Option<ResponseMsg>, label: &'static str, keys: Option<String>| {
         tooltip(
             t,
@@ -74,6 +75,12 @@ fn actions<'a>(resp: &HttpResponse, t: &'a Tokens) -> Element<'a, Message> {
     let savable = !resp.body_stored || resp.binary_data.is_some();
     row![
         action(icons::search(), Some(ResponseMsg::SearchOpen), "Search", Some(shortcut("F"))),
+        action(
+            icons::braces(),
+            filterable.then_some(ResponseMsg::FilterOpen),
+            if filterable { "Filter with JSONPath" } else { "Only a complete JSON response can be filtered" },
+            filterable.then(|| shortcut("J")),
+        ),
         action(icons::import(), savable.then_some(ResponseMsg::SaveBody), "Save to file", None),
         action(icons::copy(), (!resp.is_binary).then_some(ResponseMsg::CopyBody), "Copy body", None),
     ]
