@@ -39,6 +39,7 @@ pub struct Row<'a, M> {
     pub masked: bool,
     /// Shown after the value input (a header's value suggestions).
     pub suffix: Option<Element<'a, M>>,
+    pub wrap_value: Option<Box<dyn FnOnce(Element<'a, M>) -> Element<'a, M> + 'a>>,
 }
 
 /// The id of a data row's input, shared by the table and whatever moves the
@@ -107,6 +108,10 @@ fn data_row<'a, M: Clone + 'a>(t: &'a Tokens, r: Row<'a, M>, a: Actions<M>) -> E
         cell(t, a.description_hint, r.description, UI_FONT, None, r.masked, move |s| on_input(id.to_owned(), s))
     });
     let value = cell(t, "Value", r.value, MONO, Some(input_id(id, KvField::Value)), r.masked, move |s| (a.value)(id.to_owned(), s));
+    let value = match r.wrap_value {
+        Some(wrap) if !r.masked && crate::ui::request::cell::is_inline(r.value) => wrap(value),
+        _ => value,
+    };
     let mut value_cell = row![value].align_y(Alignment::Center);
     if let Some(suffix) = r.suffix {
         value_cell = value_cell.push(suffix);

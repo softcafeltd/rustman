@@ -36,7 +36,11 @@ pub fn unresolved_names(text: &str, env: Option<&AppEnvironment>) -> Vec<String>
     names
 }
 
-pub(crate) fn collect_unresolved(text: &str, env: Option<&AppEnvironment>, names: &mut Vec<String>) {
+pub(crate) fn collect_unresolved(
+    text: &str,
+    env: Option<&AppEnvironment>,
+    names: &mut Vec<String>,
+) {
     let mut rest = text;
     while let Some((span, name)) = next_placeholder(rest) {
         let defined = env.is_some_and(|env| env.variables.contains_key(name));
@@ -51,6 +55,18 @@ pub(crate) fn collect_unresolved(text: &str, env: Option<&AppEnvironment>, names
     }
 }
 
+pub fn variable_spans(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    while let Some((span, name)) = next_placeholder(&text[offset..]) {
+        if !name.is_empty() {
+            spans.push((offset + span.start..offset + span.end, name.to_owned()));
+        }
+        offset += span.end;
+    }
+    spans
+}
+
 /// The name typed so far when `before_cursor` ends inside an unclosed
 /// `{{`: the text after the last `{{`, leading whitespace dropped, when it
 /// holds no brace. `None` when the cursor is not in a placeholder.
@@ -63,7 +79,11 @@ pub fn open_placeholder(before_cursor: &str) -> Option<&str> {
 /// The names worth offering for a placeholder that starts with `typed`:
 /// those starting with it (any case) first, then those containing it, each
 /// group sorted, at most `limit`.
-pub fn completions<'a>(typed: &str, names: impl IntoIterator<Item = &'a str>, limit: usize) -> Vec<&'a str> {
+pub fn completions<'a>(
+    typed: &str,
+    names: impl IntoIterator<Item = &'a str>,
+    limit: usize,
+) -> Vec<&'a str> {
     let needle = typed.to_lowercase();
     let mut starts: Vec<&str> = Vec::new();
     let mut contains: Vec<&str> = Vec::new();
@@ -183,24 +203,63 @@ mod tests {
 
     #[test]
     fn completions_put_prefix_matches_first_and_skip_an_exact_match() {
-        let names = ["token", "base_url", "auth_token", "TOKEN_TYPE", "region", "token"];
-        assert_eq!(completions("tok", names, 10), ["TOKEN_TYPE", "token", "auth_token"]);
+        let names = [
+            "token",
+            "base_url",
+            "auth_token",
+            "TOKEN_TYPE",
+            "region",
+            "token",
+        ];
+        assert_eq!(
+            completions("tok", names, 10),
+            ["TOKEN_TYPE", "token", "auth_token"]
+        );
         assert_eq!(completions("", names, 2), ["TOKEN_TYPE", "auth_token"]);
         assert!(completions("token", ["token"], 10).is_empty());
         assert!(completions("zzz", names, 10).is_empty());
     }
 
     #[test]
+    fn variable_spans_cover_each_placeholder_with_its_trimmed_name() {
+        let text = "é/{{ host }}/{{a}}{{a}}?x={{}}&y={{ unclosed {{{b}}}";
+        let spans = variable_spans(text);
+        let seen: Vec<(&str, &str)> = spans
+            .iter()
+            .map(|(r, n)| (&text[r.clone()], n.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("{{ host }}", "host"),
+                ("{{a}}", "a"),
+                ("{{a}}", "a"),
+                ("{{b}}", "b")
+            ]
+        );
+        assert!(variable_spans("no braces { } {{ open").is_empty());
+    }
+
+    #[test]
     fn unresolved_names_are_listed_once_in_order_without_dynamic_ones() {
         let env = env(&[("host", "a.test")]);
         assert_eq!(
-            unresolved_names("{{ host }}/{{token}}/{{$guid}}/{{region}}?t={{token}}&x={{}}", Some(&env)),
+            unresolved_names(
+                "{{ host }}/{{token}}/{{$guid}}/{{region}}?t={{token}}&x={{}}",
+                Some(&env)
+            ),
             ["token", "region"]
         );
         assert_eq!(unresolved_names("{{a}}", None), ["a"]);
         assert!(unresolved_names("no braces { } {{ unclosed", Some(&env)).is_empty());
         assert_eq!(unresolved_names("{{{a}}}", None), ["a"]);
-        assert!(unresolved_names("{{$timestamp}}{{$randomInt}}{{$isoTimestamp}}{{$randomUUID}}", None).is_empty());
+        assert!(
+            unresolved_names(
+                "{{$timestamp}}{{$randomInt}}{{$isoTimestamp}}{{$randomUUID}}",
+                None
+            )
+            .is_empty()
+        );
         assert_eq!(unresolved_names("{{$notBuiltIn}}", None), ["$notBuiltIn"]);
     }
 
@@ -226,7 +285,10 @@ mod tests {
 
     #[test]
     fn a_defined_variable_beats_a_dynamic_one() {
-        assert_eq!(substitute("{{$guid}}", Some(&env(&[("$guid", "fixed")]))), "fixed");
+        assert_eq!(
+            substitute("{{$guid}}", Some(&env(&[("$guid", "fixed")]))),
+            "fixed"
+        );
     }
 
     #[test]

@@ -107,6 +107,7 @@ pub struct AppState {
     pub settings_page: Option<crate::ui::settings::Page>,
     /// The collection runner, while open.
     pub runner: Option<crate::state::runner::RunnerState>,
+    pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
     pub git_log: Vec<crate::services::vcs::CommitInfo>,

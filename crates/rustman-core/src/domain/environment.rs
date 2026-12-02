@@ -57,9 +57,137 @@ pub fn layered_with_globals(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    Environment(String),
+    Collection,
+    Globals,
+    Dynamic,
+    Undefined,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub value: Option<String>,
+    pub scope: Scope,
+}
+
+pub fn lookup(
+    globals: &[Variable],
+    collection_variables: &[Variable],
+    environment: Option<&AppEnvironment>,
+    name: &str,
+) -> Lookup {
+    if let Some(environment) = environment
+        && let Some(value) = environment.variables.get(name)
+    {
+        return Lookup {
+            value: Some(value.clone()),
+            scope: Scope::Environment(environment.name.clone()),
+        };
+    }
+    let enabled = |rows: &[Variable]| {
+        rows.iter()
+            .find(|row| row.enabled && row.key.trim() == name)
+            .map(|row| row.effective_value().to_owned())
+    };
+    if let Some(value) = enabled(collection_variables) {
+        return Lookup {
+            value: Some(value),
+            scope: Scope::Collection,
+        };
+    }
+    if let Some(value) = enabled(globals) {
+        return Lookup {
+            value: Some(value),
+            scope: Scope::Globals,
+        };
+    }
+    if crate::dynamic::is_dynamic(name) {
+        return Lookup {
+            value: None,
+            scope: Scope::Dynamic,
+        };
+    }
+    Lookup {
+        value: None,
+        scope: Scope::Undefined,
+    }
+}
+
+pub fn set_current_value(variables: &mut Vec<Variable>, name: &str, value: &str) {
+    match variables.iter_mut().find(|row| row.key.trim() == name) {
+        Some(row) => {
+            row.current = Some(value.to_owned());
+            row.enabled = true;
+        }
+        None => variables.push(Variable {
+            key: name.to_owned(),
+            current: Some(value.to_owned()),
+            ..Variable::new_empty()
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lookup_names_the_scope_a_value_comes_from_in_precedence_order() {
+        let env = environment(&[("a", "env")]);
+        let globals = [
+            row("a", "g", true),
+            row("b", "g", true),
+            row("c", "g", true),
+            row("off", "x", false),
+        ];
+        let collection = [row("b", "col", true)];
+        let found = |name| lookup(&globals, &collection, Some(&env), name);
+        assert_eq!(
+            found("a"),
+            Lookup {
+                value: Some("env".into()),
+                scope: Scope::Environment("env".into())
+            }
+        );
+        assert_eq!(
+            found("b"),
+            Lookup {
+                value: Some("col".into()),
+                scope: Scope::Collection
+            }
+        );
+        assert_eq!(
+            found("c"),
+            Lookup {
+                value: Some("g".into()),
+                scope: Scope::Globals
+            }
+        );
+        assert_eq!(found("off").scope, Scope::Undefined);
+        assert_eq!(found("$guid").scope, Scope::Dynamic);
+        assert_eq!(lookup(&globals, &[], None, "b").scope, Scope::Globals);
+    }
+
+    #[test]
+    fn setting_a_current_value_updates_or_adds_the_row() {
+        let mut rows = vec![row("keep", "initial", false)];
+        set_current_value(&mut rows, "keep", "mine");
+        set_current_value(&mut rows, "fresh", "new");
+        assert_eq!(
+            (
+                rows[0].value.as_str(),
+                rows[0].effective_value(),
+                rows[0].enabled
+            ),
+            ("initial", "mine", true)
+        );
+        assert_eq!(
+            (rows[1].key.as_str(), rows[1].effective_value()),
+            ("fresh", "new")
+        );
+    }
 
     fn row(key: &str, value: &str, enabled: bool) -> Variable {
         Variable {
@@ -107,7 +235,10 @@ mod tests {
     fn the_environment_wins_over_the_collection() {
         let env = environment(&[("base", "https://env.test"), ("only_env", "1")]);
         let layered = layered(
-            &[row("base", "https://collection.test", true), row("only_collection", "2", true)],
+            &[
+                row("base", "https://collection.test", true),
+                row("only_collection", "2", true),
+            ],
             Some(&env),
         )
         .unwrap();
@@ -120,7 +251,12 @@ mod tests {
     #[test]
     fn globals_sit_under_the_collection_and_the_environment() {
         let env = environment(&[("a", "env")]);
-        let globals = [row("a", "global", true), row("b", "global", true), row("c", "global", true), row("off", "x", false)];
+        let globals = [
+            row("a", "global", true),
+            row("b", "global", true),
+            row("c", "global", true),
+            row("off", "x", false),
+        ];
         let collection = [row("b", "collection", true)];
         let layered = layered_with_globals(&globals, &collection, Some(&env)).unwrap();
         assert_eq!(layered.variables["a"], "env");

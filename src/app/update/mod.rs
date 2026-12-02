@@ -11,6 +11,7 @@ mod palette;
 mod request;
 mod response;
 mod runner;
+mod var_card;
 mod save_dialog;
 mod settings;
 mod sidebar;
@@ -167,6 +168,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::App(msg) => app_msg::handle(state, msg),
         Message::Settings(msg) => settings::handle(state, msg),
         Message::Runner(msg) => runner::handle(state, msg),
+        Message::VarCard(msg) => var_card::handle(state, msg),
         Message::Layout(msg) => handle_layout(state, msg),
         Message::Window(msg) => window::handle(state, msg),
         Message::ModifiersChanged(modifiers) => {

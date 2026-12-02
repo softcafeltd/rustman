@@ -14,6 +14,7 @@ pub enum Message {
     App(AppMsg),
     Settings(SettingsMsg),
     Runner(RunnerMsg),
+    VarCard(VarCardMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
     /// Keyboard modifiers changed. Tracked so a Shift+click in a plain
@@ -60,6 +61,16 @@ pub struct RunChanges {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// The run's collection's variables, when a request of it ran.
     pub collection_vars: Option<Vec<crate::domain::variable::Variable>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum VarCardMsg {
+    Opened { field: String, name: String },
+    Closed,
+    DraftChanged(String),
+    TargetChosen(crate::state::var_card::VarTarget),
+    Saved,
+    EditAll,
 }
 
 #[derive(Debug, Clone)]

@@ -9,6 +9,8 @@ use crate::ui::components::kv_table::{Actions, Row, kv_table};
 use crate::ui::components::scroll;
 use crate::ui::theme::{SPACE_LG, TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
+use crate::state::var_card::param_field;
+use crate::ui::request::var_card::{Vars, value_text};
 
 const PATH_HEADING: &str = "Path variables: values for the :name segments of the URL.";
 const HELP: &str = "Query parameters stay in sync with the URL. Type ?key=value there, or add a row here.";
@@ -33,7 +35,7 @@ const PATH_ACTIONS: Actions<Message> = Actions {
     append: None,
 };
 
-pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>, t: &'a Tokens) -> Element<'a, Message> {
     if let Some(content) = &tab.params_bulk {
         return bulk::bulk_panel(
             content,
@@ -53,6 +55,9 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
             key_locked: false,
             masked: false,
             suffix: None,
+            wrap_value: Some(Box::new(move |cell| {
+                vars.wrap(cell, param_field(&p.id), value_text(&p.value))
+            })),
         })
         .collect();
     let query = kv_table(t, rows, ACTIONS, "Add parameter", Some(HELP));
@@ -71,6 +76,7 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
             key_locked: true,
             masked: false,
             suffix: None,
+            wrap_value: None,
         })
         .collect();
     let path = kv_table(t, path_rows, PATH_ACTIONS, "", None);

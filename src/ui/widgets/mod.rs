@@ -8,3 +8,4 @@ pub mod wheel_horizontal;
 pub mod sidebar_splitter;
 pub mod toast_timer;
 pub mod typing_scope;
+pub mod var_hover;

@@ -12,6 +12,8 @@ use crate::ui::components::scroll;
 use crate::ui::icons;
 use crate::ui::theme::{TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
+use crate::state::var_card::header_field;
+use crate::ui::request::var_card::{Vars, value_text};
 
 const CONTENT_TYPE_SUGGESTIONS: &[&str] = &[
     "application/json",
@@ -59,7 +61,7 @@ const ACTIONS: Actions<Message> = Actions {
     append: Some(|field, s| Message::Request(RequestMsg::HeaderAppended(field, s))),
 };
 
-pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, t: &'a Tokens) -> Element<'a, Message> {
+pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, vars: Vars<'a>, t: &'a Tokens) -> Element<'a, Message> {
     if let Some(content) = &tab.headers_bulk {
         return bulk::bulk_panel(
             content,
@@ -83,6 +85,9 @@ pub fn view<'a>(tab: &'a RequestTabState, open_menu: Option<MenuId>, t: &'a Toke
                 .key
                 .eq_ignore_ascii_case("content-type")
                 .then(|| suggestions(i, &h.id, open_menu == Some(MenuId::HeaderSuggestions(i)), t)),
+            wrap_value: Some(Box::new(move |cell| {
+                vars.wrap(cell, header_field(&h.id), value_text(&h.value))
+            })),
         })
         .collect();
     scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add header", Some(HELP))).into()

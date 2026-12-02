@@ -4,14 +4,14 @@ use crate::time::now_millis;
 
 /// The value of the dynamic variable `name`, or `None` when it isn't one.
 /// Every call makes a new value, as in Postman.
-pub(crate) fn resolve(name: &str) -> Option<String> {
+pub fn resolve(name: &str) -> Option<String> {
     resolve_with(name, now_millis(), uuid::Uuid::new_v4())
 }
 
 /// The built-in `{{$name}}` variables, as offered for completion.
 pub const DYNAMIC_NAMES: &[&str] = &["$guid", "$randomUUID", "$timestamp", "$isoTimestamp", "$randomInt"];
 
-pub(crate) fn is_dynamic(name: &str) -> bool {
+pub fn is_dynamic(name: &str) -> bool {
     resolve_with(name, 0, uuid::Uuid::nil()).is_some()
 }
 

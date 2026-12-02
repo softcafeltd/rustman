@@ -16,6 +16,8 @@ use crate::ui::components::tooltip::shortcut;
 use crate::ui::components::hover_box::hover_box;
 use crate::ui::components::{Surface, field, status_dot, tooltip};
 use crate::ui::icons;
+use crate::ui::request::var_card::Vars;
+use crate::ui::widgets::var_hover::{FieldText, VariableColors, VariableHighlighter, variable_format};
 use crate::ui::theme::{
     CONTROL_XL, MONO, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD, TEXT_SM,
     Tokens,
@@ -37,6 +39,7 @@ pub fn view<'a>(
     preview_env: Option<&AppEnvironment>,
     environments: &'a [AppEnvironment],
     open_menu: Option<MenuId>,
+    vars: Vars<'a>,
     t: &'a Tokens,
 ) -> Element<'a, Message> {
     let ws = tab.is_websocket();
@@ -45,7 +48,7 @@ pub fn view<'a>(
     } else {
         method_menu(tab, open_menu == Some(MenuId::Method), t)
     };
-    let mut bar = row![url_field(lead, tab, t)]
+    let mut bar = row![url_field(lead, tab, preview_env, vars, t)]
         .spacing(SPACE_MD)
         .align_y(Alignment::Center)
         .padding([SPACE_MD, SPACE_LG]);
@@ -71,7 +74,18 @@ pub fn view<'a>(
     outer.into()
 }
 
-fn url_field<'a>(lead: Element<'a, Message>, tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+fn url_field<'a>(
+    lead: Element<'a, Message>,
+    tab: &'a RequestTabState,
+    env: Option<&AppEnvironment>,
+    vars: Vars<'a>,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
+    let defined: Vec<String> = rustman_core::template::variable_spans(&tab.url)
+        .into_iter()
+        .map(|(_, name)| name)
+        .filter(|name| env.is_some_and(|env| env.variables.contains_key(name)))
+        .collect();
     let editor = text_editor(&tab.url_editor)
         .id(URL_EDITOR_ID)
         .placeholder("Enter a URL, or paste a cURL command")
@@ -81,7 +95,26 @@ fn url_field<'a>(lead: Element<'a, Message>, tab: &'a RequestTabState, t: &'a To
         .height(Length::Shrink)
         .padding([0.0, SPACE_LG])
         .wrapping(iced_core::text::Wrapping::None)
+        .highlight_with::<VariableHighlighter>(
+            VariableColors {
+                defined,
+                known: t.accent_text,
+                unknown: t.status.warning,
+            },
+            variable_format,
+        )
         .style(move |_, _| editor_style(t));
+    let editor = vars.wrap(
+        editor,
+        crate::state::var_card::url_field(),
+        FieldText {
+            value: &tab.url,
+            font: Some(MONO),
+            size: TEXT_MD,
+            pad_x: SPACE_LG,
+            scrolls: false,
+        },
+    );
     let field = container(
         row![lead, container(editor).center_y(Length::Fill).width(Length::Fill)]
             .align_y(Alignment::Center)

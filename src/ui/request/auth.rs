@@ -8,10 +8,13 @@ use crate::{
     domain::request::AuthType,
     message::{Message, RequestMsg},
     state::tabs::{RequestTabState, TokenFetch},
+    state::var_card::auth_field,
     ui::{
         icons::{self, eye, eye_closed},
         styles::{self, tip},
         theme::{ICON_SM, Palette, TEXT_CAPTION, TEXT_MD, TEXT_SM},
+        request::var_card::Vars,
+        widgets::var_hover::FieldText,
     },
 };
 
@@ -98,7 +101,7 @@ fn choice(list: &'static [Choice], id: &str) -> Option<Choice> {
     list.iter().copied().find(|c| c.id == id)
 }
 
-pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
+pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message> {
     let type_picker = row![
         field_label("Type"),
         pick_list(
@@ -116,7 +119,7 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
 
     let fields: Element<Message> = match &tab.auth_type {
         AuthType::Bearer => column![
-            labeled_input("Token", "Paste a token", &tab.bearer_token, |s| {
+            labeled_input(vars, "Token", "Paste a token", &tab.bearer_token, |s| {
                 Message::Request(RequestMsg::BearerTokenChanged(s))
             }),
             hint("Sent as  Authorization: Bearer <token>"),
@@ -132,11 +135,12 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
             };
 
             column![
-                labeled_input("Username", "Username", &tab.basic_user, |s| {
+                labeled_input(vars, "Username", "Username", &tab.basic_user, |s| {
                     Message::Request(RequestMsg::BasicUserChanged(s))
                 }),
                 row![
                     labeled_input_secure(
+                        vars,
                         "Password",
                         "Password",
                         &tab.basic_pass,
@@ -162,10 +166,10 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         }
 
         AuthType::ApiKey => column![
-            labeled_input("Key", "e.g. X-API-Key", &tab.api_key_name, |s| {
+            labeled_input(vars, "Key", "e.g. X-API-Key", &tab.api_key_name, |s| {
                 Message::Request(RequestMsg::ApiKeyNameChanged(s))
             }),
-            labeled_input("Value", "Paste the key", &tab.api_key_value, |s| {
+            labeled_input(vars, "Value", "Paste the key", &tab.api_key_value, |s| {
                 Message::Request(RequestMsg::ApiKeyValueChanged(s))
             }),
             row![
@@ -190,6 +194,7 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
 
         AuthType::Cookie => column![
             labeled_input(
+                vars,
                 "Cookie",
                 "name=value; other=value",
                 &tab.cookie_string,
@@ -201,10 +206,10 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .into(),
 
         AuthType::JwtUser => column![
-            labeled_input("Subject", "sub claim, e.g. user-42", &tab.jwt_subject, |s| {
+            labeled_input(vars, "Subject", "sub claim, e.g. user-42", &tab.jwt_subject, |s| {
                 Message::Request(RequestMsg::JwtSubjectChanged(s))
             }),
-            labeled_input("Secret", "HMAC signing secret", &tab.jwt_secret, |s| {
+            labeled_input(vars, "Secret", "HMAC signing secret", &tab.jwt_secret, |s| {
                 Message::Request(RequestMsg::JwtSecretChanged(s))
             }),
             row![
@@ -224,7 +229,7 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .spacing(6)
         .into(),
 
-        AuthType::OAuth2 => oauth2_fields(tab),
+        AuthType::OAuth2 => oauth2_fields(tab, vars),
 
         AuthType::Inherit => inherit_notice(),
 
@@ -236,10 +241,10 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
     container(col).padding([12, 14]).width(Length::Fill).into()
 }
 
-fn oauth2_fields(tab: &RequestTabState) -> Element<'_, Message> {
+fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message> {
     let oauth2 = &tab.oauth2;
     let input = |label, placeholder, field| {
-        labeled_input(label, placeholder, oauth2_value(oauth2, field), move |s| {
+        labeled_input(vars, label, placeholder, oauth2_value(oauth2, field), move |s| {
             Message::Request(RequestMsg::OAuth2Edited(field, s))
         })
     };
@@ -375,31 +380,38 @@ fn hint(message: &'static str) -> Element<'static, Message> {
 }
 
 fn labeled_input<'a>(
+    vars: Vars<'a>,
     label: &'static str,
     placeholder: &'static str,
     value: &'a str,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    labeled_input_secure(label, placeholder, value, false, on_input)
+    labeled_input_secure(vars, label, placeholder, value, false, on_input)
 }
 
 fn labeled_input_secure<'a>(
+    vars: Vars<'a>,
     label: &'static str,
     placeholder: &'static str,
     value: &'a str,
     secure: bool,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
-    row![
-        field_label(label),
-        text_input(placeholder, value)
-            .on_input(on_input)
-            .secure(secure)
-            .size(TEXT_SM)
-            .padding([6, 10])
-            .width(Length::Fill)
-            .style(styles::field_input),
-    ]
+    let input = text_input(placeholder, value)
+        .on_input(on_input)
+        .secure(secure)
+        .size(TEXT_SM)
+        .padding([6, 10])
+        .width(Length::Fill)
+        .style(styles::field_input);
+    let hovered = FieldText {
+        value: if secure { "" } else { value },
+        font: None,
+        size: TEXT_SM,
+        pad_x: 10.0,
+        scrolls: true,
+    };
+    row![field_label(label), vars.wrap(input, auth_field(label), hovered)]
     .spacing(8)
     .align_y(Alignment::Center)
     .into()

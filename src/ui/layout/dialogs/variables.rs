@@ -64,6 +64,7 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
                 key_locked: false,
                 masked: secret,
                 suffix: Some(tooltip(t, toggle, label, None)),
+                wrap_value: None,
             }
         })
         .collect();
