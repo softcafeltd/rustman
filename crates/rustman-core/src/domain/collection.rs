@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::model::AuthSettings;
 use crate::checks::Checks;
+use crate::example::SavedExample;
 use super::model::{AwsSigV4Auth, DigestAuth};
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
@@ -110,6 +111,8 @@ pub struct SavedRequest {
     pub test_script: String,
     #[serde(default, skip_serializing_if = "Checks::is_empty")]
     pub checks: Checks,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<SavedExample>,
 }
 
 impl SavedRequest {
@@ -170,6 +173,7 @@ impl SavedRequest {
             pre_request_script: String::new(),
             test_script: String::new(),
             checks: Checks::default(),
+            examples: Vec::new(),
         }
     }
 }

@@ -1,3 +1,4 @@
+pub mod comparison;
 pub mod git;
 pub mod network;
 pub mod response_filter;

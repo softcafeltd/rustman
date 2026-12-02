@@ -858,6 +858,20 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::ToggleBasicPassVisibility => {
             tab.show_basic_pass = !tab.show_basic_pass;
         }
+        RequestMsg::ExampleRename { id, name } => {
+            if let Some(example) = tab.examples.iter_mut().find(|e| e.id == id) {
+                example.name = name;
+                tab.modified = true;
+            }
+        }
+        RequestMsg::ExampleDelete(id) => {
+            let before = tab.examples.len();
+            tab.examples.retain(|e| e.id != id);
+            if tab.examples.len() != before {
+                tab.modified = true;
+            }
+        }
+        RequestMsg::ExampleOpen(id) => return super::examples::open(state, &id),
     }
     Task::none()
 }

@@ -14,12 +14,13 @@ const TABS: [(ResponseTab, &str); 4] = [
 
 /// The bar with the pane's tabs; `trailing` goes at its end.
 pub fn bar<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> TabBar<'a, Message> {
-    TABS.iter().fold(TabBar::new(t), |bar, (kind, label)| {
+    let diff = tab.comparison.is_some().then_some((ResponseTab::Diff, "Diff"));
+    TABS.iter().cloned().chain(diff).fold(TabBar::new(t), |bar, (kind, label)| {
         bar.tab(
             Tab::new(label, Message::Response(ResponseMsg::TabSelected(kind.clone())))
-                .active(&tab.active_response_tab == kind)
-                .count(count(tab, kind))
-                .dot(tests_dot(tab, kind, t)),
+                .active(tab.active_response_tab == kind)
+                .count(count(tab, &kind))
+                .dot(tests_dot(tab, &kind, t)),
         )
     })
 }
@@ -32,7 +33,7 @@ fn count(tab: &RequestTabState, kind: &ResponseTab) -> usize {
             h.keys().filter(|k| k.eq_ignore_ascii_case("set-cookie")).count()
         }),
         ResponseTab::Tests => tab.test_results.len(),
-        ResponseTab::Body => 0,
+        ResponseTab::Body | ResponseTab::Diff => 0,
     }
 }
 

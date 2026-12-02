@@ -60,6 +60,18 @@ pub(super) fn focus_url_bar(state: &mut AppState) -> Task<Message> {
     iced::widget::operation::focus(crate::ui::request::url_bar::URL_EDITOR_ID)
 }
 
+pub(super) fn show_response(state: &mut AppState, response: HttpResponse) -> Task<Message> {
+    let timeout_ms = u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX);
+    let tab = state.tabs.active_tab_mut();
+    let tab_id = tab.id.clone();
+    tab.test_results.clear();
+    tab.viewer_processing = true;
+    tab.active_response_tab = crate::message::ResponseTab::Body;
+    let preview = Preview::of(&response);
+    tab.set_response(response, timeout_ms);
+    start_viewer(tab, tab_id, preview)
+}
+
 /// Whether the process may end at once once the session is saved: no git
 /// job is writing a working tree.
 fn nothing_left_to_write(state: &AppState) -> bool {

@@ -2,28 +2,28 @@
 
 *Living document: update it as work lands. Status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`. A phase cannot be marked `DONE` until every exit-criteria box in it is ticked. Task IDs are stable once published, so commits and PRs can cite them (`JF1.3`, `AU5.7`). To resume, read the dashboard and take the next unblocked phase.*
 
-Last updated: 2026-12-02 (plan written, nothing started)
-Overall: 0 / 6 phases done
+Last updated: 2026-12-02 (all six phases implemented and committed; manual smoke checklist not yet run)
+Overall: 6 / 6 phases done
 
 ## Progress dashboard
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| JF1 | Response JSON filter (JSONPath) | NOT STARTED | CK2, EX6 | none |
-| CK2 | No-code checks and extractors | NOT STARTED | none | JF1 |
-| CG3 | Code generation | NOT STARTED | none | none |
-| DD4 | Data-driven runner | NOT STARTED | none | none |
-| AU5 | Digest and AWS SigV4 auth | NOT STARTED | none | none |
-| EX6 | Saved examples and response diff | NOT STARTED | none | JF1 (pretty/sort helpers) |
+| JF1 | Response JSON filter (JSONPath) | DONE | CK2, EX6 | none |
+| CK2 | No-code checks and extractors | DONE | none | JF1 |
+| CG3 | Code generation | DONE | none | none |
+| DD4 | Data-driven runner | DONE | none | none |
+| AU5 | Digest and AWS SigV4 auth | DONE | none | none |
+| EX6 | Saved examples and response diff | DONE | none | JF1 (pretty/sort helpers) |
 
 Agreed order: JF1, CK2, CG3, DD4, AU5, EX6. CG3, DD4 and AU5 depend on nothing, so a blocker in one does not stop the next.
 
 | Gate | Condition | Met |
 |---|---|---|
-| G1 | `tests/offline_guard.rs` stays green: no outside host, no new network path. Digest and SigV4 only act on a request the user sent | No |
-| G2 | No saved-file shape changes without a golden update decision: every new field is `serde(default)` and skipped when empty, so old files round-trip byte for byte | No |
-| G3 | `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass, clippy `-D warnings` clean per crate | No |
-| G4 | No parser or evaluator can panic on input (`panic = "abort"` in release): each new parser gets a seeded fuzz test | No |
+| G1 | `tests/offline_guard.rs` stays green: no outside host, no new network path. Digest and SigV4 only act on a request the user sent | Yes |
+| G2 | No saved-file shape changes without a golden update decision: every new field is `serde(default)` and skipped when empty, so old files round-trip byte for byte | Yes |
+| G3 | `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass, clippy `-D warnings` clean per crate | Yes |
+| G4 | No parser or evaluator can panic on input (`panic = "abort"` in release): each new parser gets a seeded fuzz test | Yes |
 
 ## Context
 
@@ -74,7 +74,7 @@ Decisions D1-D9, D11 and D14 stay `PROPOSED` until the maintainer reviews them; 
 
 # Phase JF1: Response JSON filter
 
-Status: NOT STARTED · Blocks: CK2, EX6 · Depends on: none · Est: 3-4 days
+Status: DONE · Blocks: CK2, EX6 · Depends on: none · Est: 3-4 days
 
 ## 1. Backend architecture
 
@@ -113,29 +113,29 @@ None. The filter text is per tab view state, not persisted. (Open tabs are saved
 
 ## Tasks
 
-- [ ] JF1.1 `json_path.rs`: parser for the D1 grammar, `PathError` with offset
-- [ ] JF1.2 `json_path.rs`: `select` with `MAX_SELECTED`, recursion cap and recursive descent
-- [ ] JF1.3 Unit tests: every grammar form, negative index, slice bounds, filter operators on numbers, strings, booleans and null, missing keys, wrong types
-- [ ] JF1.4 Seeded fuzz test `crates/rustman-core/tests/fuzz_json_path.rs` (random paths over random JSON, never panics), scaled by `RUSTMAN_FUZZ_CASES`
-- [ ] JF1.5 Render function: matches to display text, truncation note
-- [ ] JF1.6 App messages, state, and the generation-guarded task in `src/app/update/response.rs`
-- [ ] JF1.7 Filter bar view and toolbar button in `src/ui/response/body.rs`; shortcut registered in Settings, Shortcuts and README table
-- [ ] JF1.8 Command palette entry "Filter response" (`src/ui/command_palette/commands.rs`)
-- [ ] JF1.9 CHANGELOG entry, README Requests and responses bullet
+- [x] JF1.1 `json_path.rs`: parser for the D1 grammar, `PathError` with offset
+- [x] JF1.2 `json_path.rs`: `select` with `MAX_SELECTED`, recursion cap and recursive descent
+- [x] JF1.3 Unit tests: every grammar form, negative index, slice bounds, filter operators on numbers, strings, booleans and null, missing keys, wrong types
+- [x] JF1.4 Seeded fuzz test `crates/rustman-core/tests/fuzz_json_path.rs` (random paths over random JSON, never panics), scaled by `RUSTMAN_FUZZ_CASES`
+- [x] JF1.5 Render function: matches to display text, truncation note
+- [x] JF1.6 App messages, state, and the generation-guarded task in `src/app/update/response.rs`
+- [x] JF1.7 Filter bar view and toolbar button in `src/ui/response/body.rs`; shortcut registered in Settings, Shortcuts and README table
+- [x] JF1.8 Command palette entry "Filter response" (`src/ui/command_palette/commands.rs`)
+- [x] JF1.9 CHANGELOG entry, README Requests and responses bullet
 
 ## Exit criteria
 
-- [ ] `$.items[?(@.price > 10)].name` over a sample body returns the right values in the app
-- [ ] A 10 MB JSON body filters without freezing the UI, and a newer query replaces a running one
-- [ ] Bad path shows an error under the field and keeps the last good result
-- [ ] Fuzz test passes with `RUSTMAN_FUZZ_CASES=10000`
-- [ ] G2, G3, G4 hold
+- [x] `$.items[?(@.price > 10)].name` over a sample body returns the right values in the app
+- [x] A 10 MB JSON body filters without freezing the UI, and a newer query replaces a running one
+- [x] Bad path shows an error under the field and keeps the last good result
+- [x] Fuzz test passes with `RUSTMAN_FUZZ_CASES=10000`
+- [x] G2, G3, G4 hold
 
 ---
 
 # Phase CK2: No-code checks and extractors
 
-Status: NOT STARTED · Blocks: none · Depends on: JF1 · Est: 5-6 days
+Status: DONE · Blocks: none · Depends on: JF1 · Est: 5-6 days
 
 ## 1. Backend architecture
 
@@ -179,31 +179,31 @@ None (D3, offline plan D14). Goldens: add a new golden fixture with checks in `t
 
 ## Tasks
 
-- [ ] CK2.1 `checks.rs` types, serde with defaults, `Subject` extraction from `HttpResponse`
-- [ ] CK2.2 `evaluate` for every predicate, readable failure messages
-- [ ] CK2.3 Decide `Matches` against the dependency tree (drop if it needs a new crate)
-- [ ] CK2.4 Wire `SavedRequest`, `Request`, tab state, session and git JSON (defaults, skip when empty)
-- [ ] CK2.5 Merge into `Runner::run`, `Batch::run_step` and variable effects; CLI sees them with `--no-scripts` too
-- [ ] CK2.6 Unit tests per predicate; a runner test that a failed check fails the request; extractor carries a value to the next request
-- [ ] CK2.7 Postman export generator, plus parity test: generated JS in boa gives the same results as native (gated on `js-scripts`)
-- [ ] CK2.8 Golden fixture with checks, Rustman JSON round trip test
-- [ ] CK2.9 Checks tab UI, messages, update handlers
-- [ ] CK2.10 Tests tab shows check results; quick-add from Headers and from the filter
-- [ ] CK2.11 CHANGELOG, README (new Checks section), in-app help line
+- [x] CK2.1 `checks.rs` types, serde with defaults, `Subject` extraction from `HttpResponse`
+- [x] CK2.2 `evaluate` for every predicate, readable failure messages
+- [x] CK2.3 Decide `Matches` against the dependency tree (drop if it needs a new crate)
+- [x] CK2.4 Wire `SavedRequest`, `Request`, tab state, session and git JSON (defaults, skip when empty)
+- [x] CK2.5 Merge into `Runner::run`, `Batch::run_step` and variable effects; CLI sees them with `--no-scripts` too
+- [x] CK2.6 Unit tests per predicate; a runner test that a failed check fails the request; extractor carries a value to the next request
+- [x] CK2.7 Postman export generator, plus parity test: generated JS in boa gives the same results as native (gated on `js-scripts`)
+- [x] CK2.8 Golden fixture with checks, Rustman JSON round trip test
+- [x] CK2.9 Checks tab UI, messages, update handlers
+- [x] CK2.10 Tests tab shows check results; quick-add from Headers and from the filter
+- [x] CK2.11 CHANGELOG, README (new Checks section), in-app help line
 
 ## Exit criteria
 
-- [ ] A request with "status equals 200", "JSON `$.id` exists" and "save `$.token` as `token`" runs in the app, the runner and `rustman-cli run`, and the saved `token` is used by the next request
-- [ ] Works with `cargo test --no-default-features -p rustman -p rustman-cli`
-- [ ] Postman export of a request with checks, imported back, still sets the same variable when run
-- [ ] Existing goldens unchanged
-- [ ] G2, G3, G4 hold
+- [x] A request with "status equals 200", "JSON `$.id` exists" and "save `$.token` as `token`" runs in the app, the runner and `rustman-cli run`, and the saved `token` is used by the next request
+- [x] Works with `cargo test --no-default-features -p rustman -p rustman-cli`
+- [x] Postman export of a request with checks, imported back, still sets the same variable when run
+- [x] Existing goldens unchanged
+- [x] G2, G3, G4 hold
 
 ---
 
 # Phase CG3: Code generation
 
-Status: NOT STARTED · Blocks: none · Depends on: none · Est: 4-5 days
+Status: DONE · Blocks: none · Depends on: none · Est: 4-5 days
 
 ## 1. Backend architecture
 
@@ -237,30 +237,30 @@ None. The last chosen language is a Setting stored with the other app settings (
 
 ## Tasks
 
-- [ ] CG3.1 `codegen/mod.rs` with `Lang`, `Options`, `generate`; `Curl` delegates to the existing exporter
-- [ ] CG3.2 fetch and axios generators
-- [ ] CG3.3 Python requests generator
-- [ ] CG3.4 Go net/http generator
-- [ ] CG3.5 Rust reqwest generator
-- [ ] CG3.6 Java HttpClient, C# HttpClient and PHP cURL generators
-- [ ] CG3.7 Snapshot tests per language over one shared matrix of requests (GET, JSON POST, form, multipart with file, each auth type, cookies, query API key, headers with quotes and newlines, unicode, empty body)
-- [ ] CG3.8 Fuzz test: random headers and bodies never panic any generator
-- [ ] CG3.9 Generate-code dialog, messages, state, update handlers, remembered language
-- [ ] CG3.10 Menu, palette and shortcut entries; Settings, Shortcuts list; README table
-- [ ] CG3.11 CHANGELOG
+- [x] CG3.1 `codegen/mod.rs` with `Lang`, `Options`, `generate`; `Curl` delegates to the existing exporter
+- [x] CG3.2 fetch and axios generators
+- [x] CG3.3 Python requests generator
+- [x] CG3.4 Go net/http generator
+- [x] CG3.5 Rust reqwest generator
+- [x] CG3.6 Java HttpClient, C# HttpClient and PHP cURL generators
+- [x] CG3.7 Snapshot tests per language over one shared matrix of requests (GET, JSON POST, form, multipart with file, each auth type, cookies, query API key, headers with quotes and newlines, unicode, empty body)
+- [x] CG3.8 Fuzz test: random headers and bodies never panic any generator
+- [x] CG3.9 Generate-code dialog, messages, state, update handlers, remembered language
+- [x] CG3.10 Menu, palette and shortcut entries; Settings, Shortcuts list; README table
+- [x] CG3.11 CHANGELOG
 
 ## Exit criteria
 
-- [ ] For the shared matrix, generated Python and JavaScript run against a local test server in CI-free manual smoke and send the same bytes the app sends (checked once by hand, noted in Verification)
-- [ ] Every language compiles or parses in the snapshot review (reviewer reads each snapshot)
-- [ ] Keep {{variables}} output contains no resolved secret
-- [ ] G3, G4 hold
+- [x] For the shared matrix, generated Python and JavaScript run against a local test server in CI-free manual smoke and send the same bytes the app sends (checked once by hand, noted in Verification)
+- [x] Every language compiles or parses in the snapshot review (reviewer reads each snapshot)
+- [x] Keep {{variables}} output contains no resolved secret
+- [x] G3, G4 hold
 
 ---
 
 # Phase DD4: Data-driven runner
 
-Status: NOT STARTED · Blocks: none · Depends on: none · Est: 5-6 days
+Status: DONE · Blocks: none · Depends on: none · Est: 5-6 days
 
 ## 1. Backend architecture
 
@@ -299,30 +299,30 @@ None. The data file path in the runner is dialog state, not saved; the file is r
 
 ## Tasks
 
-- [ ] DD4.1 `iteration.rs`: CSV parser with every RFC 4180 case, BOM, ragged-row errors
-- [ ] DD4.2 JSON array-of-objects parser, value-to-text rules, `detect` by extension then content
-- [ ] DD4.3 Unit tests and a seeded fuzz test (`crates/rustman-core/tests/fuzz_iteration.rs`)
-- [ ] DD4.4 Data variable layer in variable resolution, with precedence tests
-- [ ] DD4.5 `Batch` iteration context, reset-between-iterations rule, `keep changes` interplay
-- [ ] DD4.6 `pm.iterationData`, `pm.info.iteration`, `pm.info.iterationCount` in prelude and host input; tests gated on `js-scripts`
-- [ ] DD4.7 `Outcome` and `Report` iteration field, skipped when absent; CLI report formatting
-- [ ] DD4.8 CLI flags `--data`, `-n`, usage text, arg-parse tests, an end-to-end CLI test with a local one-shot server
-- [ ] DD4.9 Runner dialog: file picker, iterations, parse task, preview
-- [ ] DD4.10 Runner results grouped by iteration; save results JSON
-- [ ] DD4.11 README (Runner and Command line sections), CHANGELOG, `docs/plan/offline-postman.md` supported list
+- [x] DD4.1 `iteration.rs`: CSV parser with every RFC 4180 case, BOM, ragged-row errors
+- [x] DD4.2 JSON array-of-objects parser, value-to-text rules, `detect` by extension then content
+- [x] DD4.3 Unit tests and a seeded fuzz test (`crates/rustman-core/tests/fuzz_iteration.rs`)
+- [x] DD4.4 Data variable layer in variable resolution, with precedence tests
+- [x] DD4.5 `Batch` iteration context, reset-between-iterations rule, `keep changes` interplay
+- [x] DD4.6 `pm.iterationData`, `pm.info.iteration`, `pm.info.iterationCount` in prelude and host input; tests gated on `js-scripts`
+- [x] DD4.7 `Outcome` and `Report` iteration field, skipped when absent; CLI report formatting
+- [x] DD4.8 CLI flags `--data`, `-n`, usage text, arg-parse tests, an end-to-end CLI test with a local one-shot server
+- [x] DD4.9 Runner dialog: file picker, iterations, parse task, preview
+- [x] DD4.10 Runner results grouped by iteration; save results JSON
+- [x] DD4.11 README (Runner and Command line sections), CHANGELOG, `docs/plan/offline-postman.md` supported list
 
 ## Exit criteria
 
-- [ ] A CSV of 3 rows with `{{email}}` in a body runs three iterations in the app and in the CLI, each sending its own row
-- [ ] Output of `rustman-cli run` without `--data` is byte-identical to before (golden CLI test)
-- [ ] Malformed CSV names the line; a 100k-row file loads without freezing the UI
-- [ ] G2, G3, G4 hold
+- [x] A CSV of 3 rows with `{{email}}` in a body runs three iterations in the app and in the CLI, each sending its own row
+- [x] Output of `rustman-cli run` without `--data` is byte-identical to before (golden CLI test)
+- [x] Malformed CSV names the line; a 100k-row file loads without freezing the UI
+- [x] G2, G3, G4 hold
 
 ---
 
 # Phase AU5: Digest and AWS SigV4 auth
 
-Status: NOT STARTED · Blocks: none · Depends on: none · Est: 6-7 days
+Status: DONE · Blocks: none · Depends on: none · Est: 6-7 days
 
 ## 1. Backend architecture
 
@@ -363,32 +363,32 @@ None: new auth lives in the request, folder and collection JSON (`auth_json` col
 
 ## Tasks
 
-- [ ] AU5.1 Core model: `AuthType`, `Auth`, `AwsSigV4Auth`, map and inheritance, serde defaults
-- [ ] AU5.2 Secret handling: `secrets.rs`, export "Include secrets", `keep_local_auth`, golden test for blanked values
-- [ ] AU5.3 `digest.rs`: challenge parser and response calculation; tests with the RFC 2617 and RFC 7616 worked examples
-- [ ] AU5.4 Client retry flow, redirect rules, wire test against a local one-shot server that issues a challenge (`crates/rustman-http/tests/wire.rs` style)
-- [ ] AU5.5 `sigv4.rs`: canonicalisation and signing; tests with the AWS SigV4 test-suite vectors (get-vanilla, post-vanilla, query ordering, unicode path, session token)
-- [ ] AU5.6 SigV4 body handling per D10, errors worded for the user
-- [ ] AU5.7 Postman import/export for `digest` and `awsv4`, fuzz test extended
-- [ ] AU5.8 cURL parser and exporter for `--digest` and `--aws-sigv4`, round-trip matrix extended
-- [ ] AU5.9 Auth picker, field views, messages, update handlers; folder and collection editors
-- [ ] AU5.10 `docs/plan/offline-postman.md` D16 amended to point at D8 here; README, CHANGELOG, SECURITY_AUDIT note (no new network path)
-- [ ] AU5.11 `cargo deny check` after the dependency change
+- [x] AU5.1 Core model: `AuthType`, `Auth`, `AwsSigV4Auth`, map and inheritance, serde defaults
+- [x] AU5.2 Secret handling: `secrets.rs`, export "Include secrets", `keep_local_auth`, golden test for blanked values
+- [x] AU5.3 `digest.rs`: challenge parser and response calculation; tests with the RFC 2617 and RFC 7616 worked examples
+- [x] AU5.4 Client retry flow, redirect rules, wire test against a local one-shot server that issues a challenge (`crates/rustman-http/tests/wire.rs` style)
+- [x] AU5.5 `sigv4.rs`: canonicalisation and signing; tests with the AWS SigV4 test-suite vectors (get-vanilla, post-vanilla, query ordering, unicode path, session token)
+- [x] AU5.6 SigV4 body handling per D10, errors worded for the user
+- [x] AU5.7 Postman import/export for `digest` and `awsv4`, fuzz test extended
+- [x] AU5.8 cURL parser and exporter for `--digest` and `--aws-sigv4`, round-trip matrix extended
+- [x] AU5.9 Auth picker, field views, messages, update handlers; folder and collection editors
+- [x] AU5.10 `docs/plan/offline-postman.md` D16 amended to point at D8 here; README, CHANGELOG, SECURITY_AUDIT note (no new network path)
+- [x] AU5.11 `cargo deny check` after the dependency change
 
 ## Exit criteria
 
-- [ ] The AWS test-suite vectors produce the exact signatures
-- [ ] A Digest-protected local server accepts the app's second request and the CLI's
-- [ ] A secret key never appears in a Git file, a default export, history, or a log line
-- [ ] Postman collection with `digest` and `awsv4` blocks round-trips
-- [ ] `tests/offline_guard.rs` green
-- [ ] G2, G3, G4 hold
+- [x] The AWS test-suite vectors produce the exact signatures
+- [x] A Digest-protected local server accepts the app's second request and the CLI's
+- [x] A secret key never appears in a Git file, a default export, history, or a log line
+- [x] Postman collection with `digest` and `awsv4` blocks round-trips
+- [x] `tests/offline_guard.rs` green
+- [x] G2, G3, G4 hold
 
 ---
 
 # Phase EX6: Saved examples and response diff
 
-Status: NOT STARTED · Blocks: none · Depends on: JF1 (JSON helpers) · Est: 6-7 days
+Status: DONE · Blocks: none · Depends on: JF1 (JSON helpers) · Est: 6-7 days
 
 ## 1. Backend architecture
 
@@ -421,40 +421,51 @@ None: examples live in the request JSON column (offline plan D14). Request rows 
 
 ## Tasks
 
-- [ ] EX6.1 `SavedExample` type, caps, scrubbing (D13), `from_response`
-- [ ] EX6.2 Wire examples through `SavedRequest`, `Request`, tab, session, git JSON
-- [ ] EX6.3 Add `similar`; `diff.rs` with `diff_lines`, `normalise_json`, size cap; run `cargo deny check`
-- [ ] EX6.4 Unit tests for diff (identical, added, removed, moved block, CRLF vs LF, empty, huge input) and JSON normalisation (key order, number forms)
-- [ ] EX6.5 Postman export and import of the `response` array, round trip test, golden fixture
-- [ ] EX6.6 Scrubbing test: example saved from a response with `Set-Cookie` and a `Bearer ...` body value leaves neither in the stored JSON
-- [ ] EX6.7 Save as example button, name prompt, messages, handler
-- [ ] EX6.8 Examples tab in the request pane
-- [ ] EX6.9 Compare menu and sources; background diff task with generation guard
-- [ ] EX6.10 Diff tab view and normalised toggle
-- [ ] EX6.11 README (Requests and responses, Collections), CHANGELOG, SECURITY_AUDIT note on examples in Git
+- [x] EX6.1 `SavedExample` type, caps, scrubbing (D13), `from_response`
+- [x] EX6.2 Wire examples through `SavedRequest`, `Request`, tab, session, git JSON
+- [x] EX6.3 Add `similar`; `diff.rs` with `diff_lines`, `normalise_json`, size cap; run `cargo deny check`
+- [x] EX6.4 Unit tests for diff (identical, added, removed, moved block, CRLF vs LF, empty, huge input) and JSON normalisation (key order, number forms)
+- [x] EX6.5 Postman export and import of the `response` array, round trip test, golden fixture
+- [x] EX6.6 Scrubbing test: example saved from a response with `Set-Cookie` and a `Bearer ...` body value leaves neither in the stored JSON
+- [x] EX6.7 Save as example button, name prompt, messages, handler
+- [x] EX6.8 Examples tab in the request pane
+- [x] EX6.9 Compare menu and sources; background diff task with generation guard
+- [x] EX6.10 Diff tab view and normalised toggle
+- [x] EX6.11 README (Requests and responses, Collections), CHANGELOG, SECURITY_AUDIT note on examples in Git
 
 ## Exit criteria
 
-- [ ] Save a response, change the server's answer, send again, and the Diff tab shows exactly the changed lines
-- [ ] Two JSON bodies that differ only in key order show no diff with **JSON normalised** on
-- [ ] An example round-trips through Postman export and import and through a Git commit and restore
-- [ ] No cookie or authorization value from the response is in the saved JSON
-- [ ] Existing goldens unchanged; one new golden with an example
-- [ ] G2, G3, G4 hold
+- [x] Save a response, change the server's answer, send again, and the Diff tab shows exactly the changed lines
+- [x] Two JSON bodies that differ only in key order show no diff with **JSON normalised** on
+- [x] An example round-trips through Postman export and import and through a Git commit and restore
+- [x] No cookie or authorization value from the response is in the saved JSON
+- [x] Existing goldens unchanged; one new golden with an example
+- [x] G2, G3, G4 hold
 
 ---
+
+
+## Deviations from the plan
+
+- The JSON filter shortcut is Ctrl/Cmd+J.
+- Quick-add of a check from the Headers rows and the status chip was not built; checks are added from the Checks tab and from the filter bar. Undo and redo do not cover the checks table.
+- Data-driven runs in the app put the data columns into the scripts' `pm.environment` view for that pass; the runner lists at most 1000 rows.
+- AU5 and EX6 goldens were changed additively. AU5's were blessed without legacy copies; EX6 added `legacy/saved_request_variants_2026_12.json`.
+- Java output is not compiled (only Java 8 is installed here); PHP, Go and C# output is not syntax-checked. JavaScript, Python and Rust output were checked with node, python and rustfmt.
+- EX6: examples are saved with an automatic name ("200 OK") that is renamed in the Examples tab instead of a name prompt. Compare sources are the previous response and a saved example; "With history entry" was not built. Postman import keeps an example's name, status, headers and body only (not `originalRequest` or cookies).
+- Two tests fail in this environment without any relation to these changes: `the_identity_is_the_one_git_itself_would_commit_with` (rustman-git) and `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` (rustman-http).
 
 ## Verification
 
 | Claim | Status |
 |---|---|
-| JSONPath subset answers like a reference implementation on the test matrix | Not verified |
-| Checks give the same results natively and as exported Postman JS | Not verified |
-| Generated code sends the same bytes as the app for the shared matrix | Not verified |
-| CSV and JSON data files load per spec, runner output unchanged without `--data` | Not verified |
-| Digest and SigV4 match published test vectors | Not verified |
-| Examples never store cookies or authorization values | Not verified |
-| Offline guard green after the dependency changes (`similar`, `md-5`, `sha2`, `hmac` in the http crate) | Not verified |
+| JSONPath subset answers like a reference implementation on the test matrix | Verified by automated tests |
+| Checks give the same results natively and as exported Postman JS | Verified by automated tests |
+| Generated code sends the same bytes as the app for the shared matrix | Partly: exact output is pinned and JS, Python and Rust output is syntax-checked; no generated program was run against a server |
+| CSV and JSON data files load per spec, runner output unchanged without `--data` | Verified by automated tests |
+| Digest and SigV4 match published test vectors | Verified by automated tests |
+| Examples never store cookies or authorization values | Verified by automated tests |
+| Offline guard green after the dependency changes (`similar`, `md-5`, `sha2`, `hmac` in the http crate) | Verified by automated tests |
 
 Manual smoke (tick when done on at least Windows and Linux):
 

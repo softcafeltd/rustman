@@ -313,6 +313,9 @@ pub enum RequestMsg {
     ApiKeyLocationChanged(String),
     CookieStringChanged(String),
     ToggleBasicPassVisibility,
+    ExampleRename { id: String, name: String },
+    ExampleDelete(String),
+    ExampleOpen(String),
     // JWT auth
     JwtSecretChanged(String),
     JwtSubjectChanged(String),
@@ -412,6 +415,7 @@ pub enum RequestTab {
     Auth,
     Scripts,
     Checks,
+    Examples,
     Settings,
     WebSocket,
 }
@@ -477,6 +481,21 @@ pub enum ResponseMsg {
     FilterEdited(iced_code_editor::Message),
     CopyFilterPath,
     CheckFilterValue,
+    SaveExample,
+    CompareStart(CompareSource),
+    CompareDone {
+        tab_id: String,
+        generation: u64,
+        result: Result<rustman_core::diff::Diff, String>,
+    },
+    CompareToggleNormalised,
+    CompareClose,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompareSource {
+    Previous,
+    Example(String),
 }
 
 /// A cell of a key-value table's placeholder row.
@@ -509,6 +528,7 @@ pub enum ResponseTab {
     Headers,
     Cookies,
     Tests,
+    Diff,
 }
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ use iced::{Task, clipboard};
 use crate::app::AppState;
 use crate::domain::response::HttpResponse;
 use crate::message::{Message, ResponseMsg, ResponseTab};
+use super::examples;
 use crate::services::format;
 use crate::state::response_filter::{FilterStatus, ResponseFilter};
 use crate::state::tabs::{RequestTabState, editor_message_edits_content};
@@ -312,6 +313,17 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
                 return clipboard::write::<Message>(path);
             }
         }
+        ResponseMsg::SaveExample => examples::save(state),
+        ResponseMsg::CompareStart(source) => return examples::compare(state, source),
+        ResponseMsg::CompareDone { tab_id, generation, result } => {
+            if let Some(comparison) = state.tabs.get_mut(&tab_id).and_then(|tab| tab.comparison.as_mut())
+                && comparison.generation == generation
+            {
+                comparison.result = Some(result);
+            }
+        }
+        ResponseMsg::CompareToggleNormalised => return examples::toggle_normalised(state),
+        ResponseMsg::CompareClose => examples::close_comparison(state.tabs.active_tab_mut()),
         ResponseMsg::ConsoleEdited(action) => {
             let tab = state.tabs.active_tab_mut();
             tab.console_editor.perform(action);

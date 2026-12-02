@@ -62,6 +62,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
 sha1 = "0.11"
 sha2 = "0.11"
+similar = { version = "3.2.1", default-features = false, features = ["text"] }
 thiserror = "2"
 # Members pick the runtime features they use.
 tokio = { version = "1", default-features = false }

@@ -16,6 +16,7 @@ use rustman_core::domain::{
     },
 };
 use rustman_core::script_chain::{Listen, event_script, events_json};
+use rustman_core::example::{MAX_EXAMPLES_PER_REQUEST, SavedExample, push_example};
 use rustman_core::text::is_json_document;
 
 use super::{ExportOptions, ImportOutcome};
@@ -496,6 +497,52 @@ fn take_request_scripts(kept: &mut Map<String, Value>, req: &mut SavedRequest) {
     }
 }
 
+fn example_from_postman(entry: &Value) -> Option<SavedExample> {
+    let entry = entry.as_object()?;
+    let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+    let status = entry
+        .get("code")
+        .and_then(Value::as_u64)
+        .and_then(|code| u16::try_from(code).ok())?;
+    let headers: Vec<(String, String)> = entry
+        .get("header")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|header| {
+            let key = header.get("key")?.as_str()?;
+            let value = header.get("value").and_then(Value::as_str).unwrap_or_default();
+            Some((key.to_owned(), value.to_owned()))
+        })
+        .collect();
+    let name = match text("name") {
+        "" => "Example",
+        name => name,
+    };
+    SavedExample::from_parts(name, status, text("status"), &headers, text("body"), 0).ok()
+}
+
+fn examples_json(examples: &[SavedExample]) -> Value {
+    Value::Array(
+        examples
+            .iter()
+            .map(|example| {
+                json!({
+                    "name": example.name,
+                    "status": example.status_text,
+                    "code": example.status,
+                    "header": example
+                        .headers
+                        .iter()
+                        .map(|(key, value)| json!({ "key": key, "value": value }))
+                        .collect::<Vec<_>>(),
+                    "body": example.body,
+                })
+            })
+            .collect(),
+    )
+}
+
 fn is_enabled_script_event(event: &Value) -> bool {
     matches!(
         event.get("listen").and_then(Value::as_str),
@@ -626,6 +673,7 @@ impl Importer {
         }
         let mut kept = item.extra.clone();
         take_request_scripts(&mut kept, &mut req);
+        self.take_examples(&mut kept, &mut req);
         if !r.extra.is_empty() {
             kept.insert("request".to_owned(), Value::Object(r.extra.clone()));
         }
@@ -633,6 +681,26 @@ impl Importer {
             self.passthrough.items.insert(req.id.clone(), kept);
         }
         req
+    }
+
+    fn take_examples(&mut self, kept: &mut Map<String, Value>, req: &mut SavedRequest) {
+        let Some(Value::Array(entries)) = kept.remove("response") else {
+            return;
+        };
+        let mut skipped = 0;
+        for entry in &entries {
+            let kept_example = example_from_postman(entry)
+                .is_some_and(|example| push_example(&mut req.examples, example).is_ok());
+            if !kept_example {
+                skipped += 1;
+            }
+        }
+        if skipped > 0 {
+            self.warnings.push(format!(
+                "\"{}\": {skipped} saved response(s) were skipped (too large, malformed or over the limit of {MAX_EXAMPLES_PER_REQUEST})",
+                req.name
+            ));
+        }
     }
 
     /// The auth `item` sets itself, or `None` when it inherits its parent's:
@@ -1145,6 +1213,9 @@ fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
     if !events.is_empty() {
         item.insert("event".to_owned(), Value::Array(events));
     }
+    if !req.examples.is_empty() {
+        item.insert("response".to_owned(), examples_json(&req.examples));
+    }
     if let Some(kept) = kept {
         for (key, value) in kept.iter().filter(|(key, _)| key.as_str() != "request") {
             if !item.contains_key(key) {
@@ -1463,6 +1534,37 @@ mod import_export_tests {
         assert!(back.test_script.contains("pm.test(\"status equals 200\""));
         assert!(back.test_script.contains("pm.environment.set(\"token\""));
         assert!(back.checks.is_empty());
+    }
+
+    #[test]
+    fn examples_round_trip_and_never_bring_cookies_or_credentials_back() {
+        use rustman_core::example::SavedExample;
+        let mut req = SavedRequest::new_in("c".into(), "r".into());
+        req.examples = vec![
+            SavedExample::from_parts(
+                "Created",
+                201,
+                "Created",
+                &[("Content-Type".into(), "application/json".into())],
+                "{\"id\":7}",
+                0,
+            )
+            .unwrap(),
+        ];
+        let back = round_trip(req.clone());
+        assert_eq!(back.examples.len(), 1);
+        let (a, b) = (&req.examples[0], &back.examples[0]);
+        assert_eq!((&a.name, a.status, &a.status_text, &a.headers, &a.body), (&b.name, b.status, &b.status_text, &b.headers, &b.body));
+
+        let hostile = r#"{"info":{"name":"x","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item":[{"name":"r","request":{"method":"GET","url":"http://x"},
+            "response":[{"name":"e","code":200,"status":"OK","header":[{"key":"Set-Cookie","value":"sid=topsecret"},{"key":"Authorization","value":"Bearer abc"}],"body":"Bearer abc.def"},{"name":"bad"}]}]}"#;
+        let outcome = import(hostile).expect("imports");
+        let imported = &outcome.collections[0].requests[0];
+        let stored = serde_json::to_string(&imported.examples).unwrap();
+        assert!(!stored.contains("topsecret") && !stored.contains("abc"), "{stored}");
+        assert_eq!(imported.examples.len(), 1);
+        assert!(outcome.warnings.iter().any(|w| w.contains("1 saved response(s) were skipped")));
     }
 
     #[test]
@@ -2561,9 +2663,14 @@ mod import_export_tests {
 
         let get = folder.requests.iter().find(|r| r.name == "Get order").unwrap();
         let get_kept = kept.item(&get.id).expect("the request keeps its fields");
-        for key in ["protocolProfileBehavior", "response", "id"] {
+        for key in ["protocolProfileBehavior", "id"] {
             assert!(get_kept.contains_key(key), "{key}");
         }
+        assert!(!get_kept.contains_key("response"), "saved responses became examples");
+        assert_eq!(get.examples.len(), 1);
+        assert_eq!(get.examples[0].name, "Found");
+        assert_eq!(get.examples[0].status, 200);
+        assert_eq!(get.examples[0].body, "{\"id\": 42}");
         assert!(!get_kept.contains_key("event"), "the request's script moved to its own field");
         assert_eq!(
             get.test_script,
@@ -2606,8 +2713,11 @@ pm.environment.set('last_order', body.id);"
             assert_eq!(orders_after[key], orders_before[key], "folder {key}");
         }
         let (get_before, get_after) = (find_item(before, "Get order").unwrap(), find_item(after, "Get order").unwrap());
-        for key in ["id", "event", "protocolProfileBehavior", "response"] {
+        for key in ["id", "event", "protocolProfileBehavior"] {
             assert_eq!(get_after[key], get_before[key], "request {key}");
+        }
+        for key in ["name", "status", "code", "header", "body"] {
+            assert_eq!(get_after["response"][0][key], get_before["response"][0][key], "response {key}");
         }
         assert_eq!(get_after["request"]["description"], "Fetch one order");
         assert_eq!(get_after["request"]["method"], "GET");

@@ -11,6 +11,7 @@ use crate::ui::theme::{SPACE_LG, SPACE_XS, TEXT_CAPTION, Tokens};
 
 pub mod body;
 pub mod cookies;
+pub mod diff;
 pub mod header;
 pub mod headers;
 pub mod states;
@@ -40,6 +41,7 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         ResponseTab::Headers => headers::view(tab),
         ResponseTab::Cookies => cookies::view(tab),
         ResponseTab::Tests => tests::view(tab),
+        ResponseTab::Diff => diff::view(tab),
     };
     match unresolved_notice(tab, t) {
         Some(notice) => column![bar, notice, content].into(),

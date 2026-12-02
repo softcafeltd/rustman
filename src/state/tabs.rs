@@ -193,6 +193,9 @@ pub struct RequestTabState {
     pub pre_request_editor: CodeEditor,
     pub test_editor: CodeEditor,
     pub checks: rustman_core::checks::Checks,
+    pub examples: Vec<rustman_core::example::SavedExample>,
+    pub comparison: Option<crate::state::comparison::Comparison>,
+    pub previous_response: Option<HttpResponse>,
     pub active_request_tab: crate::message::RequestTab,
     pub active_response_tab: crate::message::ResponseTab,
     pub response: Option<HttpResponse>,
@@ -457,6 +460,7 @@ impl RequestTabState {
             path_variables: self.path_variables.clone(),
             timeout_ms: self.timeout_ms(),
             checks: self.checks.clone(),
+            examples: self.examples.clone(),
         }
     }
 
@@ -475,6 +479,7 @@ impl RequestTabState {
     pub fn set_response(&mut self, resp: HttpResponse, timeout_ms: u64) {
         let elapsed = self.sent.as_ref().map_or_else(Default::default, |s| s.started.elapsed());
         self.response_view = Some(ResponseView::of(&resp, self.sent.as_ref(), elapsed, timeout_ms));
+        self.previous_response = self.response.take().filter(|old| old.error.is_none() && !old.is_binary && !old.body_stored);
         self.failure_details_open = false;
         self.response = Some(resp);
     }
@@ -521,6 +526,9 @@ impl RequestTabState {
             pre_request_editor: make_code_editor(text.pre_request_script, "js"),
             test_editor: make_code_editor(text.test_script, "js"),
             checks: rustman_core::checks::Checks::default(),
+            examples: Vec::new(),
+            comparison: None,
+            previous_response: None,
             active_request_tab: crate::message::RequestTab::Params,
             active_response_tab: crate::message::ResponseTab::Body,
             ws: WsState::default(),
@@ -896,6 +904,7 @@ impl RequestTabState {
             digest: req.digest.clone(),
             aws_sigv4: req.aws_sigv4.clone(),
             checks: req.checks.clone(),
+            examples: req.examples.clone(),
             saved_as: Some((req.collection_id.clone(), req.id.clone())),
             ..Self::from_parts(EditorText {
                 url,
@@ -935,6 +944,8 @@ impl RequestTabState {
         self.viewer_full_is_json = old.viewer_full_is_json;
         self.viewer_processing = old.viewer_processing;
         self.response_filter = old.response_filter;
+        self.comparison = old.comparison;
+        self.previous_response = old.previous_response;
         self.response_preview = old.response_preview;
         self.test_results = old.test_results;
         self.script_error = old.script_error;
@@ -978,6 +989,7 @@ impl RequestTabState {
             digest: snap.digest,
             aws_sigv4: snap.aws_sigv4,
             checks: snap.checks,
+            examples: snap.examples,
             saved_as: snap.saved_as,
             active_request_tab: snap.active_request_tab,
             active_response_tab: snap.active_response_tab,
@@ -1487,6 +1499,8 @@ pub struct TabSnapshot {
     pub test_script: String,
     #[serde(default, skip_serializing_if = "rustman_core::checks::Checks::is_empty")]
     pub checks: rustman_core::checks::Checks,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<rustman_core::example::SavedExample>,
     pub saved_as: Option<(String, String)>,
     #[serde(default)]
     pub active_request_tab: crate::message::RequestTab,
@@ -1531,6 +1545,7 @@ impl From<&RequestTabState> for TabSnapshot {
             pre_request_script: t.pre_request_editor.content(),
             test_script: t.test_editor.content(),
             checks: t.checks.clone(),
+            examples: t.examples.clone(),
             saved_as: t.saved_as.clone(),
             active_request_tab: t.active_request_tab.clone(),
             active_response_tab: t.active_response_tab.clone(),

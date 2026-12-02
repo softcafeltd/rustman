@@ -6,6 +6,7 @@ use super::AppState;
 
 mod app_msg;
 mod checks;
+mod examples;
 mod git;
 mod import;
 mod palette;

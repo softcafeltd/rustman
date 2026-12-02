@@ -7,7 +7,7 @@ use iced::widget::{Text, row, text};
 use iced::{Alignment, Element};
 
 use crate::domain::response::HttpResponse;
-use crate::message::{Message, ResponseMsg};
+use crate::message::{CompareSource, Message, ResponseMsg};
 use crate::state::response_view::ResponseView;
 use crate::ui::tree_label::Face;
 use crate::state::tabs::RequestTabState;
@@ -33,7 +33,7 @@ pub fn trailing<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'
             status_dot::status_text(view.status.as_str(), t.status_color(resp.status)),
             meta(view, t),
             vsep(t, INLINE_SEPARATOR),
-            actions(resp, filterable, t),
+            actions(resp, filterable, tab.previous_response.is_some(), t),
         ]
         .spacing(SPACE_MD)
         .align_y(Alignment::Center)
@@ -63,7 +63,7 @@ fn meta<'a>(view: &'a ResponseView, t: &'a Tokens) -> Element<'a, Message> {
     line.into()
 }
 
-fn actions<'a>(resp: &HttpResponse, filterable: bool, t: &'a Tokens) -> Element<'a, Message> {
+fn actions<'a>(resp: &HttpResponse, filterable: bool, has_previous: bool, t: &'a Tokens) -> Element<'a, Message> {
     let action = |icon, msg: Option<ResponseMsg>, label: &'static str, keys: Option<String>| {
         tooltip(
             t,
@@ -73,6 +73,7 @@ fn actions<'a>(resp: &HttpResponse, filterable: bool, t: &'a Tokens) -> Element<
         )
     };
     let savable = !resp.body_stored || resp.binary_data.is_some();
+    let complete = !resp.is_binary && !resp.body_stored;
     row![
         action(icons::search(), Some(ResponseMsg::SearchOpen), "Search", Some(shortcut("F"))),
         action(
@@ -80,6 +81,18 @@ fn actions<'a>(resp: &HttpResponse, filterable: bool, t: &'a Tokens) -> Element<
             filterable.then_some(ResponseMsg::FilterOpen),
             if filterable { "Filter with JSONPath" } else { "Only a complete JSON response can be filtered" },
             filterable.then(|| shortcut("J")),
+        ),
+        action(
+            icons::file_plus(),
+            complete.then_some(ResponseMsg::SaveExample),
+            if complete { "Save as example" } else { "Only a complete text response can be saved as an example" },
+            None,
+        ),
+        action(
+            icons::columns(),
+            (complete && has_previous).then_some(ResponseMsg::CompareStart(CompareSource::Previous)),
+            if has_previous { "Compare with the previous response" } else { "No earlier response to compare with" },
+            None,
         ),
         action(icons::import(), savable.then_some(ResponseMsg::SaveBody), "Save to file", None),
         action(icons::copy(), (!resp.is_binary).then_some(ResponseMsg::CopyBody), "Copy body", None),

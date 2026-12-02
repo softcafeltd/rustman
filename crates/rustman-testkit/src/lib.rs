@@ -212,6 +212,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         checks: Default::default(),
+        examples: Vec::new(),
     }
 }
 
@@ -309,11 +310,13 @@ pub fn full_saved_request() -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         checks: Default::default(),
+        examples: Vec::new(),
     }
 }
 
 /// Seven requests: one per HTTP method, covering every auth type, every body
 /// type and both API-key locations, each with the fields its kind uses.
+#[allow(clippy::too_many_lines)]
 pub fn request_variants() -> Vec<SavedRequest> {
     let mut none = blank_request("req-get", "List products");
     none.url = "{{base_url}}/products?page=1".into();
@@ -404,6 +407,19 @@ pub fn request_variants() -> Vec<SavedRequest> {
     aws.aws_sigv4.region = "us-east-1".into();
     aws.aws_sigv4.service = "s3".into();
 
+    let mut example = blank_request("req-example", "Create item");
+    example.method = HttpMethod::Post;
+    example.url = "{{base_url}}/items".into();
+    example.examples = vec![rustman_core::example::SavedExample {
+        id: "ex-created".into(),
+        name: "Created".into(),
+        status: 201,
+        status_text: "Created".into(),
+        headers: vec![("Content-Type".into(), "application/json".into())],
+        body: "{\"id\":7}".into(),
+        saved_at: 1_785_000_000_000,
+    }];
+
     let mut inherit = blank_request("req-inherit", "Read profile");
     inherit.url = "{{base_url}}/me".into();
     inherit.auth_type = AuthType::Inherit;
@@ -420,6 +436,7 @@ pub fn request_variants() -> Vec<SavedRequest> {
         digest,
         aws,
         inherit,
+        example,
     ];
     for (i, r) in out.iter_mut().enumerate() {
         r.sort_order = i64::try_from(i).expect("a handful of variants");

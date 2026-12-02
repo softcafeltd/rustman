@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::collection::SavedRequest;
 use crate::checks::Checks;
+use crate::example::SavedExample;
 use super::ids::{CollectionId, GroupId, RequestId};
 use super::oauth2::OAuth2Auth;
 use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
@@ -41,6 +42,7 @@ pub struct Request {
     pub script_cookies: Vec<KeyValue>,
     pub scripts: Scripts,
     pub checks: Checks,
+    pub examples: Vec<SavedExample>,
 }
 
 /// The pre-request and test scripts.
@@ -672,6 +674,7 @@ impl From<SavedRequest> for Request {
                 test: r.test_script,
             },
             checks: r.checks,
+            examples: r.examples,
         }
     }
 }
@@ -723,6 +726,7 @@ impl From<Request> for SavedRequest {
             pre_request_script: r.scripts.pre_request,
             test_script: r.scripts.test,
             checks: r.checks,
+            examples: r.examples,
         }
     }
 }
@@ -771,6 +775,8 @@ struct SavedRequestRef<'a> {
     test_script: &'a str,
     #[serde(skip_serializing_if = "Checks::is_empty")]
     checks: &'a Checks,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    examples: &'a Vec<SavedExample>,
 }
 
 impl Serialize for Request {
@@ -810,6 +816,7 @@ impl Serialize for Request {
             pre_request_script: &self.scripts.pre_request,
             test_script: &self.scripts.test,
             checks: &self.checks,
+            examples: &self.examples,
         }
         .serialize(serializer)
     }
