@@ -16,7 +16,7 @@
 
 set -eu
 
-APP_ID="io.github.animeshchaudhri.rustman"
+APP_ID="com.softcafesolution.rustman"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_HOME="$HOME/.local/bin"
 DESKTOP_DIR="$DATA_HOME/applications"

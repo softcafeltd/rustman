@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to Rustman are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from 1.0.
+
+## [Unreleased]
+
+First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rustman](https://github.com/rust-man-org/rustman) at commit `d47e1df`.
+
+### Added
+
+- Offline-first lockdown: no self-update, no code that opens a browser, no outside hosts. `tests/offline_guard.rs` fails the build if an outside host, a git dependency or an updater or telemetry crate appears, and `docs/SECURITY_AUDIT.md` records the review.
+- Collection variables with type and description, global variables (Environments, Globals), dynamic variables such as `{{$guid}}`, URL path variables and `{{` completion.
+- Warnings for undefined `{{variables}}` under the URL bar and over the response, and `--strict` in `rustman-cli`.
+- `{{variable}}` colouring in every field, a hover card showing a variable's value and source, in-place editing, and inline creation of a missing variable in the environment, the collection or globals.
+- Lossless Postman v2.1 import and export: variables, scripts at every level, inherited auth, row descriptions, and fields Rustman has no model for. Postman environment import and export.
+- JavaScript pre-request and test scripts with the Postman `pm.*` API on the pure-Rust `boa` engine, run off the UI thread with a 15 second deadline and no file or network access. Global, collection and folder scripts, `require('crypto-js')` and `require('uuid')`, a scripts dialog for collections and folders, and in-app script help with insertable examples.
+- Auth parity: OAuth 2.0 (access token, and **Get token** for the client credentials and password grants), JWT, and live inheritance from folders and the collection.
+- cURL export parity, pinned by a round-trip matrix.
+- Collection runner in the app, sharing its engine with `rustman-cli run`.
+- Network robustness: a per-request timeout, a custom certificate authority, a client certificate for mutual TLS, and a proxy with a skip list. CLI flags `--cacert`, `--cert`, `--key`, `--proxy` and `--no-proxy`.
+- Project documents: `NOTICE.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, and GitHub issue and pull request templates.
+
+### Changed
+
+- Light is the default theme on a fresh start.
+- The second script editor is labelled **Post-response** instead of **Test**.
+- The `js-scripts` cargo feature gates the JavaScript engine; builds without it fail scripts with a clear message.
+- The Linux application id, the desktop entry and the macOS bundle identifier are now `com.softcafesolution.rustman`. On Linux, run `packaging/linux/install-desktop-entry.sh --uninstall` from the old release before installing the new one to remove the previous entry.
+- The crate metadata, the Windows executable's company name and the documentation now name SoftCafe IT Solution Ltd as maintainer. Upstream copyright is kept in `LICENSE`.
+
+### Removed
+
+- The self-updater and every code path that opened a link in the browser.
+- The start screen's **Try a sample request**, which sent a request to a host the user had not entered.
+- The upstream Discord invitation and project website links.
+
+### Fixed
+
+- Dependency advisories in `zip`, `zstd`, `quinn`, `cookie`, `url` and `libsqlite3-sys` and others, by updating the lockfile and moving to `calamine` 0.39, `rusqlite` 0.41 and `zip` 9.
+
+### Security
+
+- Git dependencies were removed: the editor fork is vendored under `vendor/` and the build needs no network access to GitHub.
+
+## [0.4.0] - upstream
+
+Released by the upstream project as the UI overhaul, and the base of this fork.
+
+- A new interface: underline tabs, one URL field with the method inside it, response status, time and size in the response tab bar, a grouped command palette, and Settings as a page with eight themes.
+- About 115 bug fixes, from cURL paste and Postman import to Git and data safety.
+- Faster opening of requests and history entries, and background session saving.
+- Safer Git: tokens and passwords stay out of commits, and a branch switch, pull or restore no longer discards edits.
+- `rustman-cli run`, a command line runner for collections.
+
+[Unreleased]: https://github.com/softcafeltd/rustman/compare/d47e1df...HEAD
+[0.4.0]: https://github.com/rust-man-org/rustman/commit/1a13f40

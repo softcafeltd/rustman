@@ -1,8 +1,8 @@
 # Rustman development notes
 
-This is the doc I keep for myself about how Rustman is built, what is solid, and what is still rough. Rustman is an [iced](https://iced.rs) API client in a Cargo workspace: the app in `src/` (about 34k lines) and library crates in `crates/` (about 22k), tests included. Scripts are JavaScript, run by the `rustman-js` crate on boa. The app's entry point is `src/main.rs`, which calls `app::run` in `src/app/mod.rs`.
+This is the maintainers' guide to how Rustman is built, what is solid, and what is still rough. Read it before a non-trivial change, together with [CONTRIBUTING.md](../CONTRIBUTING.md). Rustman is an [iced](https://iced.rs) API client in a Cargo workspace: the app in `src/` (about 40k lines) and library crates in `crates/` (about 29k), tests included. Scripts are JavaScript, run by the `rustman-js` crate on boa. The app's entry point is `src/main.rs`, which calls `app::run` in `src/app/mod.rs`.
 
-Where something is stubbed or half wired, I say so.
+Where something is stubbed or half wired, this guide says so. If you find it out of date, please fix it in the same pull request as the code.
 
 ## Toolchain
 
@@ -123,7 +123,7 @@ The other integration suites are `rustman-store/tests/` (storage, workspace, dat
 
 ### The editor fork is vendored, the script engine is boa
 
-- **`vendor/iced-code-editor`** is the [rust-man-org fork](https://github.com/rust-man-org/iced-code-editor-rustman) (v0.3.13) of [LuDog71's widget](https://github.com/LuDog71FR/iced-code-editor), copied into the repository and left out of the workspace. It carries Rustman's patches (text buffer and canvas performance, cursor, selection and theme fixes) and a trimmed iced feature set without `highlighter`, so `two-face` and its embedded syntax and theme assets aren't built. The editor highlights with syntect on pure Rust `fancy-regex`, so there is no oniguruma C dependency. Its `locales/` dir is load bearing for its i18n; its benches and the `criterion` dev-dependency were dropped. The root manifest depends on it by path.
+- **`vendor/iced-code-editor`** is a snapshot (v0.3.13) of [LuDog71's widget](https://github.com/LuDog71FR/iced-code-editor), taken from the `iced-code-editor-rustman` fork that the upstream project maintained, copied into the repository and left out of the workspace. It carries Rustman's patches (text buffer and canvas performance, cursor, selection and theme fixes) and a trimmed iced feature set without `highlighter`, so `two-face` and its embedded syntax and theme assets aren't built. The editor highlights with syntect on pure Rust `fancy-regex`, so there is no oniguruma C dependency. Its `locales/` dir is load bearing for its i18n; its benches and the `criterion` dev-dependency were dropped. The root manifest depends on it by path.
 - **Scripts run on [boa](https://github.com/boa-dev/boa)** (`boa_engine` from crates.io, pure Rust) through `rustman-js`. Postman scripts are JavaScript, so imported ones run unchanged, offline. The `pm` object and `expect` are a small JavaScript prelude over plain JSON in and an effects list out, not native objects; the hashes, HMACs and UUIDs behind `CryptoJS` and `require` are native Rust.
 
 There are no git dependencies and no `[patch]` section, so a clean checkout builds without reaching GitHub. For a machine with no network at all, run `scripts/vendor.sh` (or `scripts/vendor.ps1`) once on a connected machine: it vendors the registry crates (about 1.1 GB, gitignored) into `vendor-crates/`, and `cargo --config .cargo/offline.toml build --release` then builds from them with the network off. Copy the folder along with the checkout. Keep it that way: no submodules, no git dependencies, no committed sibling path dependencies. A newer upstream editor has to be re-forked and copied into `vendor/` by hand, and no test pins the fork's API, so a re-fork that changes the `Style` fields or the `Message` type could break `ui/theme.rs` and the editor message wiring.
@@ -158,7 +158,7 @@ A URL typed without a scheme (`api.example.com/x`) still gets one: `http://` for
 
 The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no literal scheme, so defaulting first prepends `https://`, and if the variable holds a full URL, substitution then adds a second one: `https://https://api.example.com/graphql`, which resolves a host named `https`. An env var may hold a bare host or a full URL, so only the expanded string can tell whether a scheme is missing. `resolve_url` is unit tested against both shapes.
 
-## Rough edges I know about
+## Known rough edges
 
 - **`TabSnapshot::from` copies the request fields by hand.** `RequestTabState::to_request` is the one conversion for sending, saving and history, but the session snapshot still lists every field itself. A new field on `RequestTabState` has to be added there by hand, or it won't survive a restart.
 - **The Save dialog always writes a new request.** It mints a fresh id, so saving an already saved tab through the dialog makes a copy and leaves the original where it was. Ctrl/Cmd+S on a saved tab updates it in place.
@@ -169,7 +169,7 @@ The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no lite
 | Feature | Status | Notes |
 |---|---|---|
 | HTTP methods | works | Full reqwest send path through `ReqwestTransport`. |
-| Environment variables (`{{var}}`) | works, single scope | Single-pass, non-recursive replace over the active environment only. Applied to the URL, params, headers, auth fields, form fields, the JSON, Text or GraphQL body (query and variables), and WebSocket URLs. Whitespace inside the braces is ignored; an unknown name stays as written. A variable may hold a bare host or a full URL (see "Scheme defaulting happens after substitution"). |
+| Variables (`{{var}}`) | works | Single-pass, non-recursive replace, resolved from the active environment, then the collection's variables, then the globals. Applied to the URL, params, headers, auth fields, form fields, the JSON, Text or GraphQL body (query and variables), and WebSocket URLs. Whitespace inside the braces is ignored; an unknown name stays as written and is reported as undefined. Dynamic values such as `{{$guid}}` are generated locally. A variable may hold a bare host or a full URL (see "Scheme defaulting happens after substitution"). |
 | Bodies | works | JSON and GraphQL imply `application/json`, Text implies `text/plain`, unless a header row or script sets `Content-Type`. A form goes out URL-encoded, or multipart once a field holds a file. |
 | File upload (multipart) | works | The file is read (devices, FIFOs and oversized files refused), stored base64 on the field, and sent as a part with a Content-Type guessed from its extension. Fully in memory, no streaming. |
 | Auth (Bearer, Basic, API key, Cookie, JWT HS256) | works | Values go through `substitute()`. The Auth tab's header replaces a header row with the same name. |
@@ -192,7 +192,7 @@ The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no lite
 
 ## Roadmap
 
-Roughly in order of how much it matters to users. The user-facing version, with the bigger features, is the [roadmap section on the site](https://rust-man-org.github.io/rustman/#roadmap). This list is the implementation view plus internal work.
+Roughly in order of how much it matters to users. The user-facing version is [ROADMAP.md](../ROADMAP.md). This list is the implementation view plus internal work.
 
 ### 1. Flows
 

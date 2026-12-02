@@ -3,7 +3,10 @@ name = "rustman"
 version = "0.4.0"
 edition = "2024"
 description = "Rustman — pure-Rust native API testing tool built with iced"
-authors = ["animeshchaudhri"]
+authors = ["SoftCafe IT Solution Ltd"]
+license = "MIT"
+repository = "https://github.com/softcafeltd/rustman"
+homepage = "https://softcafeltd.github.io/rustman/"
 
 [[bin]]
 name = "rustman"
@@ -16,8 +19,10 @@ exclude = ["vendor"]
 [workspace.package]
 version = "0.4.0"
 edition = "2024"
-authors = ["animeshchaudhri"]
+authors = ["SoftCafe IT Solution Ltd"]
 license = "MIT"
+repository = "https://github.com/softcafeltd/rustman"
+homepage = "https://softcafeltd.github.io/rustman/"
 publish = false
 
 [workspace.dependencies]
@@ -105,7 +110,7 @@ iced_core = "0.14"
 # Glyph advances for label overflow prediction (see ui/tree_label.rs)
 ttf-parser = "0.25"
 # Full-featured code editor widget (line numbers, syntect highlight, selection,
-# undo), vendored from the rust-man-org fork v0.3.13 of LuDog71's widget.
+# undo), vendored in vendor/iced-code-editor from LuDog71's widget (v0.3.13).
 iced-code-editor = { path = "vendor/iced-code-editor" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 

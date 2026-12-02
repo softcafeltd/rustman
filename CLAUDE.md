@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Rustman is a native API client (iced GUI, no webview) in a Cargo workspace: the app in `src/` and library crates in `crates/`. `docs/DEVELOPMENT.md` is the maintainer's detailed architecture doc; read it before non-trivial changes.
+Rustman is a native API client (iced GUI, no webview) in a Cargo workspace: the app in `src/` and library crates in `crates/`. `docs/DEVELOPMENT.md` is the maintainer's detailed architecture doc; read it before non-trivial changes. Project is maintained by SoftCafe IT Solution Ltd: contribution rules are in `CONTRIBUTING.md` (DCO sign-off with `git commit -s`, Conventional Commits, update `CHANGELOG.md`), decisions in `GOVERNANCE.md`, upstream credit in `NOTICE.md`. Keep upstream copyright in `LICENSE`.
 
 ## Commands
 

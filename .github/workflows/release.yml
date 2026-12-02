@@ -76,7 +76,7 @@ jobs:
 
             Built from commit [`${{ github.sha }}`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}).
 
-            Download the installer for your platform below. The app will also auto-update if you already have it installed.
+            Download the build for your platform below and check it against `SHA256SUMS`. Rustman never updates itself: install new versions from this page. See CHANGELOG.md for what changed.
           draft: false
           prerelease: false
           generate_release_notes: true
@@ -145,7 +145,7 @@ jobs:
           mkdir -p dist/rustman
           cp target/release/rustman dist/rustman/
           cp public/icon.png dist/rustman/
-          cp packaging/linux/io.github.animeshchaudhri.rustman.desktop dist/rustman/
+          cp packaging/linux/com.softcafesolution.rustman.desktop dist/rustman/
           cp packaging/linux/install-desktop-entry.sh dist/rustman/
           chmod +x dist/rustman/install-desktop-entry.sh dist/rustman/rustman
           tar czf rustman-linux-${{ matrix.arch }}.tar.gz -C dist rustman
@@ -216,7 +216,7 @@ jobs:
             <key>CFBundleExecutable</key>
             <string>rustman</string>
             <key>CFBundleIdentifier</key>
-            <string>com.animeshchaudhri.rustman</string>
+            <string>com.softcafesolution.rustman</string>
             <key>CFBundleName</key>
             <string>Rustman</string>
             <key>CFBundleDisplayName</key>

@@ -1,23 +1,26 @@
 # Rustman
 
-A free and open source API client built in Rust with iced. Native, no webview.
+A free and open source alternative to Postman, built in Rust with iced. Native, no webview, no account, no telemetry.
 
-I got tired of API clients that want an account, take hundreds of megabytes, and ship a whole browser to send an HTTP request, so I built my own. Nothing you do in it leaves your machine.
+API clients should not need an account, hundreds of megabytes, or a whole browser to send an HTTP request. Rustman is a small native app that keeps everything you do on your machine, and it opens the Postman collections, cURL commands and OpenAPI specs you already have.
 
-**[Download](https://github.com/rust-man-org/rustman/releases/latest)** · **[Website](https://rust-man-org.github.io/rustman/)** · **[Discord](https://discord.gg/vfa8rKYzKG)**
+Rustman is maintained by [SoftCafe IT Solution Ltd](https://softcafesolution.com/) and the community. It began as a fork of [rust-man-org/rustman](https://github.com/rust-man-org/rustman); see [NOTICE.md](NOTICE.md) for the history and credits.
+
+**[Download](https://github.com/softcafeltd/rustman/releases/latest)** · **[Documentation](docs/DEVELOPMENT.md)** · **[Roadmap](ROADMAP.md)** · **[Discussions](https://github.com/softcafeltd/rustman/discussions)** · **[Contributing](CONTRIBUTING.md)**
 
 ---
 
-## What's new in 0.4.0
+## What's new
 
-0.4.0 is the UI overhaul.
+The full list is in [CHANGELOG.md](CHANGELOG.md). Since the fork, Rustman has gained:
 
-- **A new interface.** Underline tabs, one URL field with the method inside it, the response status, time and size in the response tab bar, a grouped command palette, and Settings as a page with eight themes.
-- **About 115 bugs fixed**, from cURL paste and Postman import to Git and data safety.
-- **Faster requests and history.** Opening a request or a history entry took 1–3 s. It now takes a few milliseconds.
-- **Saving in the background.** With a 5 MB request open, autosave froze the window for about 0.1 s. It now takes about 1 ms, and quitting always writes the latest changes first.
-- **Safer Git.** Tokens and passwords stay out of commits, and a branch switch, pull or restore no longer throws away your edits.
-- **`rustman-cli run`**, a command line runner for collections ([#19](https://github.com/rust-man-org/rustman/issues/19)).
+- **JavaScript scripting** with the Postman `pm.*` API, on a pure Rust engine with no file or network access.
+- **Lossless Postman v2.1 import and export**, with collection variables, scripts at every level, inherited auth, and environments.
+- **Variables everywhere.** Globals, collection variables, dynamic values like `{{$guid}}`, colour, hover, in-place editing and inline creation in every field, and warnings for names nothing defines.
+- **A collection runner** in the app and in `rustman-cli run`.
+- **Network options:** a per-request timeout, a private certificate authority, mutual TLS and a proxy.
+- **Auth parity with Postman:** OAuth 2.0, JWT and inheritance from folders and collections.
+- **A locked-down offline build.** No self-update, no outside hosts, and a test that keeps it that way.
 
 ## Free, and staying that way
 
@@ -28,7 +31,7 @@ Rustman is free and open source, and it will stay that way.
 - No telemetry or analytics.
 - Your collections, history and environments live on your machine.
 
-The app makes no network call you didn't ask for. There is no update check and no link that opens a browser. The only traffic is on demand: the requests you send, an OAuth 2.0 token you ask for with **Get token**, and whatever you sync with Git. `docs/SECURITY_AUDIT.md` lists what was reviewed, and a test (`tests/offline_guard.rs`) fails if an outside host or a telemetry crate is added.
+The app makes no network call you didn't ask for. There is no update check and no link that opens a browser. The only traffic is on demand: the requests you send, an OAuth 2.0 token you ask for with **Get token**, and whatever you sync with Git. [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) lists what was reviewed, and a test (`tests/offline_guard.rs`) fails if an outside host or a telemetry crate is added.
 
 ## Why Rustman
 
@@ -155,15 +158,14 @@ The CLI isn't in the release archives yet; build it from source as above.
 
 A few things are still missing.
 
-- **Environment variables use the active environment only.** There are no collection, global or dynamic (`{{$guid}}`) variables, and substitution is a single pass. A name the environment doesn't define, or any `{{var}}` with no environment active, goes out as written.
+- **Variable substitution is a single pass.** A `{{variable}}` is replaced once, in the order environment, collection, globals, so a variable whose value contains another `{{variable}}` is not expanded again. A name nothing defines goes out as written, and the app warns about it.
 - **Git commits are manual.** Nothing commits on save. Merge conflicts aren't resolved in the app: resolve them with git, and Rustman reads the result back.
 - **Query params are not treated as secrets.** Git commits and exports blank auth fields, cookies and credential headers, but a key typed into a query param stays in the file.
-- **No per-request timeout.** The one timeout in Settings → General applies to every request.
 - **The CLI doesn't save what scripts change.** `pm.environment.set` in a `rustman-cli` run lasts for that run only.
 
 ## Download
 
-Grab the latest build from the [releases page](https://github.com/rust-man-org/rustman/releases/latest).
+Grab the latest build from the [releases page](https://github.com/softcafeltd/rustman/releases/latest).
 
 | Platform | File |
 |---|---|
@@ -188,7 +190,7 @@ You need:
 The editor fork is vendored in `vendor/` and the script engine comes from crates.io, so there is nothing extra to clone.
 
 ```sh
-git clone https://github.com/rust-man-org/rustman
+git clone https://github.com/softcafeltd/rustman
 cd rustman
 cargo build --release
 ```
@@ -222,7 +224,7 @@ cargo test --workspace
 - **WebSocket.** tokio-tungstenite.
 - **Storage.** rusqlite with bundled SQLite, the source of truth for your data.
 - **Collection version control.** git2 (vendored libgit2 and OpenSSL) for local commits, and your system git for remotes.
-- **Code editor and highlighting.** Rustman's [iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman) fork (upstream by LuDog71), vendored in `vendor/` and backed by syntect.
+- **Code editor and highlighting.** [iced-code-editor](https://github.com/LuDog71FR/iced-code-editor) by LuDog71, vendored in `vendor/` with local patches and backed by syntect.
 - **Scripting.** JavaScript on [boa](https://github.com/boa-dev/boa), with the `pm.*` API in a small prelude.
 
 ## Documentation
@@ -230,26 +232,26 @@ cargo test --workspace
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): building, the workspace crates, the app's architecture, persistence and testing.
 - [docs/plan/offline-postman.md](docs/plan/offline-postman.md): the plan and status of the offline, Postman-compatible work, including which `pm.*` APIs are supported.
 - [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md): the network and data-collection audit.
-- [rust-man-org.github.io/rustman/#roadmap](https://rust-man-org.github.io/rustman/#roadmap): what I am building next.
+- [ROADMAP.md](ROADMAP.md): what we are building next.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release.
+
+## Contributing
+
+Contributions are welcome, from bug reports to code. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: new features start with an issue, every commit is signed off under the Developer Certificate of Origin, and every fix comes with a test. Pull requests made with AI tools are welcome and are held to the same bar as any other. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). How decisions are made is described in [GOVERNANCE.md](GOVERNANCE.md).
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md). Ask questions and share ideas in [Discussions](https://github.com/softcafeltd/rustman/discussions).
 
 ## Thanks
 
-One thing Rustman relies on lives in its own repo under [rust-man-org](https://github.com/rust-man-org) and is vendored here.
+Rustman exists because of the work it builds on.
 
-- **[iced-code-editor](https://github.com/LuDog71FR/iced-code-editor)** by **LuDog71** is the editor behind the request body and the response viewer. Rustman uses its own MIT-licensed fork, [iced-code-editor-rustman](https://github.com/rust-man-org/iced-code-editor-rustman), so it can be patched without waiting on a release. Thank you for building it.
+- **[rust-man-org/rustman](https://github.com/rust-man-org/rustman)** by **Animesh Chaudhri** and contributors is the project this one was forked from. Its history is kept in this repository and its copyright is kept in [LICENSE](LICENSE).
+- **[iced-code-editor](https://github.com/LuDog71FR/iced-code-editor)** by **LuDog71** is the editor behind the request body and the response viewer.
 
-Rustman also stands on [iced](https://github.com/iced-rs/iced), [reqwest](https://github.com/seanmonstar/reqwest), [tokio](https://github.com/tokio-rs/tokio), [syntect](https://github.com/trishume/syntect), [rusqlite](https://github.com/rusqlite/rusqlite) and [git2-rs](https://github.com/rust-lang/git2-rs).
-
-## AI and contributions
-
-Rustman is built with help from AI coding tools, and pull requests made with AI are welcome. Every PR, AI-assisted or not, is held to the same bar: idiomatic Rust, SOLID design, clean code with few comments (only where the reason isn't obvious), no dead code, and a test for every fix.
-
-New features go through an issue first: open one and agree on the design, then send the PR. Bug fixes can go straight to a PR.
-
-## Come say hi
-
-Questions, bugs and ideas are welcome on the **[Discord](https://discord.gg/vfa8rKYzKG)**.
+Rustman also stands on [iced](https://github.com/iced-rs/iced), [reqwest](https://github.com/seanmonstar/reqwest), [tokio](https://github.com/tokio-rs/tokio), [boa](https://github.com/boa-dev/boa), [syntect](https://github.com/trishume/syntect), [rusqlite](https://github.com/rusqlite/rusqlite) and [git2-rs](https://github.com/rust-lang/git2-rs). [NOTICE.md](NOTICE.md) lists the bundled third-party material and its licenses.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. Copyright (c) 2026 Animesh Chaudhri and SoftCafe IT Solution Ltd. See [LICENSE](LICENSE).
+
+"Postman" is a trademark of Postman, Inc. Rustman is an independent project and is not affiliated with or endorsed by Postman, Inc.

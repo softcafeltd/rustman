@@ -1,6 +1,6 @@
 # Security and data-collection audit
 
-Living document, updated as plan phase S1 progresses (`docs/plan/offline-postman.md`).
+Living document, maintained by SoftCafe IT Solution Ltd and contributors, and updated as plan phase S1 progresses (`docs/plan/offline-postman.md`). To report a vulnerability, follow [SECURITY.md](../SECURITY.md).
 
 ## Scope and method
 

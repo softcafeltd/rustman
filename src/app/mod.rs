@@ -351,7 +351,7 @@ impl AppState {
 }
 
 /// Reverse-DNS application id, and the basename of the installed
-/// `.desktop` file (`packaging/linux/io.github.animeshchaudhri.rustman.desktop`).
+/// `.desktop` file (`packaging/linux/com.softcafesolution.rustman.desktop`).
 ///
 /// On Wayland this is the *only* way a window gets an icon: the compositor
 /// ignores the pixel buffer set via `window::Settings::icon` (that is an X11 /
@@ -360,7 +360,7 @@ impl AppState {
 /// string — Rustman showed the generic placeholder icon in the dock, task
 /// switcher and window list on every Wayland desktop (GNOME, KDE, Sway).
 #[cfg(target_os = "linux")]
-pub const APP_ID: &str = "io.github.animeshchaudhri.rustman";
+pub const APP_ID: &str = "com.softcafesolution.rustman";
 
 /// The window's size on first open.
 pub const WINDOW_SIZE: Size = Size::new(1280.0, 800.0);
