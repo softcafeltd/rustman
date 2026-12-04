@@ -64,6 +64,11 @@
           "mime_type": "image/png"
         }
       ],
+      "binary_file": {
+        "file_name": "payload.bin",
+        "file_data": "aGVsbG8gd29ybGQ=",
+        "mime_type": "application/octet-stream"
+      },
       "auth_type": "JwtUser",
       "bearer_token": "bearer-token-123",
       "basic_user": "alice",

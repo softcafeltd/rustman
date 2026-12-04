@@ -72,6 +72,11 @@
       "mime_type": "image/png"
     }
   ],
+  "binary_file": {
+    "file_name": "payload.bin",
+    "file_data": "aGVsbG8gd29ybGQ=",
+    "mime_type": "application/octet-stream"
+  },
   "cookie_string": "session=abc; theme=dark",
   "cookies": [
     {

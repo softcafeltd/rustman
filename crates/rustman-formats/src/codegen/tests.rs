@@ -280,11 +280,31 @@ fn matrix() -> Vec<(&'static str, ResolvedRequest<'static>)> {
             request(
                 HttpMethod::Post,
                 Auth::None,
-                ResolvedBody::Form(vec![
-                    text("a&b", "c d=e"),
-                    text("n", "caf\u{e9}"),
-                    text("n", "2"),
+                ResolvedBody::UrlEncoded(vec![
+                    ("a&b".into(), "c d=e".into()),
+                    ("n".into(), "caf\u{e9}".into()),
+                    ("n".into(), "2".into()),
                 ]),
+            ),
+        ),
+        (
+            "text-multipart",
+            request(
+                HttpMethod::Post,
+                Auth::None,
+                ResolvedBody::Form(vec![text("name", "rustman")]),
+            ),
+        ),
+        (
+            "binary",
+            request(
+                HttpMethod::Post,
+                Auth::None,
+                ResolvedBody::Binary {
+                    file_name: Some("photo.png"),
+                    data: None,
+                    mime_type: None,
+                },
             ),
         ),
         (
@@ -499,7 +519,10 @@ fn java_leaves_out_headers_the_client_forbids() {
 fn digest_and_aws_signature_are_curl_only_and_never_silently_dropped() {
     let digest = request(
         HttpMethod::Get,
-        Auth::Digest { user: "u".into(), pass: "p".into() },
+        Auth::Digest {
+            user: "u".into(),
+            pass: "p".into(),
+        },
         ResolvedBody::None,
     );
     let aws = request(
@@ -514,14 +537,28 @@ fn digest_and_aws_signature_are_curl_only_and_never_silently_dropped() {
         ResolvedBody::None,
     );
     for lang in others() {
-        assert!(generate(lang, &digest, Options::default()).is_err(), "{}", lang.label());
-        assert!(generate(lang, &aws, Options::default()).is_err(), "{}", lang.label());
+        assert!(
+            generate(lang, &digest, Options::default()).is_err(),
+            "{}",
+            lang.label()
+        );
+        assert!(
+            generate(lang, &aws, Options::default()).is_err(),
+            "{}",
+            lang.label()
+        );
     }
     let curl = code(Lang::Curl, &digest);
-    assert!(curl.contains("--digest") && curl.contains("--user u:p"), "{curl}");
+    assert!(
+        curl.contains("--digest") && curl.contains("--user u:p"),
+        "{curl}"
+    );
     let curl = code(Lang::Curl, &aws);
     assert!(curl.contains("--aws-sigv4 aws:amz:us-east-1:s3"), "{curl}");
-    assert!(curl.contains("--user ak:sk") && curl.contains("x-amz-security-token: tok"), "{curl}");
+    assert!(
+        curl.contains("--user ak:sk") && curl.contains("x-amz-security-token: tok"),
+        "{curl}"
+    );
 }
 
 #[test]

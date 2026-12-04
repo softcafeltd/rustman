@@ -51,6 +51,10 @@ pub(super) fn reqwest(plan: &Plan) -> String {
             out.push_str(&format!("\n        .form(&[{}])", rows.join(", ")));
         }
         Payload::Multipart(_) => out.push_str("\n        .multipart(form)"),
+        Payload::File(file_name) => out.push_str(&format!(
+            "\n        .body(std::fs::read({})?)",
+            lit(file_name)
+        )),
     }
     out.push_str("\n        .send()\n        .await?;\n\n    println!(\"{}\", response.text().await?);\n    Ok(())\n}\n");
     out

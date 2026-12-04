@@ -51,8 +51,10 @@ fn form_data(parts: &[Part], has_files: bool) -> String {
 
 pub(super) fn fetch(plan: &Plan) -> String {
     let mut out = String::new();
-    if let Payload::Multipart(parts) = &plan.body {
-        out.push_str(&form_data(parts, plan.has_files()));
+    match &plan.body {
+        Payload::Multipart(parts) => out.push_str(&form_data(parts, plan.has_files())),
+        Payload::File(_) => out.push_str("import fs from \"node:fs\";\n\n"),
+        Payload::None | Payload::Raw(_) | Payload::UrlEncoded(_) => {}
     }
     out.push_str(&format!(
         "const response = await fetch({}, {{\n  method: {},\n",
@@ -70,6 +72,10 @@ pub(super) fn fetch(plan: &Plan) -> String {
             pairs_array(pairs)
         )),
         Payload::Multipart(_) => out.push_str("  body: form,\n"),
+        Payload::File(file_name) => out.push_str(&format!(
+            "  body: await fs.openAsBlob({}),\n",
+            lit(file_name)
+        )),
     }
     out.push_str("});\n\nconsole.log(await response.text());\n");
     out
@@ -101,6 +107,9 @@ pub(super) fn axios(plan: &Plan) -> String {
             pairs_array(pairs)
         )),
         Payload::Multipart(_) => out.push_str("  data: form,\n"),
+        Payload::File(file_name) => {
+            out.push_str(&format!("  data: fs.readFileSync({}),\n", lit(file_name)))
+        }
     }
     out.push_str("  responseType: \"text\",\n  validateStatus: () => true,\n});\n\nconsole.log(response.data);\n");
     out

@@ -26,11 +26,16 @@ const TABS: [(RequestTab, &str); 8] = [
     (RequestTab::Settings, "Settings"),
 ];
 
-const BODY_TYPES: [(BodyType, &str); 5] = [
+const BODY_TYPES: [(BodyType, &str); 10] = [
     (BodyType::None, "None"),
     (BodyType::Json, "JSON"),
     (BodyType::Text, "Text"),
-    (BodyType::FormData, "Form"),
+    (BodyType::Xml, "XML"),
+    (BodyType::Html, "HTML"),
+    (BodyType::JavaScript, "JavaScript"),
+    (BodyType::UrlEncoded, "Form URL-encoded"),
+    (BodyType::Multipart, "Form data"),
+    (BodyType::Binary, "Binary"),
     (BodyType::GraphQL, "GraphQL"),
 ];
 
@@ -123,6 +128,7 @@ fn body_type_entries<'a>(tab: &RequestTabState) -> Vec<Entry<'a, Message>> {
 }
 
 pub fn body_type_label(kind: &BodyType) -> &'static str {
+    let kind = if *kind == BodyType::FormData { &BodyType::Multipart } else { kind };
     BODY_TYPES
         .iter()
         .find(|(k, _)| k == kind)
@@ -154,7 +160,8 @@ mod tests {
         for (kind, label) in BODY_TYPES {
             assert_eq!(body_type_label(&kind), label);
         }
-        tab.body_type = BodyType::FormData;
+        assert_eq!(body_type_label(&BodyType::FormData), "Form data");
+        tab.body_type = BodyType::Multipart;
         assert_eq!(body_type_entries(&tab).len(), BODY_TYPES.len());
         tab.body_type = BodyType::Json;
         assert_eq!(body_type_entries(&tab).len(), BODY_TYPES.len() + 2);

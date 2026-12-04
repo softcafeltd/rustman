@@ -57,6 +57,10 @@ pub(super) fn curl(plan: &Plan) -> String {
             }
             out.push_str("    ],\n");
         }
+        Payload::File(file_name) => out.push_str(&format!(
+            "    CURLOPT_POSTFIELDS => file_get_contents({}),\n",
+            lit(file_name)
+        )),
     }
     out.push_str("]);\n\n$response = curl_exec($curl);\n$error = curl_error($curl);\ncurl_close($curl);\n\necho $error ?: $response;\n");
     out

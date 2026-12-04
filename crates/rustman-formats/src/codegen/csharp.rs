@@ -67,6 +67,13 @@ pub(super) fn http_client(plan: &Plan) -> String {
             }
             out.push_str("request.Content = form;\n");
         }
+        Payload::File(file_name) => {
+            out.push_str(&format!(
+                "request.Content = new ByteArrayContent(File.ReadAllBytes({}));\n",
+                lit(file_name)
+            ));
+            push_content_headers(&mut out, &headers);
+        }
     }
     out.push_str(
         "\nusing var response = await client.SendAsync(request);\nConsole.WriteLine(await response.Content.ReadAsStringAsync());\n",

@@ -12,7 +12,7 @@ use rustman_core::domain::history::HistoryEntry;
 use rustman_core::domain::model::{AuthSettings, AwsSigV4Auth, DigestAuth};
 use rustman_core::domain::oauth2::{OAuth2Auth, OAuth2Grant};
 use rustman_core::domain::request::{
-    ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
+    ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
 use serde_json::Value;
 
@@ -147,7 +147,12 @@ pub fn every_body_type() -> Vec<BodyType> {
         BodyType::None,
         BodyType::Json,
         BodyType::Text,
-        BodyType::FormData,
+        BodyType::Xml,
+        BodyType::Html,
+        BodyType::JavaScript,
+        BodyType::UrlEncoded,
+        BodyType::Multipart,
+        BodyType::Binary,
         BodyType::GraphQL,
     ];
     for b in &all {
@@ -155,8 +160,14 @@ pub fn every_body_type() -> Vec<BodyType> {
             BodyType::None
             | BodyType::Json
             | BodyType::Text
-            | BodyType::FormData
-            | BodyType::GraphQL => {}
+            | BodyType::Xml
+            | BodyType::Html
+            | BodyType::JavaScript
+            | BodyType::UrlEncoded
+            | BodyType::Multipart
+            | BodyType::Binary
+            | BodyType::GraphQL
+            | BodyType::FormData => {}
         }
     }
     all.to_vec()
@@ -199,6 +210,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         api_key_value: String::new(),
         api_key_location: ApiKeyLocation::Header,
         form_data_fields: Vec::new(),
+        binary_file: BinaryFile::default(),
         cookie_string: String::new(),
         cookies: Vec::new(),
         jwt_secret: String::new(),
@@ -275,6 +287,11 @@ pub fn full_saved_request() -> SavedRequest {
         api_key_value: "key-456".into(),
         api_key_location: ApiKeyLocation::Query,
         form_data_fields: form_fields(),
+        binary_file: BinaryFile {
+            file_name: Some("payload.bin".into()),
+            file_data: Some("aGVsbG8gd29ybGQ=".into()),
+            mime_type: Some("application/octet-stream".into()),
+        },
         cookie_string: "session=abc; theme=dark".into(),
         cookies: vec![
             kv("c-session", "session", "abc", true),
@@ -347,7 +364,7 @@ pub fn request_variants() -> Vec<SavedRequest> {
     api_key_header.api_key_name = "X-Api-Key".into();
     api_key_header.api_key_value = "abc123".into();
     api_key_header.api_key_location = ApiKeyLocation::Header;
-    api_key_header.body_type = BodyType::FormData;
+    api_key_header.body_type = BodyType::Multipart;
     api_key_header.form_data_fields = form_fields();
 
     let mut jwt = blank_request("req-delete", "Delete product");
@@ -379,6 +396,8 @@ pub fn request_variants() -> Vec<SavedRequest> {
 
     let mut oauth2 = blank_request("req-oauth2", "Read report");
     oauth2.url = "{{base_url}}/reports/1".into();
+    oauth2.body_type = BodyType::Xml;
+    oauth2.body = "<report id=\"1\"/>".into();
     oauth2.auth_type = AuthType::OAuth2;
     oauth2.oauth2 = OAuth2Auth {
         grant: OAuth2Grant::Password,
@@ -397,6 +416,18 @@ pub fn request_variants() -> Vec<SavedRequest> {
     digest.auth_type = AuthType::Digest;
     digest.digest.user = "{{digest_user}}".into();
     digest.digest.pass = "{{digest_pass}}".into();
+    digest.body_type = BodyType::UrlEncoded;
+    digest.form_data_fields = vec![FormField {
+        id: "ff-urlencoded".into(),
+        key: "invoice".into(),
+        value: "{{invoice_id}}".into(),
+        field_type: FormFieldType::Text,
+        enabled: true,
+        file_name: None,
+        file_data: None,
+        mime_type: None,
+        description: String::new(),
+    }];
 
     let mut aws = blank_request("req-aws", "Read object");
     aws.url = "{{base_url}}/objects/1".into();
@@ -406,10 +437,18 @@ pub fn request_variants() -> Vec<SavedRequest> {
     aws.aws_sigv4.session_token = "{{aws_token}}".into();
     aws.aws_sigv4.region = "us-east-1".into();
     aws.aws_sigv4.service = "s3".into();
+    aws.body_type = BodyType::Binary;
+    aws.binary_file = BinaryFile {
+        file_name: Some("object.bin".into()),
+        file_data: Some("aGVsbG8gd29ybGQ=".into()),
+        mime_type: Some("application/octet-stream".into()),
+    };
 
     let mut example = blank_request("req-example", "Create item");
     example.method = HttpMethod::Post;
     example.url = "{{base_url}}/items".into();
+    example.body_type = BodyType::JavaScript;
+    example.body = "console.log(1);".into();
     example.examples = vec![rustman_core::example::SavedExample {
         id: "ex-created".into(),
         name: "Created".into(),
@@ -423,6 +462,8 @@ pub fn request_variants() -> Vec<SavedRequest> {
     let mut inherit = blank_request("req-inherit", "Read profile");
     inherit.url = "{{base_url}}/me".into();
     inherit.auth_type = AuthType::Inherit;
+    inherit.body_type = BodyType::Html;
+    inherit.body = "<p>hi</p>".into();
 
     let mut out = vec![
         none,
@@ -534,7 +575,8 @@ pub fn second_collection() -> ImportedCollection {
 }
 
 pub const GLOBAL_PRE_REQUEST_SCRIPT: &str = "pm.environment.set(\"run_id\", \"run-1\");\n";
-pub const GLOBAL_TEST_SCRIPT: &str = "pm.test(\"fast\", () => pm.expect(pm.response.responseTime).to.be.below(2000));\n";
+pub const GLOBAL_TEST_SCRIPT: &str =
+    "pm.test(\"fast\", () => pm.expect(pm.response.responseTime).to.be.below(2000));\n";
 
 pub fn environments() -> Vec<AppEnvironment> {
     let vars = |pairs: &[(&str, &str)]| -> HashMap<String, String> {

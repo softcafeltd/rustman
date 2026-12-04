@@ -27,12 +27,14 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Messag
         .padding([24, 8])
         .into(),
 
-        BodyType::Json | BodyType::Text => {
+        BodyType::Json | BodyType::Text | BodyType::Xml | BodyType::Html | BodyType::JavaScript => {
             let editor = tab.body_editor.view().map(|m| Message::Request(RequestMsg::BodyEdited(m)));
             vars.wrap_editor(editor, body_field(), &tab.body_editor)
         }
 
-        BodyType::FormData => form_data_view(tab, vars),
+        BodyType::Multipart | BodyType::FormData => form_data_view(tab, vars, true),
+        BodyType::UrlEncoded => form_data_view(tab, vars, false),
+        BodyType::Binary => binary_view(tab),
 
         BodyType::GraphQL => {
             // Postman's layout: query on top, variables underneath. Both panes
@@ -235,7 +237,35 @@ fn var_cell<'a>(
     vars.wrap(cell, field_id, vars.text(value, None, FORM_TEXT_SIZE, 6.0, Palette::text(), Some(overdraw)))
 }
 
-fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Message> {
+fn binary_view(tab: &RequestTabState) -> Element<'_, Message> {
+    let file = &tab.binary_file;
+    let (title, detail) = match (&file.file_name, &file.file_data) {
+        (Some(name), Some(data)) => (
+            name.as_str(),
+            rustman_core::text::human_size(data.len() / 4 * 3),
+        ),
+        (Some(name), None) => (name.as_str(), "Pick this file again before sending".to_owned()),
+        (None, _) => ("No file selected", "The file's bytes are sent as the whole body".to_owned()),
+    };
+    let label = if file.file_name.is_some() { "Replace file" } else { "Select file" };
+    container(
+        column![
+            text(title).size(13).color(Palette::text()),
+            text(detail).size(11).color(Palette::text_subtle()),
+            button(text(label).size(11))
+                .on_press(Message::Request(RequestMsg::BinaryPickFile))
+                .style(iced::widget::button::secondary)
+                .padding([4, 12]),
+        ]
+        .spacing(6)
+        .align_x(iced::Alignment::Center),
+    )
+    .center_x(Length::Fill)
+    .padding([24, 8])
+    .into()
+}
+
+fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>, files: bool) -> Element<'a, Message> {
     let fields = &tab.form_fields;
     let mut col = column![].spacing(0);
     for (i, field) in fields.iter().enumerate() {
@@ -302,6 +332,11 @@ fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, 
             )
         };
 
+        let type_btn: Element<Message> = if files || is_file {
+            type_btn.into()
+        } else {
+            Space::new().width(0).into()
+        };
         let row_el = container(
             row![
                 type_btn,

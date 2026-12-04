@@ -9,7 +9,7 @@ use crate::domain::{
     collection::SavedRequest,
     model::{AuthField, AwsSigV4Auth, DigestAuth},
     oauth2::{OAuth2Auth, OAuth2Field},
-    request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue},
+    request::{ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue},
     response::HttpResponse,
 };
 use crate::jobs::{JobKind, JobManager};
@@ -168,6 +168,7 @@ pub struct RequestTabState {
     /// `GraphQL` (the query lives in `body_editor`).
     pub graphql_variables_editor: CodeEditor,
     pub form_fields: Vec<FormField>,
+    pub binary_file: BinaryFile,
     /// Expanded editors for big form values, by field id. A value too big for
     /// an inline cell gets a preview row; expanding opens one bounded page in
     /// the same code-editor UI as the response viewer, fully editable with
@@ -359,7 +360,7 @@ impl EditSnapshot {
                 .iter()
                 .map(|f| f.key.len() + f.value.len() + f.file_data.as_ref().map_or(0, String::len))
                 .sum();
-            b.text.len() + b.graphql_variables.len() + form
+            b.text.len() + b.graphql_variables.len() + form + b.binary_file.file_data.as_ref().map_or(0, String::len)
         });
         fields.iter().map(|f| f.len()).sum::<usize>() + self.oauth2.text_bytes() + self.digest.user.len() + self.digest.pass.len() + self.aws_sigv4.text_bytes() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
     }
@@ -376,6 +377,7 @@ struct BodySnapshot {
     text: String,
     graphql_variables: String,
     form_fields: Vec<FormField>,
+    binary_file: BinaryFile,
 }
 
 /// The tab strip's label for one tab: the title fitted to the tab, and the
@@ -426,6 +428,7 @@ impl RequestTabState {
                 text: self.body_editor.content(),
                 graphql_variables: self.graphql_variables_editor.content(),
                 form: self.form_fields.clone(),
+                binary: self.binary_file.clone(),
             },
             auth: AuthSettings {
                 active: self.auth_type.clone().into(),
@@ -506,6 +509,7 @@ impl RequestTabState {
             body_editor: make_code_editor(text.body, text.body_syntax),
             graphql_variables_editor: make_code_editor(text.graphql_variables, "json"),
             form_fields: Vec::new(),
+            binary_file: BinaryFile::default(),
             form_viewers: std::collections::HashMap::new(),
             auth_type: AuthType::None,
             bearer_token: String::new(),
@@ -645,6 +649,7 @@ impl RequestTabState {
             text: self.body_editor.content(),
             graphql_variables: self.graphql_variables_editor.content(),
             form_fields: std::mem::replace(&mut self.form_fields, body.form_fields),
+            binary_file: std::mem::replace(&mut self.binary_file, body.binary_file),
         };
         self.reset_body_editor(&body.text);
         self.graphql_variables_editor = make_code_editor(&body.graphql_variables, "json");
@@ -666,6 +671,7 @@ impl RequestTabState {
             text: self.body_editor.content(),
             graphql_variables: self.graphql_variables_editor.content(),
             form_fields: self.form_fields.clone(),
+            binary_file: self.binary_file.clone(),
         }));
         self.push_checkpoint(checkpoint);
     }
@@ -886,8 +892,9 @@ impl RequestTabState {
             params,
             path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
-            body_type: req.body_type.clone(),
+            body_type: req.body_type.clone().resolve_legacy(&req.form_data_fields),
             form_fields: req.form_data_fields.clone(),
+            binary_file: req.binary_file.clone(),
             auth_type: req.auth_type.clone(),
             bearer_token: req.bearer_token.clone(),
             basic_user: req.basic_user.clone(),
@@ -962,7 +969,8 @@ impl RequestTabState {
     /// The tab a session snapshot describes, as it was when the app closed.
     pub fn from_snapshot(snap: TabSnapshot) -> Self {
         let (url, params) = crate::domain::request::reconcile_url_params(&snap.url, &snap.params);
-        let body_syntax = body_syntax_for(&snap.body_type, &snap.body);
+        let body_type = snap.body_type.clone().resolve_legacy(&snap.form_fields);
+        let body_syntax = body_syntax_for(&body_type, &snap.body);
         Self {
             id: snap.id,
             title: snap.title,
@@ -971,8 +979,9 @@ impl RequestTabState {
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             headers: snap.headers,
             params,
-            body_type: snap.body_type,
+            body_type,
             form_fields: snap.form_fields,
+            binary_file: snap.binary_file,
             auth_type: snap.auth_type,
             bearer_token: snap.bearer_token,
             basic_user: snap.basic_user,
@@ -1283,6 +1292,9 @@ fn floor_char_boundary(text: &str, byte: usize) -> usize {
 pub fn body_syntax(body_type: &BodyType) -> &'static str {
     match body_type {
         BodyType::Json => "json",
+        BodyType::Xml => "xml",
+        BodyType::Html => "html",
+        BodyType::JavaScript => "js",
         // GraphQL has no syntax in the editor's default set, and its queries
         // are brace-delimited — plain text is the honest answer here.
         _ => "txt",
@@ -1298,10 +1310,9 @@ pub fn body_syntax(body_type: &BodyType) -> &'static str {
 /// highlighting follows what is really there, while the declared type still
 /// decides how the request is *sent*.
 pub fn body_syntax_for(body_type: &BodyType, content: &str) -> &'static str {
-    if body_syntax(body_type) == "json" || looks_like_json_body(body_type, content) {
-        "json"
-    } else {
-        "txt"
+    match body_syntax(body_type) {
+        "txt" if looks_like_json_body(body_type, content) => "json",
+        syntax => syntax,
     }
 }
 
@@ -1473,6 +1484,8 @@ pub struct TabSnapshot {
     #[serde(default)]
     pub graphql_variables: String,
     pub form_fields: Vec<FormField>,
+    #[serde(default, skip_serializing_if = "BinaryFile::is_empty")]
+    pub binary_file: BinaryFile,
     pub auth_type: AuthType,
     pub bearer_token: String,
     pub basic_user: String,
@@ -1527,6 +1540,7 @@ impl From<&RequestTabState> for TabSnapshot {
             body: t.body_editor.content(),
             graphql_variables: t.graphql_variables_editor.content(),
             form_fields: t.form_fields.clone(),
+            binary_file: t.binary_file.clone(),
             auth_type: t.auth_type.clone(),
             bearer_token: t.bearer_token.clone(),
             basic_user: t.basic_user.clone(),

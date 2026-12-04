@@ -29,6 +29,8 @@ pub struct ParsedCurl {
     /// form-encoded, so decoding `+` or `%2B` would corrupt base64 values.
     pub cookies: Vec<(String, String)>,
     pub form: Vec<CurlForm>,
+    /// The path `--data-binary @file` sends as the whole body.
+    pub binary_file: Option<String>,
     /// Parts of the command that could not be imported, phrased for the user.
     pub notes: Vec<String>,
 }
@@ -131,6 +133,7 @@ struct Builder {
     bearer: Option<String>,
     body: Option<String>,
     body_source: Option<BodySource>,
+    binary_file: Option<String>,
     cookies: Cookies,
     form: Vec<CurlForm>,
     notes: Vec<String>,
@@ -159,6 +162,9 @@ impl Builder {
             "cookie" => self.cookie(&value),
             "user" => self.basic = Some(value),
             "oauth2-bearer" => self.bearer = Some(value),
+            "data-binary" if value.len() > 1 && value.starts_with('@') && value != "@-" => {
+                self.binary_file = Some(value[1..].to_owned());
+            }
             "data" | "data-ascii" | "data-binary" => match value.strip_prefix('@') {
                 Some(file) => self.note_file_body(file),
                 None => self.append_data(&value, BodySource::Data),
@@ -390,7 +396,8 @@ impl Builder {
             }
         }
 
-        let has_payload = self.body.is_some() || !self.form.is_empty();
+        let has_payload =
+            self.body.is_some() || !self.form.is_empty() || self.binary_file.is_some();
         let method = self.method.take().unwrap_or_else(|| {
             let method = if self.head {
                 "HEAD"
@@ -446,6 +453,7 @@ impl Builder {
             body: self.body,
             cookies: self.cookies.pairs,
             form: self.form,
+            binary_file: self.binary_file,
             notes: self.notes,
         }
     }

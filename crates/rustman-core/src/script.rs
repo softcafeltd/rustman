@@ -188,7 +188,12 @@ impl ScriptsOutcome {
             // document, and a body at all for one that had none or a form.
             request.body.kind = match request.body.kind {
                 BodyKind::Json | BodyKind::GraphQl => BodyKind::Json,
-                BodyKind::None | BodyKind::Text | BodyKind::Form => BodyKind::Text,
+                kind @ (BodyKind::Xml | BodyKind::Html | BodyKind::JavaScript) => kind,
+                BodyKind::None
+                | BodyKind::Text
+                | BodyKind::Form
+                | BodyKind::UrlEncoded
+                | BodyKind::Binary => BodyKind::Text,
             };
         }
     }
@@ -421,7 +426,10 @@ fn labelled<'a>(chain: &'a ScriptChain, own: &'a str, source: &'a str) -> Vec<(&
 }
 
 /// `vars` with the changes scripts made so far applied in order.
-fn vars_after(vars: &[(String, String)], changes: &[(String, Option<String>)]) -> Vec<(String, String)> {
+fn vars_after(
+    vars: &[(String, String)],
+    changes: &[(String, Option<String>)],
+) -> Vec<(String, String)> {
     let mut out = vars.to_vec();
     for (name, value) in changes {
         out.retain(|(key, _)| key != name);
@@ -601,7 +609,13 @@ pub(crate) mod tests {
             effects: vec![("global", vec![Effect::SetBody("{\"a\": 1}".into())])],
             ..FakeHost::default()
         };
-        for kind in [BodyKind::None, BodyKind::Form, BodyKind::Text] {
+        for kind in [
+            BodyKind::None,
+            BodyKind::Form,
+            BodyKind::UrlEncoded,
+            BodyKind::Binary,
+            BodyKind::Text,
+        ] {
             let mut sent = request("own", "");
             sent.body.kind = kind;
             prepare(&host, &pre("global"), &mut sent, None);
@@ -810,11 +824,19 @@ pub(crate) mod tests {
             ..FakeHost::default()
         };
         let mut sent = request("own", "");
-        assert!(prepare(&host, &pre("global"), &mut sent, None).error.is_none());
+        assert!(
+            prepare(&host, &pre("global"), &mut sent, None)
+                .error
+                .is_none()
+        );
         assert_eq!(sent.headers.len(), 1);
 
         let mut failed = request("fail", "");
-        assert!(prepare(&host, &pre("global"), &mut failed, None).error.is_some());
+        assert!(
+            prepare(&host, &pre("global"), &mut failed, None)
+                .error
+                .is_some()
+        );
         assert!(failed.headers.is_empty());
     }
 

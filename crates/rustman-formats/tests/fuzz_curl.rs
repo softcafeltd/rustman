@@ -788,7 +788,15 @@ fn exported_text_forms_import_back_as_their_urlencoded_body() {
             query: Vec::new(),
             headers: Headers::default(),
             auth: Auth::None,
-            body: ResolvedBody::Form(fields),
+            body: ResolvedBody::UrlEncoded(
+                fields
+                    .into_iter()
+                    .map(|f| match f.value {
+                        FieldValue::Text(text) => (f.name, text),
+                        FieldValue::File { .. } => unreachable!("text fields only"),
+                    })
+                    .collect(),
+            ),
         };
         let command = curl::export(&req).expect("no GraphQL here");
         let parsed = curl::parse(&command);

@@ -328,6 +328,7 @@ pub enum RequestMsg {
     // Form file upload
     FormFieldTypeToggled(usize),
     FormFieldPickFile(usize), // open file dialog for row index
+    BinaryPickFile,
     /// A file read for form field `field_id` of tab `tab_id`, or why it
     /// couldn't be.
     FormFieldFilePicked {

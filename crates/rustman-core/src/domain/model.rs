@@ -9,11 +9,13 @@
 use serde::{Deserialize, Serialize};
 
 use super::collection::SavedRequest;
-use crate::checks::Checks;
-use crate::example::SavedExample;
 use super::ids::{CollectionId, GroupId, RequestId};
 use super::oauth2::OAuth2Auth;
-use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
+use super::request::{
+    ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
+};
+use crate::checks::Checks;
+use crate::example::SavedExample;
 
 /// The only JWT algorithm Rustman signs with.
 const JWT_ALGO: &str = "HS256";
@@ -59,7 +61,13 @@ pub enum BodyKind {
     None,
     Json,
     Text,
+    Xml,
+    Html,
+    JavaScript,
+    UrlEncoded,
+    /// Multipart form data.
     Form,
+    Binary,
     GraphQl,
 }
 
@@ -72,6 +80,7 @@ pub struct BodySettings {
     /// GraphQL variables as typed (JSON text).
     pub graphql_variables: String,
     pub form: Vec<FormField>,
+    pub binary: BinaryFile,
 }
 
 /// The body that is sent.
@@ -80,14 +89,31 @@ pub enum Body<'a> {
     None,
     Json(&'a str),
     Text(&'a str),
+    /// XML, HTML or JavaScript text, with the `Content-Type` it implies.
+    Raw {
+        text: &'a str,
+        content_type: &'static str,
+    },
+    UrlEncoded(&'a [FormField]),
+    /// Multipart form data.
     Form(&'a [FormField]),
-    GraphQl { query: &'a str, variables: &'a str },
+    Binary(&'a BinaryFile),
+    GraphQl {
+        query: &'a str,
+        variables: &'a str,
+    },
 }
 
 impl BodySettings {
     /// The body of the active kind.
     pub fn effective(&self) -> Body<'_> {
-        select_body(self.kind, &self.text, &self.graphql_variables, &self.form)
+        select_body(
+            self.kind,
+            &self.text,
+            &self.graphql_variables,
+            &self.form,
+            &self.binary,
+        )
     }
 }
 
@@ -96,12 +122,19 @@ fn select_body<'a>(
     text: &'a str,
     variables: &'a str,
     form: &'a [FormField],
+    binary: &'a BinaryFile,
 ) -> Body<'a> {
+    let raw = |content_type| Body::Raw { text, content_type };
     match kind {
         BodyKind::None => Body::None,
         BodyKind::Json => Body::Json(text),
         BodyKind::Text => Body::Text(text),
+        BodyKind::Xml => raw("application/xml"),
+        BodyKind::Html => raw("text/html"),
+        BodyKind::JavaScript => raw("application/javascript"),
+        BodyKind::UrlEncoded => Body::UrlEncoded(form),
         BodyKind::Form => Body::Form(form),
+        BodyKind::Binary => Body::Binary(binary),
         BodyKind::GraphQl => Body::GraphQl {
             query: text,
             variables,
@@ -541,10 +574,15 @@ impl SavedRequest {
     /// The body of the active kind; see [`BodySettings::effective`].
     pub fn effective_body(&self) -> Body<'_> {
         select_body(
-            BodyKind::from(self.body_type.clone()),
+            BodyKind::from(
+                self.body_type
+                    .clone()
+                    .resolve_legacy(&self.form_data_fields),
+            ),
             &self.body,
             &self.graphql_variables,
             &self.form_data_fields,
+            &self.binary_file,
         )
     }
 }
@@ -571,7 +609,12 @@ impl From<BodyType> for BodyKind {
             BodyType::None => Self::None,
             BodyType::Json => Self::Json,
             BodyType::Text => Self::Text,
-            BodyType::FormData => Self::Form,
+            BodyType::Xml => Self::Xml,
+            BodyType::Html => Self::Html,
+            BodyType::JavaScript => Self::JavaScript,
+            BodyType::UrlEncoded => Self::UrlEncoded,
+            BodyType::Multipart | BodyType::FormData => Self::Form,
+            BodyType::Binary => Self::Binary,
             BodyType::GraphQL => Self::GraphQl,
         }
     }
@@ -583,7 +626,12 @@ impl From<BodyKind> for BodyType {
             BodyKind::None => Self::None,
             BodyKind::Json => Self::Json,
             BodyKind::Text => Self::Text,
-            BodyKind::Form => Self::FormData,
+            BodyKind::Xml => Self::Xml,
+            BodyKind::Html => Self::Html,
+            BodyKind::JavaScript => Self::JavaScript,
+            BodyKind::UrlEncoded => Self::UrlEncoded,
+            BodyKind::Form => Self::Multipart,
+            BodyKind::Binary => Self::Binary,
             BodyKind::GraphQl => Self::GraphQL,
         }
     }
@@ -638,10 +686,11 @@ impl From<SavedRequest> for Request {
             timeout_ms: r.timeout_ms,
             headers: r.headers,
             body: BodySettings {
-                kind: r.body_type.into(),
+                kind: r.body_type.resolve_legacy(&r.form_data_fields).into(),
                 text: r.body,
                 graphql_variables: r.graphql_variables,
                 form: r.form_data_fields,
+                binary: r.binary_file,
             },
             auth: AuthSettings {
                 active: r.auth_type.into(),
@@ -715,6 +764,7 @@ impl From<Request> for SavedRequest {
             api_key_value: api_key.value,
             api_key_location: api_key.location,
             form_data_fields: r.body.form,
+            binary_file: r.body.binary,
             cookie_string: cookie.cookies,
             cookies: r.script_cookies,
             jwt_secret: jwt.secret,
@@ -760,6 +810,8 @@ struct SavedRequestRef<'a> {
     api_key_value: &'a str,
     api_key_location: &'a ApiKeyLocation,
     form_data_fields: &'a [FormField],
+    #[serde(skip_serializing_if = "BinaryFile::is_empty")]
+    binary_file: &'a BinaryFile,
     cookie_string: &'a str,
     cookies: &'a [KeyValue],
     jwt_secret: &'a str,
@@ -805,6 +857,7 @@ impl Serialize for Request {
             api_key_value: &auth.api_key.value,
             api_key_location: &auth.api_key.location,
             form_data_fields: &body.form,
+            binary_file: &body.binary,
             cookie_string: &auth.cookie.cookies,
             cookies: &self.script_cookies,
             jwt_secret: &auth.jwt.secret,
@@ -933,6 +986,7 @@ mod tests {
             text: "{\"a\":1}".into(),
             graphql_variables: "{}".into(),
             form: Vec::new(),
+            binary: BinaryFile::default(),
         };
         assert_eq!(body.effective(), Body::None, "text is present but not sent");
         body.kind = BodyKind::Json;
@@ -947,6 +1001,48 @@ mod tests {
         );
         body.kind = BodyKind::Form;
         assert_eq!(body.effective(), Body::Form(&[]));
+        body.kind = BodyKind::UrlEncoded;
+        assert_eq!(body.effective(), Body::UrlEncoded(&[]));
+        body.kind = BodyKind::Xml;
+        assert_eq!(
+            body.effective(),
+            Body::Raw {
+                text: "{\"a\":1}",
+                content_type: "application/xml"
+            }
+        );
+        body.kind = BodyKind::Binary;
+        assert_eq!(body.effective(), Body::Binary(&BinaryFile::default()));
+    }
+
+    #[test]
+    fn a_legacy_form_keeps_the_encoding_it_was_sent_with() {
+        use super::super::request::FormFieldType;
+        let field = |field_type, enabled| FormField {
+            id: "f".into(),
+            key: "k".into(),
+            value: "v".into(),
+            field_type,
+            enabled,
+            file_name: None,
+            file_data: None,
+            mime_type: None,
+            description: String::new(),
+        };
+        let mut saved = SavedRequest::new_in("c".into(), "r".into());
+        saved.body_type = BodyType::FormData;
+        saved.form_data_fields = vec![
+            field(FormFieldType::Text, true),
+            field(FormFieldType::File, false),
+        ];
+        assert_eq!(Request::from(saved.clone()).body.kind, BodyKind::UrlEncoded);
+        assert!(matches!(saved.effective_body(), Body::UrlEncoded(_)));
+        saved
+            .form_data_fields
+            .push(field(FormFieldType::File, true));
+        assert_eq!(Request::from(saved.clone()).body.kind, BodyKind::Form);
+        let written = serde_json::to_string(&Request::from(saved)).unwrap();
+        assert!(written.contains("\"body_type\":\"Multipart\""), "{written}");
     }
 
     #[test]
@@ -967,7 +1063,12 @@ mod tests {
             BodyKind::None,
             BodyKind::Json,
             BodyKind::Text,
+            BodyKind::Xml,
+            BodyKind::Html,
+            BodyKind::JavaScript,
+            BodyKind::UrlEncoded,
             BodyKind::Form,
+            BodyKind::Binary,
             BodyKind::GraphQl,
         ] {
             assert_eq!(BodyKind::from(BodyType::from(kind)), kind);

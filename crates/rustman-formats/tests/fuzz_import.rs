@@ -910,7 +910,12 @@ fn random_request(rng: &mut Rng, i: usize) -> SavedRequest {
             BodyType::None,
             BodyType::Json,
             BodyType::Text,
-            BodyType::FormData,
+            BodyType::Xml,
+            BodyType::Html,
+            BodyType::JavaScript,
+            BodyType::UrlEncoded,
+            BodyType::Multipart,
+            BodyType::Binary,
             BodyType::GraphQL,
         ])
         .clone();

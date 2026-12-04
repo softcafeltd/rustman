@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use base64::{Engine as _, engine::general_purpose};
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::request::{
-    ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
+    ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
 use rustman_core::domain::response::{HttpResponse, Redirect};
 use rustman_core::run::{Runner, SendOptions};
@@ -242,7 +242,7 @@ async fn a_redirect_loop_stops_after_ten_hops_keeping_same_origin_headers() {
 #[tokio::test]
 async fn multipart_carries_text_and_file_parts() {
     let (url, server) = serve_once(ok());
-    let mut req = post(format!("{url}/upload"), BodyType::FormData);
+    let mut req = post(format!("{url}/upload"), BodyType::Multipart);
     req.form_data_fields = vec![
         field("name", "rustman"),
         file("avatar", "avatar.png", b"fake png bytes", "image/png"),
@@ -264,7 +264,7 @@ async fn multipart_carries_text_and_file_parts() {
 async fn file_parts_keep_their_mime_type() {
     const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     let (url, server) = serve_once(ok());
-    let mut req = post(format!("{url}/upload"), BodyType::FormData);
+    let mut req = post(format!("{url}/upload"), BodyType::Multipart);
     req.form_data_fields = vec![file("report", "report.xlsx", b"fake xlsx bytes", XLSX)];
 
     send_to_test_server(&req).await;
@@ -273,9 +273,9 @@ async fn file_parts_keep_their_mime_type() {
 }
 
 #[tokio::test]
-async fn text_only_forms_are_urlencoded() {
+async fn url_encoded_forms_are_urlencoded() {
     let (url, server) = serve_once(ok());
-    let mut req = post(format!("{url}/login"), BodyType::FormData);
+    let mut req = post(format!("{url}/login"), BodyType::UrlEncoded);
     req.form_data_fields = vec![field("conta", "sync_dep_1"), field("modulo", "SYNC")];
 
     send_to_test_server(&req).await;
@@ -285,6 +285,76 @@ async fn text_only_forms_are_urlencoded() {
         ["application/x-www-form-urlencoded"]
     );
     assert_eq!(wire.body_text(), "conta=sync_dep_1&modulo=SYNC");
+}
+
+#[tokio::test]
+async fn a_text_only_multipart_form_is_still_multipart() {
+    let (url, server) = serve_once(ok());
+    let mut req = post(format!("{url}/upload"), BodyType::Multipart);
+    req.form_data_fields = vec![field("name", "rustman")];
+
+    send_to_test_server(&req).await;
+    let wire = server.join().unwrap();
+    assert!(wire.header("content-type")[0].starts_with("multipart/form-data; boundary="));
+    assert!(
+        wire.body_text()
+            .contains("name=\"name\"\r\n\r\nrustman\r\n")
+    );
+}
+
+#[tokio::test]
+async fn a_legacy_text_only_form_is_still_sent_urlencoded() {
+    let (url, server) = serve_once(ok());
+    let mut req = post(format!("{url}/login"), BodyType::FormData);
+    req.form_data_fields = vec![field("a", "1")];
+
+    send_to_test_server(&req).await;
+    let wire = server.join().unwrap();
+    assert_eq!(
+        wire.header("content-type"),
+        ["application/x-www-form-urlencoded"]
+    );
+    assert_eq!(wire.body_text(), "a=1");
+}
+
+#[tokio::test]
+async fn a_binary_body_sends_the_file_bytes_with_its_type() {
+    let (url, server) = serve_once(ok());
+    let mut req = post(format!("{url}/blob"), BodyType::Binary);
+    req.binary_file = BinaryFile {
+        file_name: Some("a.bin".into()),
+        file_data: Some(general_purpose::STANDARD.encode(b"\x00\x01raw")),
+        mime_type: Some("application/pdf".into()),
+    };
+
+    send_to_test_server(&req).await;
+    let wire = server.join().unwrap();
+    assert_eq!(wire.header("content-type"), ["application/pdf"]);
+    assert_eq!(wire.body, b"\x00\x01raw");
+}
+
+#[tokio::test]
+async fn a_binary_body_without_a_file_is_an_error_and_sends_nothing() {
+    let req = post("http://127.0.0.1:9/blob".into(), BodyType::Binary);
+    let error = send(&req).await.error.unwrap_or_default();
+    assert!(error.contains("pick a file"), "{error}");
+}
+
+#[tokio::test]
+async fn raw_bodies_imply_their_content_type() {
+    for (body_type, expected) in [
+        (BodyType::Xml, "application/xml"),
+        (BodyType::Html, "text/html"),
+        (BodyType::JavaScript, "application/javascript"),
+    ] {
+        let (url, server) = serve_once(ok());
+        let mut req = post(url, body_type);
+        req.body = "<a/>".to_owned();
+        send_to_test_server(&req).await;
+        let wire = server.join().unwrap();
+        assert_eq!(wire.header("content-type"), [expected]);
+        assert_eq!(wire.body_text(), "<a/>");
+    }
 }
 
 #[tokio::test]
@@ -523,18 +593,33 @@ async fn digest_answers_the_challenge_with_one_retry() {
     let wire = server.join().unwrap();
     assert_eq!(response.status, 200);
     assert_eq!(wire.len(), 2);
-    assert!(wire[0].header("authorization").is_empty(), "the first try sends no credentials");
+    assert!(
+        wire[0].header("authorization").is_empty(),
+        "the first try sends no credentials"
+    );
     let answer = wire[1].header("authorization")[0];
-    assert!(answer.starts_with("Digest username=\"Mufasa\", realm=\"testrealm@host.com\""), "{answer}");
+    assert!(
+        answer.starts_with("Digest username=\"Mufasa\", realm=\"testrealm@host.com\""),
+        "{answer}"
+    );
     assert!(answer.contains("uri=\"/dir/index.html?x=1\""), "{answer}");
-    assert!(answer.contains("qop=auth, nc=00000001, cnonce=\""), "{answer}");
-    assert!(answer.contains("opaque=\"5ccc069c403ebaf9f0171e9517f40e41\""), "{answer}");
+    assert!(
+        answer.contains("qop=auth, nc=00000001, cnonce=\""),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("opaque=\"5ccc069c403ebaf9f0171e9517f40e41\""),
+        "{answer}"
+    );
     assert_eq!(wire[1].target(), "/dir/index.html?x=1");
 }
 
 #[tokio::test]
 async fn digest_gives_up_after_one_retry_and_ignores_other_schemes() {
-    let (url, server) = serve(vec![challenge_401(DIGEST_CHALLENGE), challenge_401(DIGEST_CHALLENGE)]);
+    let (url, server) = serve(vec![
+        challenge_401(DIGEST_CHALLENGE),
+        challenge_401(DIGEST_CHALLENGE),
+    ]);
     let response = send_to_test_server(&digest_request(&url)).await;
     assert_eq!(response.status, 401);
     assert_eq!(server.join().unwrap().len(), 2);
@@ -591,7 +676,7 @@ async fn aws_signature_signs_the_request_as_sent() {
 async fn aws_signature_signs_a_file_upload_only_for_s3() {
     let upload = |url: &str, service: &str| {
         let mut req = signed_request(url, service);
-        req.body_type = BodyType::FormData;
+        req.body_type = BodyType::Multipart;
         req.form_data_fields = vec![file("f", "a.txt", b"data", "text/plain")];
         req
     };

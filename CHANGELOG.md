@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Body types: **Form URL-encoded**, **Form data** (always multipart), **Binary** (a file sent as the whole body), and **XML**, **HTML** and **JavaScript** raw bodies with their own highlighting and implied `Content-Type`. They import and export through Postman (`urlencoded`, `formdata`, `file`, raw languages), cURL (`--data-urlencode`, `-F`, `--data-binary @file`), OpenAPI request bodies, and every code generator.
 - Release on every push to `master`: the release workflow runs the tests, builds Windows, macOS and Linux, and publishes one release with three downloads and their SHA-256 hashes in the notes. A new `Cargo.toml` version makes a stable release; other pushes make a pre-release. Windows builds are signed with Azure Artifact Signing and macOS builds are signed and notarized once the company's signing credentials are configured.
 - Saved examples and response diff: **Save as example** in the response header keeps a response with its request (Examples tab; at most 20 per request, 1 MB each), **Compare** shows the current response against the previous one or an example as a line diff with an optional **JSON normalised** view that ignores key order. Set-Cookie and Authorization headers are dropped and token-like values blanked before an example is stored. Examples go into Git commits and exports and round-trip as Postman `response` entries.
 - Digest and AWS Signature Version 4 auth, on requests, folders and collections: the Digest answer (MD5, MD5-sess, SHA-256, SHA-256-sess, `auth` and `auth-int`) is built when the server challenges, and SigV4 signs the final request with the time of sending, checked against the RFC 2617, RFC 7616 and AWS test vectors. They import and export as Postman `digest` and `awsv4`, export as cURL `--digest` and `--aws-sigv4`, and their secrets stay out of Git.
@@ -44,6 +45,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Fixed
 
+- A form-data body with text fields only was sent URL-encoded. Form data is now always multipart; requests saved before this change keep the encoding they were sent with.
 - Dependency advisories in `zip`, `zstd`, `quinn`, `cookie`, `url` and `libsqlite3-sys` and others, by updating the lockfile and moving to `calamine` 0.39, `rusqlite` 0.41 and `zip` 9.
 
 ### Security

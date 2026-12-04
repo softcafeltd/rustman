@@ -77,6 +77,9 @@ pub(super) fn http_client(plan: &Plan) -> String {
             imports.extend(["java.nio.file.Files", "java.nio.file.Path"]);
         }
     }
+    if matches!(plan.body, Payload::File(_)) {
+        imports.push("java.nio.file.Path");
+    }
     let mut out: String = imports.iter().map(|i| format!("import {i};\n")).collect();
     out.push_str(
         "\npublic class Main {\n    public static void main(String[] args) throws Exception {\n",
@@ -91,6 +94,12 @@ pub(super) fn http_client(plan: &Plan) -> String {
         Payload::Multipart(parts) => {
             out.push_str(&multipart_body(parts));
             "HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())".to_owned()
+        }
+        Payload::File(file_name) => {
+            format!(
+                "HttpRequest.BodyPublishers.ofFile(Path.of({}))",
+                lit(file_name)
+            )
         }
     };
     out.push_str(

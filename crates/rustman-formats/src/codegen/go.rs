@@ -58,6 +58,14 @@ pub(super) fn net_http(plan: &Plan) -> String {
             setup.push_str("\tif err := writer.Close(); err != nil {\n\t\tpanic(err)\n\t}\n\n");
             "payload".to_owned()
         }
+        Payload::File(file_name) => {
+            imports.push("os");
+            setup.push_str(&format!(
+                "\tpayload, err := os.Open({})\n\tif err != nil {{\n\t\tpanic(err)\n\t}}\n\tdefer payload.Close()\n\n",
+                lit(file_name)
+            ));
+            "payload".to_owned()
+        }
     };
     let mut headers = String::new();
     for (name, value) in plan.merged_headers() {

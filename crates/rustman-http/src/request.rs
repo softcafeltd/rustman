@@ -116,29 +116,19 @@ fn with_body(builder: RequestBuilder, body: ResolvedBody<'_>) -> Result<RequestB
         ResolvedBody::GraphQl { query, variables } => {
             builder.body(graphql_body(&query, &variables).map_err(SendError::GraphQl)?)
         }
-        ResolvedBody::Form(fields) => with_form(builder, fields)?,
+        ResolvedBody::UrlEncoded(pairs) => builder.form(&pairs),
+        ResolvedBody::Form(fields) => with_multipart(builder, fields)?,
+        ResolvedBody::Binary { data, .. } => {
+            let data = data.ok_or_else(|| SendError::MissingFile("body".to_owned()))?;
+            builder.body(general_purpose::STANDARD.decode(data)?)
+        }
     })
 }
 
-/// Multipart when any field is a file; otherwise urlencoded, which is what
-/// login-style form endpoints accept.
-fn with_form(
+fn with_multipart(
     builder: RequestBuilder,
     fields: Vec<ResolvedField<'_>>,
 ) -> Result<RequestBuilder, SendError> {
-    if !fields
-        .iter()
-        .any(|f| matches!(f.value, FieldValue::File { .. }))
-    {
-        let pairs: Vec<(&str, &str)> = fields
-            .iter()
-            .filter_map(|f| match &f.value {
-                FieldValue::Text(text) => Some((f.name.as_str(), text.as_str())),
-                FieldValue::File { .. } => None,
-            })
-            .collect();
-        return Ok(builder.form(&pairs));
-    }
     let mut form = Form::new();
     for ResolvedField { name, value } in fields {
         form = match value {

@@ -117,6 +117,7 @@ pub(crate) enum Payload {
     Raw(String),
     UrlEncoded(Vec<(String, String)>),
     Multipart(Vec<Part>),
+    File(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,7 +158,7 @@ impl Plan {
             Payload::Multipart(_) => {
                 headers.retain(|(name, _)| !name.eq_ignore_ascii_case("content-type"));
             }
-            Payload::None | Payload::Raw(_) => {}
+            Payload::None | Payload::Raw(_) | Payload::File(_) => {}
         }
         Ok(Self {
             method: request.method.to_string(),
@@ -185,7 +186,11 @@ impl Plan {
     }
 
     pub(crate) fn has_files(&self) -> bool {
-        matches!(&self.body, Payload::Multipart(parts) if parts.iter().any(|p| matches!(p, Part::File { .. })))
+        match &self.body {
+            Payload::Multipart(parts) => parts.iter().any(|p| matches!(p, Part::File { .. })),
+            Payload::File(_) => true,
+            Payload::None | Payload::Raw(_) | Payload::UrlEncoded(_) => false,
+        }
     }
 
     pub(crate) fn urlencoded_string(pairs: &[(String, String)]) -> String {
@@ -254,14 +259,26 @@ fn payload(body: &ResolvedBody<'_>) -> Result<Payload, String> {
                 raw(&graphql_body(query, variables)?)
             }
         }
+        ResolvedBody::UrlEncoded(pairs) => {
+            let pairs: Vec<(String, String)> = pairs
+                .iter()
+                .filter(|(name, _)| !name.is_empty())
+                .cloned()
+                .collect();
+            if pairs.is_empty() {
+                Payload::None
+            } else {
+                Payload::UrlEncoded(pairs)
+            }
+        }
+        ResolvedBody::Binary { file_name, .. } => {
+            Payload::File((*file_name).unwrap_or("file").to_owned())
+        }
         ResolvedBody::Form(fields) => {
             let fields: Vec<_> = fields.iter().filter(|f| !f.name.is_empty()).collect();
             if fields.is_empty() {
                 Payload::None
-            } else if fields
-                .iter()
-                .any(|f| matches!(f.value, FieldValue::File { .. }))
-            {
+            } else {
                 Payload::Multipart(
                     fields
                         .iter()
@@ -274,16 +291,6 @@ fn payload(body: &ResolvedBody<'_>) -> Result<Payload, String> {
                                 name: f.name.clone(),
                                 file_name: (*file_name).unwrap_or("file").to_owned(),
                             },
-                        })
-                        .collect(),
-                )
-            } else {
-                Payload::UrlEncoded(
-                    fields
-                        .iter()
-                        .filter_map(|f| match &f.value {
-                            FieldValue::Text(value) => Some((f.name.clone(), value.clone())),
-                            FieldValue::File { .. } => None,
                         })
                         .collect(),
                 )

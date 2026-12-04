@@ -82,6 +82,19 @@ curl \
   --url https://x.io/a \
   --data-urlencode 'name=a b&c' \
   --data-urlencode x=1
+### text-only multipart form
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --form-string name=rustman
+### binary file
+curl \
+  --location \
+  --request POST \
+  --url https://x.io/a \
+  --header 'Content-Type: image/png' \
+  --data-binary @avatar.png
 ### multipart form
 curl \
   --location \

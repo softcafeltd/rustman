@@ -285,7 +285,10 @@ mod tests {
             (RequestTab::Body, BodyType::Json, "body"),
             (RequestTab::Body, BodyType::GraphQL, "graphql_query"),
             (RequestTab::Body, BodyType::GraphQL, "graphql_variables"),
-            (RequestTab::Body, BodyType::FormData, "form_value:x"),
+            (RequestTab::Body, BodyType::Multipart, "form_value:x"),
+            (RequestTab::Body, BodyType::UrlEncoded, "form_value:x"),
+            (RequestTab::Body, BodyType::Xml, "body"),
+            (RequestTab::Body, BodyType::Binary, "body"),
             (RequestTab::Auth, BodyType::None, "auth:Token"),
         ];
         for (request_tab, body_type, field) in panes {

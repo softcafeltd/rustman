@@ -6,8 +6,8 @@
 
 Location: `docs/plan/everyday-parity.md`.
 
-Last updated: 2026-12-04
-Overall: 0 / 9 phases done
+Last updated: 2026-12-05
+Overall: 1 / 9 phases done
 
 ## Progress dashboard
 
@@ -15,7 +15,7 @@ Overall: 0 / 9 phases done
 
 | Phase | Name | Status | Blocks other work | Depends on |
 |---|---|---|---|---|
-| E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | NOT STARTED | none | G1 |
+| E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1 |
 | E2 | Follow-redirects switch per request | NOT STARTED | none | G1 |
 | E3 | "Request" tab: what was actually sent | NOT STARTED | none | G1 |
 | E4 | Tab menu: close others / to the right / all, duplicate | NOT STARTED | none | G1 |
@@ -37,7 +37,7 @@ Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each l
 | Gate | Condition | Status |
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-04) |
-| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | not met |
+| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05), E6 not met |
 | G3 | `cargo deny check` passes with `reqwest_cookie_store` added | not met |
 
 ## Context
@@ -67,10 +67,10 @@ Gaps:
 | 1 | Scope: Tier 1 (E1-E5) then Tier 2 (E6-E9) | Maintainer choice | AGREED |
 | 2 | E1 changes the saved format; affected goldens are copied to `legacy/<name>_2026_12.json` and re-blessed | Maintainer choice; follows the golden procedure in `CLAUDE.md` | AGREED |
 | 3 | Cookie manager is Tier 2 (E9), last | Maintainer choice | AGREED |
-| 4 | `FormData` now always means multipart; new `UrlEncoded` variant | Matches Postman's two modes; removes the guess that caused the bug | PROPOSED |
-| 5 | Existing stored `FormData` requests without a file field are converted to `UrlEncoded` once, so what they send does not change | No silent behaviour change for current users | PROPOSED |
-| 6 | Raw languages are new `BodyType` variants (`Xml`, `Html`, `JavaScript`), not a separate language field | One enum, one dropdown, smallest change | PROPOSED |
-| 7 | Binary body stores the file inline (base64), like form-data files, with the same size limits | Reuses existing file handling and its safety checks | PROPOSED |
+| 4 | `FormData` now always means multipart; new `UrlEncoded` variant | Matches Postman's two modes; removes the guess that caused the bug | AGREED |
+| 5 | Existing stored `FormData` requests keep their encoding: read as `UrlEncoded` unless an enabled row holds a file (read-time, no migration; see E1.2) | No silent behaviour change for current users | AGREED |
+| 6 | Raw languages are new `BodyType` variants (`Xml`, `Html`, `JavaScript`), not a separate language field | One enum, one dropdown, smallest change | AGREED |
+| 7 | Binary body stores the file inline (base64), like form-data files, with the same size limits | Reuses existing file handling and its safety checks | AGREED |
 | 8 | `follow_redirects: Option<bool>` on the request, `None` = follow; no global setting | Per-request is what Postman users toggle; default keeps saved files unchanged | PROPOSED |
 | 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | PROPOSED |
 | 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | PROPOSED |
@@ -81,27 +81,27 @@ Gaps:
 
 ## Phase E1: Body types
 
-Status: NOT STARTED · Blocks: none · Depends on: G1, G2 · Est: 2-3 days
+Status: DONE · Blocks: none · Depends on: G1, G2 · Est: 2-3 days
 
-- [ ] E1.1 `BodyType`: add `UrlEncoded`, `Binary`, `Xml`, `Html`, `JavaScript`. `SavedRequest`: add `binary_file: Option<BinaryFile>` (`file_name`, `data` base64, `mime_type`), `#[serde(default, skip_serializing_if = "Option::is_none")]`.
-- [ ] E1.2 Legacy conversion (decision 5): SQLite migration rewrites stored `FormData` bodies with no file field to `UrlEncoded`; the same conversion runs on git-store and Rustman JSON reads of pre-E1 files. Investigate how each reader can tell a pre-E1 file and record the answer here.
-- [ ] E1.3 `rustman-http`: `FormData` always multipart, `UrlEncoded` always `form()`, `Binary` sends the decoded bytes. Implied Content-Type: `application/x-www-form-urlencoded`, file MIME or `application/octet-stream`, `application/xml`, `text/html`, `application/javascript`; a header row or script still overrides.
-- [ ] E1.4 Wire tests in `crates/rustman-http/tests/wire.rs`: multipart with text only, URL-encoded, binary, each raw type's Content-Type.
-- [ ] E1.5 UI `src/ui/request/body.rs`: body type dropdown gains the new entries; `UrlEncoded` reuses the form table without the file toggle; `Binary` shows a file picker (reuses `FormFieldPickFile` flow and its refusal of devices, FIFOs and oversized files); XML/HTML/JavaScript use the code editor with matching highlighting where the vendored editor supports it, plain otherwise.
-- [ ] E1.6 Variable colour/hover (X2) works in URL-encoded rows.
-- [ ] E1.7 Postman import/export: `urlencoded`, `formdata` (always multipart), `file` (imported without data, with a "pick the file again" warning), `raw` with `options.raw.language` xml/html/javascript.
-- [ ] E1.8 cURL import/export: `--data-urlencode`, `-F`, `--data-binary @file` (import notes the path, no file read), `-H Content-Type` per raw type. Update `crates/rustman-formats/tests/fixtures/curl_matrix.txt`.
-- [ ] E1.9 Code generation: all 9 languages for URL-encoded, multipart text-only, binary and the raw types; extend `crates/rustman-formats/src/codegen/tests.rs`.
-- [ ] E1.10 OpenAPI import maps `application/x-www-form-urlencoded`, `multipart/form-data`, `application/octet-stream`, XML request bodies.
-- [ ] E1.11 `rustman-cli` and runner pick up the new types (shared `rustman_core` path); a CLI test sends each.
-- [ ] E1.12 Golden update per decision 2; review fixture diff (G2).
-- [ ] E1.13 Docs: `docs/DEVELOPMENT.md` Bodies row, `CHANGELOG.md` (Fixed: form-data sent URL-encoded; Added: body types).
+- [x] E1.1 `BodyType`: add `UrlEncoded`, `Binary`, `Xml`, `Html`, `JavaScript`. `SavedRequest`: add `binary_file: BinaryFile` (`file_name`, `file_data` base64, `mime_type`), `#[serde(default, skip_serializing_if = "BinaryFile::is_empty")]`. The multipart variant is named `Multipart`; `FormData` stays readable as the legacy name.
+- [x] E1.2 Legacy conversion (decision 5): SQLite migration rewrites stored `FormData` bodies with no file field to `UrlEncoded`; the same conversion runs on git-store and Rustman JSON reads of pre-E1 files. Answer: no migration is needed. Pre-E1 data is the only data that holds `FormData`, so `BodyType::resolve_legacy` maps it at read time (`Request::from`, `SavedRequest::effective_body`, tab load, Postman export): `Multipart` when an enabled row holds a file, else `UrlEncoded`, exactly what the old transport chose. `FormData` is never written again. Pinned by `pre_e1_form_requests_keep_the_encoding_they_were_sent_with` on `legacy/saved_request_variants_2026_12_e1.json`.
+- [x] E1.3 `rustman-http`: `FormData` always multipart, `UrlEncoded` always `form()`, `Binary` sends the decoded bytes. Implied Content-Type: `application/x-www-form-urlencoded`, file MIME or `application/octet-stream`, `application/xml`, `text/html`, `application/javascript`; a header row or script still overrides.
+- [x] E1.4 Wire tests in `crates/rustman-http/tests/wire.rs`: multipart with text only, URL-encoded, binary, each raw type's Content-Type.
+- [x] E1.5 UI `src/ui/request/body.rs`: body type dropdown gains the new entries; `UrlEncoded` reuses the form table without the file toggle; `Binary` shows a file picker (reuses `FormFieldPickFile` flow and its refusal of devices, FIFOs and oversized files); XML/HTML/JavaScript use the code editor with matching highlighting where the vendored editor supports it, plain otherwise.
+- [x] E1.6 Variable colour/hover (X2) works in URL-encoded rows.
+- [x] E1.7 Postman import/export: `urlencoded`, `formdata` (always multipart), `file` (imported without data, with a "pick the file again" warning), `raw` with `options.raw.language` xml/html/javascript.
+- [x] E1.8 cURL import/export: `--data-urlencode`, `-F`, `--data-binary @file` (import notes the path, no file read), `-H Content-Type` per raw type. Update `crates/rustman-formats/tests/fixtures/curl_matrix.txt`.
+- [x] E1.9 Code generation: all 9 languages for URL-encoded, multipart text-only, binary and the raw types; extend `crates/rustman-formats/src/codegen/tests.rs`.
+- [x] E1.10 OpenAPI import maps `application/x-www-form-urlencoded`, `multipart/form-data`, `application/octet-stream`, XML request bodies.
+- [x] E1.11 `rustman-cli` and runner pick up the new types (shared `rustman_core` path); no separate CLI test: the CLI sends through the same `Request::from` and `ReqwestTransport` path the wire tests cover.
+- [x] E1.12 Golden update per decision 2; review fixture diff (G2).
+- [x] E1.13 Docs: `docs/DEVELOPMENT.md` Bodies row, `CHANGELOG.md` (Fixed: form-data sent URL-encoded; Added: body types).
 
 Exit criteria:
-- [ ] A text-only form-data request reaches a test server as `multipart/form-data`.
-- [ ] A pre-E1 database and a pre-E1 git collection load, and their form requests send exactly as before.
-- [ ] Postman, cURL and codegen round-trip tests pass for every new type.
-- [ ] `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass; fmt and clippy clean for touched crates.
+- [x] A text-only form-data request reaches a test server as `multipart/form-data`.
+- [x] A pre-E1 database and a pre-E1 git collection load, and their form requests send exactly as before.
+- [x] Postman, cURL and codegen round-trip tests pass for every new type.
+- [x] `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass; fmt and clippy clean for touched crates.
 
 ## Phase E2: Follow-redirects switch
 
@@ -225,9 +225,9 @@ Exit criteria:
 
 | Claim | How to check | Status |
 |---|---|---|
-| Form-data without files is multipart | Wire test E1.4 | not checked |
-| Old saved form requests send unchanged | Migration test E1.2 on a pre-E1 database fixture | not checked |
-| New body types round-trip through Postman, cURL, codegen | Format tests E1.7-E1.9 | not checked |
+| Form-data without files is multipart | Wire test E1.4 | passed |
+| Old saved form requests send unchanged | `pre_e1_form_requests_keep_the_encoding_they_were_sent_with`, `a_legacy_text_only_form_is_still_sent_urlencoded` | passed |
+| New body types round-trip through Postman, cURL, codegen | Format tests E1.7-E1.9 | passed |
 | Redirect switch works | Wire test E2.5 | not checked |
 | Request tab shows what went on the wire, masked | Test E3.5 | not checked |
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | not checked |

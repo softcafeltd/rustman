@@ -62,6 +62,10 @@ pub(super) fn requests(plan: &Plan) -> String {
             out.push_str("]\n");
             call.push_str(", files=files");
         }
+        Payload::File(file_name) => {
+            out.push_str(&format!("payload = open({}, \"rb\")\n", lit(file_name)));
+            call.push_str(", data=payload");
+        }
     }
     call.push(')');
     out.push_str(&format!("\nresponse = {call}\nprint(response.text)\n"));

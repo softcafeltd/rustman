@@ -198,6 +198,11 @@
                   "mime_type": "image/png"
                 }
               ],
+              "binary_file": {
+                "file_name": "payload.bin",
+                "file_data": "aGVsbG8gd29ybGQ=",
+                "mime_type": "application/octet-stream"
+              },
               "cookie_string": "",
               "cookies": [
                 {
@@ -252,7 +257,7 @@
               "headers": [],
               "params": [],
               "body": "",
-              "body_type": "FormData",
+              "body_type": "Multipart",
               "graphql_variables": "",
               "auth_type": "ApiKey",
               "bearer_token": "",

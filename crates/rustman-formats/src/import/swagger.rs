@@ -3,13 +3,13 @@ use serde_json::Value;
 use rustman_core::domain::{
     collection::{Collection, SavedRequest},
     group::ImportedCollection,
-    request::{BodyType, HttpMethod, KeyValue},
+    request::{BodyType, FormField, FormFieldType, HttpMethod, KeyValue},
 };
 use rustman_core::url::percent_encode;
 
 use super::{ImportOutcome, yaml};
 
-type BodyOf = fn(&Value) -> (String, BodyType);
+type BodyOf = fn(&Value, &mut SavedRequest);
 
 /// An OpenAPI 3.x or Swagger 2.0 spec (JSON or YAML) as one collection with
 /// a request per operation.
@@ -74,35 +74,103 @@ fn extract_base_url_oas3(v: &Value) -> String {
         .unwrap_or_default()
 }
 
-fn extract_request_body_oas3(op: &Value) -> (String, BodyType) {
+fn extract_request_body_oas3(op: &Value, req: &mut SavedRequest) {
     let Some(content) = op
         .get("requestBody")
         .and_then(|b| b.get("content"))
         .and_then(Value::as_object)
     else {
-        return (String::new(), BodyType::None);
+        return;
     };
     let preferred = ["application/json", "*/*", "text/plain"];
     for mt in &preferred {
         if let Some(media) = content.get(*mt) {
             let example = build_example_from_schema(media.get("schema"));
             if !example.is_empty() {
-                let bt = if *mt == "application/json" || mt.ends_with("+json") {
+                req.body_type = if *mt == "application/json" || mt.ends_with("+json") {
                     BodyType::Json
                 } else {
                     BodyType::Text
                 };
-                return (example, bt);
+                req.body = example;
+                return;
             }
         }
+    }
+    for (mt, body_type) in [
+        ("application/x-www-form-urlencoded", BodyType::UrlEncoded),
+        ("multipart/form-data", BodyType::Multipart),
+    ] {
+        if let Some(media) = content.get(mt) {
+            req.form_data_fields =
+                schema_fields(media.get("schema"), body_type == BodyType::Multipart);
+            req.body_type = body_type;
+            return;
+        }
+    }
+    if content.contains_key("application/xml") || content.contains_key("text/xml") {
+        req.body_type = BodyType::Xml;
+        return;
+    }
+    if content.contains_key("application/octet-stream") {
+        req.body_type = BodyType::Binary;
+        return;
     }
     if let Some((_, media)) = content.iter().next() {
         let example = build_example_from_schema(media.get("schema"));
         if !example.is_empty() {
-            return (example, BodyType::Json);
+            req.body = example;
+            req.body_type = BodyType::Json;
         }
     }
-    (String::new(), BodyType::None)
+}
+
+/// One form row per property of an object schema; `format: binary`
+/// properties become file rows in a multipart form.
+fn schema_fields(schema: Option<&Value>, multipart: bool) -> Vec<FormField> {
+    let Some(props) = schema
+        .and_then(|s| s.get("properties"))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    props
+        .iter()
+        .map(|(name, prop)| {
+            let file = multipart && prop.get("format").and_then(Value::as_str) == Some("binary");
+            FormField {
+                id: uuid::Uuid::new_v4().to_string(),
+                key: name.clone(),
+                value: if file {
+                    String::new()
+                } else {
+                    scalar_example(prop)
+                },
+                field_type: if file {
+                    FormFieldType::File
+                } else {
+                    FormFieldType::Text
+                },
+                enabled: true,
+                file_name: None,
+                file_data: None,
+                mime_type: None,
+                description: prop
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            }
+        })
+        .collect()
+}
+
+fn scalar_example(prop: &Value) -> String {
+    match schema_to_example(prop) {
+        Value::String(text) => text,
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 
 // ── Swagger 2.0 ───────────────────────────────────────────────────────────────
@@ -125,20 +193,65 @@ fn extract_base_url_swagger(v: &Value) -> String {
     }
 }
 
-fn extract_request_body_swagger(op: &Value) -> (String, BodyType) {
+fn extract_request_body_swagger(op: &Value, req: &mut SavedRequest) {
     let Some(params) = op.get("parameters").and_then(Value::as_array) else {
-        return (String::new(), BodyType::None);
+        return;
     };
     for p in params {
         if p.get("in").and_then(|i| i.as_str()) == Some("body") {
-            let schema = p.get("schema");
-            let example = build_example_from_schema(schema);
+            let example = build_example_from_schema(p.get("schema"));
             if !example.is_empty() {
-                return (example, BodyType::Json);
+                req.body = example;
+                req.body_type = BodyType::Json;
+                return;
             }
         }
     }
-    (String::new(), BodyType::None)
+    let form: Vec<&Value> = params
+        .iter()
+        .filter(|p| p.get("in").and_then(Value::as_str) == Some("formData"))
+        .collect();
+    if form.is_empty() {
+        return;
+    }
+    let multipart = form
+        .iter()
+        .any(|p| p.get("type").and_then(Value::as_str) == Some("file"))
+        || op
+            .get("consumes")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.iter().any(|t| t.as_str() == Some("multipart/form-data")));
+    req.body_type = if multipart {
+        BodyType::Multipart
+    } else {
+        BodyType::UrlEncoded
+    };
+    req.form_data_fields = form
+        .iter()
+        .filter_map(|p| {
+            let name = p.get("name").and_then(Value::as_str)?;
+            let file = p.get("type").and_then(Value::as_str) == Some("file");
+            Some(FormField {
+                id: uuid::Uuid::new_v4().to_string(),
+                key: name.to_owned(),
+                value: String::new(),
+                field_type: if file {
+                    FormFieldType::File
+                } else {
+                    FormFieldType::Text
+                },
+                enabled: true,
+                file_name: None,
+                file_data: None,
+                mime_type: None,
+                description: p
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .collect();
 }
 
 // ── Shared ────────────────────────────────────────────────────────────────────
@@ -178,7 +291,7 @@ fn walk_paths(
             });
             req.url = operation_url(base_url, path, op);
             req.headers = extract_headers(op);
-            (req.body, req.body_type) = body_of(op);
+            body_of(op, &mut req);
             out.push(req);
         }
     }
@@ -526,6 +639,54 @@ paths:
         assert_eq!(col.name, "User API");
         assert_eq!(reqs.len(), 1);
         assert!(reqs[0].url.starts_with("https://api.example.com/v1/users"));
+    }
+
+    #[test]
+    fn form_xml_and_binary_request_bodies_keep_their_type() {
+        let json = r#"{
+  "openapi": "3.0.0",
+  "info": { "title": "Forms", "version": "1" },
+  "paths": {
+    "/login": { "post": { "requestBody": { "content": { "application/x-www-form-urlencoded": {
+      "schema": { "type": "object", "properties": { "user": { "type": "string" } } } } } } } },
+    "/upload": { "put": { "requestBody": { "content": { "multipart/form-data": {
+      "schema": { "type": "object", "properties": {
+        "note": { "type": "string" }, "file": { "type": "string", "format": "binary" } } } } } } } },
+    "/feed": { "patch": { "requestBody": { "content": { "application/xml": {} } } } },
+    "/blob": { "delete": { "requestBody": { "content": { "application/octet-stream": {} } } } }
+  }
+}"#;
+        let reqs = &import(json).unwrap()[0].requests;
+        let by = |method: &str| reqs.iter().find(|r| r.method.as_str() == method).unwrap();
+        let login = by("POST");
+        assert_eq!(login.body_type, BodyType::UrlEncoded);
+        assert_eq!(login.form_data_fields[0].key, "user");
+        let upload = by("PUT");
+        assert_eq!(upload.body_type, BodyType::Multipart);
+        let file = upload
+            .form_data_fields
+            .iter()
+            .find(|f| f.key == "file")
+            .unwrap();
+        assert_eq!(file.field_type, FormFieldType::File);
+        assert_eq!(by("PATCH").body_type, BodyType::Xml);
+        assert_eq!(by("DELETE").body_type, BodyType::Binary);
+    }
+
+    #[test]
+    fn swagger_form_data_parameters_become_a_form() {
+        let json = r#"{
+  "swagger": "2.0",
+  "info": { "title": "F", "version": "1" },
+  "host": "x.io",
+  "paths": { "/a": { "post": { "parameters": [
+    { "name": "q", "in": "formData", "type": "string" },
+    { "name": "doc", "in": "formData", "type": "file" } ] } } }
+}"#;
+        let req = &import(json).unwrap()[0].requests[0];
+        assert_eq!(req.body_type, BodyType::Multipart);
+        assert_eq!(req.form_data_fields.len(), 2);
+        assert_eq!(req.form_data_fields[1].field_type, FormFieldType::File);
     }
 
     #[test]

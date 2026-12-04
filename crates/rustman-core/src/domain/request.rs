@@ -70,8 +70,64 @@ pub enum BodyType {
     None,
     Json,
     Text,
-    FormData,
+    Xml,
+    Html,
+    JavaScript,
+    UrlEncoded,
+    Multipart,
+    Binary,
     GraphQL,
+    /// Files written before URL-encoded and multipart were separate choices:
+    /// the form went multipart only when an enabled field held a file. Read
+    /// through [`BodyType::resolve_legacy`]; never written.
+    FormData,
+}
+
+impl BodyType {
+    /// The explicit type a legacy `FormData` body was sent as, so older
+    /// requests keep sending exactly what they sent; other types unchanged.
+    #[must_use]
+    pub fn resolve_legacy(self, form: &[FormField]) -> Self {
+        match self {
+            Self::FormData
+                if form
+                    .iter()
+                    .any(|f| f.enabled && f.field_type == FormFieldType::File) =>
+            {
+                Self::Multipart
+            }
+            Self::FormData => Self::UrlEncoded,
+            other => other,
+        }
+    }
+
+    /// The `Content-Type` a raw body of this type implies.
+    pub fn raw_content_type(&self) -> Option<&'static str> {
+        match self {
+            Self::Text => Some("text/plain"),
+            Self::Xml => Some("application/xml"),
+            Self::Html => Some("text/html"),
+            Self::JavaScript => Some("application/javascript"),
+            _ => None,
+        }
+    }
+}
+
+/// The file a binary body sends, carried inline as base64 like a form file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BinaryFile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_data: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+}
+
+impl BinaryFile {
+    pub fn is_empty(&self) -> bool {
+        self.file_name.is_none() && self.file_data.is_none() && self.mime_type.is_none()
+    }
 }
 
 /// How a request authenticates.
@@ -427,7 +483,10 @@ mod query_sync_tests {
     fn path_variable_rows_follow_the_url() {
         let mut id = kv("id", "42", true);
         id.description = "Product".into();
-        let rows = sync_path_variables("https://x.com/p/:id/:name", &[id.clone(), kv("gone", "x", true)]);
+        let rows = sync_path_variables(
+            "https://x.com/p/:id/:name",
+            &[id.clone(), kv("gone", "x", true)],
+        );
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0], id);
         assert_eq!((rows[1].key.as_str(), rows[1].value.as_str()), ("name", ""));

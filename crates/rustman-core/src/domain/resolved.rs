@@ -33,8 +33,16 @@ pub enum ResolvedBody<'a> {
     None,
     Json(String),
     Text(String),
-    /// The enabled fields.
+    /// The enabled text fields, URL-encoded.
+    UrlEncoded(Vec<(String, String)>),
+    /// The enabled fields, as multipart form data.
     Form(Vec<ResolvedField<'a>>),
+    /// A file sent as the whole body (`data` is `None` until one is picked).
+    Binary {
+        file_name: Option<&'a str>,
+        data: Option<&'a str>,
+        mime_type: Option<&'a str>,
+    },
     GraphQl {
         query: String,
         variables: String,
@@ -128,22 +136,31 @@ impl<'a> Sendable<'a> {
             scan(&row.key);
             scan(&row.value);
         }
-        for row in self.path_variables.iter().filter(|v| v.enabled && !v.key.is_empty()) {
+        for row in self
+            .path_variables
+            .iter()
+            .filter(|v| v.enabled && !v.key.is_empty())
+        {
             scan(&row.value);
         }
-        for row in self.headers.iter().filter(|h| h.enabled && !h.key.is_empty()) {
+        for row in self
+            .headers
+            .iter()
+            .filter(|h| h.enabled && !h.key.is_empty())
+        {
             scan(&row.key);
             scan(&row.value);
         }
         self.auth.map(&mut scan);
         match self.body {
             Body::None => {}
-            Body::Json(text) | Body::Text(text) => scan(text),
+            Body::Json(text) | Body::Text(text) | Body::Raw { text, .. } => scan(text),
+            Body::Binary(_) => {}
             Body::GraphQl { query, variables } => {
                 scan(query);
                 scan(variables);
             }
-            Body::Form(fields) => {
+            Body::Form(fields) | Body::UrlEncoded(fields) => {
                 for field in fields.iter().filter(|f| f.enabled) {
                     scan(&field.key);
                     if field.field_type == FormFieldType::Text {
@@ -191,7 +208,13 @@ impl<'a> Sendable<'a> {
         let implied_type = match self.body {
             Body::Json(_) | Body::GraphQl { .. } => Some("application/json"),
             Body::Text(_) => Some("text/plain"),
-            Body::None | Body::Form(_) => None,
+            Body::Raw { content_type, .. } => Some(content_type),
+            Body::Binary(file) => Some(
+                file.mime_type
+                    .as_deref()
+                    .unwrap_or("application/octet-stream"),
+            ),
+            Body::None | Body::Form(_) | Body::UrlEncoded(_) => None,
         };
         if let Some(content_type) = implied_type
             && !headers.contains("content-type")
@@ -215,7 +238,19 @@ fn resolve_body<'a>(body: Body<'a>, env: Option<&AppEnvironment>) -> ResolvedBod
     match body {
         Body::None => ResolvedBody::None,
         Body::Json(text) => ResolvedBody::Json(sub(text)),
-        Body::Text(text) => ResolvedBody::Text(sub(text)),
+        Body::Text(text) | Body::Raw { text, .. } => ResolvedBody::Text(sub(text)),
+        Body::UrlEncoded(fields) => ResolvedBody::UrlEncoded(
+            fields
+                .iter()
+                .filter(|f| f.enabled && f.field_type == FormFieldType::Text)
+                .map(|f| (sub(&f.key), sub(&f.value)))
+                .collect(),
+        ),
+        Body::Binary(file) => ResolvedBody::Binary {
+            file_name: file.file_name.as_deref(),
+            data: file.file_data.as_deref(),
+            mime_type: file.mime_type.as_deref(),
+        },
         Body::GraphQl { query, variables } => ResolvedBody::GraphQl {
             query: sub(query),
             variables: sub(variables),
@@ -250,7 +285,20 @@ impl ResolvedBody<'_> {
     /// sent; nothing for no body or a form, which is no one text.
     pub fn sent_text(&self) -> String {
         match self {
-            ResolvedBody::None | ResolvedBody::Form(_) => String::new(),
+            ResolvedBody::None | ResolvedBody::Form(_) | ResolvedBody::Binary { .. } => {
+                String::new()
+            }
+            ResolvedBody::UrlEncoded(pairs) => pairs
+                .iter()
+                .map(|(k, v)| {
+                    format!(
+                        "{}={}",
+                        encode_query_component(k),
+                        encode_query_component(v)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("&"),
             ResolvedBody::Json(text) | ResolvedBody::Text(text) => text.clone(),
             ResolvedBody::GraphQl { query, variables } => {
                 graphql_body(query, variables).unwrap_or_else(|_| query.clone())
@@ -331,9 +379,15 @@ mod tests {
     fn unresolved_names_cover_every_sent_part_and_skip_disabled_rows() {
         let mut req = request();
         req.url = "{{host}}/orders/:order".into();
-        req.params = vec![row("page", "{{page}}", true), row("off", "{{disabled_param}}", false)];
+        req.params = vec![
+            row("page", "{{page}}", true),
+            row("off", "{{disabled_param}}", false),
+        ];
         req.path_variables = vec![row("order", "{{order_id}}", true)];
-        req.headers = vec![row("X-Trace", "{{trace}}", true), row("X-Off", "{{disabled_header}}", false)];
+        req.headers = vec![
+            row("X-Trace", "{{trace}}", true),
+            row("X-Off", "{{disabled_header}}", false),
+        ];
         req.auth.active = AuthKind::Bearer;
         req.auth.bearer.token = "{{token}}".into();
         req.auth.basic.user = "{{inactive_auth}}".into();
@@ -341,8 +395,15 @@ mod tests {
         req.body.text = "{\"id\": \"{{id}}\", \"at\": \"{{$timestamp}}\"}".into();
 
         let env = env(&[("host", "a.test"), ("token", "t")]);
-        assert_eq!(req.unresolved(Some(&env)), ["page", "order_id", "trace", "id"]);
-        assert!(req.unresolved(Some(&env)).iter().all(|n| !n.contains("disabled") && n != "inactive_auth"));
+        assert_eq!(
+            req.unresolved(Some(&env)),
+            ["page", "order_id", "trace", "id"]
+        );
+        assert!(
+            req.unresolved(Some(&env))
+                .iter()
+                .all(|n| !n.contains("disabled") && n != "inactive_auth")
+        );
 
         let everything = super::super::environment::AppEnvironment {
             variables: ["page", "order_id", "trace", "id", "host", "token"]
@@ -368,7 +429,10 @@ mod tests {
 
         let resolved = req.resolve(Some(&vars));
 
-        assert_eq!(resolved.url, "https://api.example.com/orders/17/items/a%20b/:missing?page=1");
+        assert_eq!(
+            resolved.url,
+            "https://api.example.com/orders/17/items/a%20b/:missing?page=1"
+        );
     }
 
     #[test]

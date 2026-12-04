@@ -60,7 +60,10 @@ fn auth_args(auth: &Auth<String>) -> Vec<String> {
                     "--aws-sigv4 {}",
                     shell_escape(&format!("aws:amz:{region}:{service}"))
                 ),
-                format!("--user {}", shell_escape(&format!("{access_key}:{secret_key}"))),
+                format!(
+                    "--user {}",
+                    shell_escape(&format!("{access_key}:{secret_key}"))
+                ),
             ];
             if !session_token.is_empty() {
                 args.push(header_arg("x-amz-security-token", session_token));
@@ -136,35 +139,37 @@ fn body_args(body: &ResolvedBody<'_>) -> Result<Vec<String>, String> {
                 raw(&graphql_body(query, variables)?)
             }
         }
+        ResolvedBody::UrlEncoded(pairs) => pairs
+            .iter()
+            .filter(|(name, _)| !name.is_empty())
+            // curl encodes only the content, so the name goes encoded.
+            .map(|(name, value)| {
+                format!(
+                    "--data-urlencode {}",
+                    shell_escape(&format!("{}={value}", percent_encode(name)))
+                )
+            })
+            .collect(),
         ResolvedBody::Form(fields) => form_args(fields),
+        // File data lives in the model as base64, with no path on disk, so
+        // the command names the file for the user to fill in.
+        ResolvedBody::Binary { file_name, .. } => vec![format!(
+            "--data-binary {}",
+            shell_escape(&format!("@{}", file_name.unwrap_or("file")))
+        )],
     })
 }
 
-/// Without any file the form goes as `--data-urlencode`, matching how
-/// Rustman sends it.
 fn form_args(fields: &[ResolvedField<'_>]) -> Vec<String> {
-    let multipart = fields
-        .iter()
-        .any(|f| matches!(f.value, FieldValue::File { .. }));
     fields
         .iter()
         .filter(|f| !f.name.is_empty())
         .map(|field| {
-            let (option, spec) = match (&field.value, multipart) {
-                // curl encodes only the content, so the name goes encoded.
-                (FieldValue::Text(text), false) => (
-                    "--data-urlencode",
-                    format!("{}={text}", percent_encode(&field.name)),
-                ),
+            let (option, spec) = match &field.value {
                 // `--form` would read a leading `@` or `<`, or a `;type=`,
                 // as instructions rather than text.
-                (FieldValue::Text(text), true) => {
-                    ("--form-string", format!("{}={text}", field.name))
-                }
-                // File data lives in the model as base64, with no path on
-                // disk, so the command names the file for the user to fill
-                // in, as Postman and Insomnia do.
-                (FieldValue::File { file_name, .. }, _) => (
+                FieldValue::Text(text) => ("--form-string", format!("{}={text}", field.name)),
+                FieldValue::File { file_name, .. } => (
                     "--form",
                     format!("{}=@{}", field.name, file_name.unwrap_or("file")),
                 ),
@@ -243,6 +248,30 @@ mod tests {
         let parsed = crate::curl::parse(&cmd);
         assert_eq!(parsed.form[0].value, "@not-a-file;type=x");
         assert!(!parsed.form[0].is_file);
+    }
+
+    #[test]
+    fn a_text_only_multipart_form_stays_multipart() {
+        let cmd = form(vec![text("name", "rustman")]);
+        assert!(cmd.contains("--form-string name=rustman"), "cmd was: {cmd}");
+        assert!(!cmd.contains("--data-urlencode"));
+    }
+
+    #[test]
+    fn url_encoded_and_binary_bodies_export_their_flags() {
+        let encoded = ResolvedBody::UrlEncoded(vec![("a b".into(), "c d".into())]);
+        let cmd = export(&resolved(Auth::None, encoded)).unwrap();
+        assert!(
+            cmd.contains("--data-urlencode 'a%20b=c d'"),
+            "cmd was: {cmd}"
+        );
+        let binary = ResolvedBody::Binary {
+            file_name: Some("photo.png"),
+            data: None,
+            mime_type: None,
+        };
+        let cmd = export(&resolved(Auth::None, binary)).unwrap();
+        assert!(cmd.contains("--data-binary @photo.png"), "cmd was: {cmd}");
     }
 
     #[test]
@@ -349,7 +378,10 @@ mod tests {
         ResolvedRequest {
             method,
             url: url.into(),
-            query: query.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect(),
+            query: query
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
             headers: headers.iter().copied().collect(),
             auth,
             body,
@@ -364,41 +396,136 @@ mod tests {
     fn matrix() -> Vec<(&'static str, ResolvedRequest<'static>)> {
         let none = || Auth::None;
         let get = |url, query: &[(&str, &str)], headers: &[(&str, &str)]| {
-            request(HttpMethod::Get, url, query, headers, Auth::None, ResolvedBody::None)
+            request(
+                HttpMethod::Get,
+                url,
+                query,
+                headers,
+                Auth::None,
+                ResolvedBody::None,
+            )
         };
         vec![
             ("get", get("https://x.io/a", &[], &[])),
             (
                 "get with query and headers",
-                get("https://x.io/a", &[("q", "a b"), ("page", "2")], &[("X-Tag", "1"), ("Accept", "application/json")]),
+                get(
+                    "https://x.io/a",
+                    &[("q", "a b"), ("page", "2")],
+                    &[("X-Tag", "1"), ("Accept", "application/json")],
+                ),
             ),
-            ("get with a quote in the query", get("https://x.io/a", &[("q", "it's")], &[])),
-            ("get with a fragment", get("https://x.io/a#top", &[("q", "1")], &[])),
-            ("get with a port", get("http://localhost:3000/a/b", &[], &[])),
+            (
+                "get with a quote in the query",
+                get("https://x.io/a", &[("q", "it's")], &[]),
+            ),
+            (
+                "get with a fragment",
+                get("https://x.io/a#top", &[("q", "1")], &[]),
+            ),
+            (
+                "get with a port",
+                get("http://localhost:3000/a/b", &[], &[]),
+            ),
             (
                 "post json",
-                request(HttpMethod::Post, "https://x.io/a", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":1,\"b\":\"it's\"}")),
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[("Content-Type", "application/json")],
+                    none(),
+                    json("{\"a\":1,\"b\":\"it's\"}"),
+                ),
             ),
             (
                 "post text",
-                request(HttpMethod::Post, "https://x.io/a", &[], &[("Content-Type", "text/plain")], none(), ResolvedBody::Text("hello world".into())),
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[("Content-Type", "text/plain")],
+                    none(),
+                    ResolvedBody::Text("hello world".into()),
+                ),
             ),
             (
                 "put json",
-                request(HttpMethod::Put, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":2}")),
+                request(
+                    HttpMethod::Put,
+                    "https://x.io/a/1",
+                    &[],
+                    &[("Content-Type", "application/json")],
+                    none(),
+                    json("{\"a\":2}"),
+                ),
             ),
             (
                 "patch json",
-                request(HttpMethod::Patch, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"a\":3}")),
+                request(
+                    HttpMethod::Patch,
+                    "https://x.io/a/1",
+                    &[],
+                    &[("Content-Type", "application/json")],
+                    none(),
+                    json("{\"a\":3}"),
+                ),
             ),
             (
                 "delete with a body",
-                request(HttpMethod::Delete, "https://x.io/a/1", &[], &[("Content-Type", "application/json")], none(), json("{\"id\":1}")),
+                request(
+                    HttpMethod::Delete,
+                    "https://x.io/a/1",
+                    &[],
+                    &[("Content-Type", "application/json")],
+                    none(),
+                    json("{\"id\":1}"),
+                ),
             ),
-            ("delete", request(HttpMethod::Delete, "https://x.io/a/1", &[], &[], none(), ResolvedBody::None)),
-            ("head", request(HttpMethod::Head, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
-            ("options", request(HttpMethod::Options, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
-            ("post without a body", request(HttpMethod::Post, "https://x.io/a", &[], &[], none(), ResolvedBody::None)),
+            (
+                "delete",
+                request(
+                    HttpMethod::Delete,
+                    "https://x.io/a/1",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::None,
+                ),
+            ),
+            (
+                "head",
+                request(
+                    HttpMethod::Head,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::None,
+                ),
+            ),
+            (
+                "options",
+                request(
+                    HttpMethod::Options,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::None,
+                ),
+            ),
+            (
+                "post without a body",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::None,
+                ),
+            ),
             (
                 "urlencoded form",
                 request(
@@ -407,7 +534,36 @@ mod tests {
                     &[],
                     &[],
                     none(),
-                    ResolvedBody::Form(vec![text("name", "a b&c"), text("x", "1")]),
+                    ResolvedBody::UrlEncoded(vec![
+                        ("name".into(), "a b&c".into()),
+                        ("x".into(), "1".into()),
+                    ]),
+                ),
+            ),
+            (
+                "text-only multipart form",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    none(),
+                    ResolvedBody::Form(vec![text("name", "rustman")]),
+                ),
+            ),
+            (
+                "binary file",
+                request(
+                    HttpMethod::Post,
+                    "https://x.io/a",
+                    &[],
+                    &[("Content-Type", "image/png")],
+                    none(),
+                    ResolvedBody::Binary {
+                        file_name: Some("avatar.png"),
+                        data: None,
+                        mime_type: None,
+                    },
                 ),
             ),
             (
@@ -418,7 +574,11 @@ mod tests {
                     &[],
                     &[],
                     none(),
-                    ResolvedBody::Form(vec![text("name", "rustman"), text("note", "@not-a-file"), file("avatar", "avatar.png")]),
+                    ResolvedBody::Form(vec![
+                        text("name", "rustman"),
+                        text("note", "@not-a-file"),
+                        file("avatar", "avatar.png"),
+                    ]),
                 ),
             ),
             (
@@ -429,12 +589,24 @@ mod tests {
                     &[],
                     &[],
                     none(),
-                    ResolvedBody::GraphQl { query: "{ me { id } }".into(), variables: "{\"id\": 1}".into() },
+                    ResolvedBody::GraphQl {
+                        query: "{ me { id } }".into(),
+                        variables: "{\"id\": 1}".into(),
+                    },
                 ),
             ),
             (
                 "bearer",
-                request(HttpMethod::Get, "https://x.io/a", &[], &[], Auth::Bearer { token: "tok".into() }, ResolvedBody::None),
+                request(
+                    HttpMethod::Get,
+                    "https://x.io/a",
+                    &[],
+                    &[],
+                    Auth::Bearer {
+                        token: "tok".into(),
+                    },
+                    ResolvedBody::None,
+                ),
             ),
             (
                 "api key in a header",
@@ -443,7 +615,11 @@ mod tests {
                     "https://x.io/a",
                     &[],
                     &[],
-                    Auth::ApiKey { name: "X-Key".into(), value: "k".into(), location: ApiKeyLocation::Header },
+                    Auth::ApiKey {
+                        name: "X-Key".into(),
+                        value: "k".into(),
+                        location: ApiKeyLocation::Header,
+                    },
                     ResolvedBody::None,
                 ),
             ),
@@ -454,7 +630,11 @@ mod tests {
                     "https://x.io/a",
                     &[("q", "1")],
                     &[],
-                    Auth::ApiKey { name: "key".into(), value: "k".into(), location: ApiKeyLocation::Query },
+                    Auth::ApiKey {
+                        name: "key".into(),
+                        value: "k".into(),
+                        location: ApiKeyLocation::Query,
+                    },
                     ResolvedBody::None,
                 ),
             ),
@@ -479,24 +659,51 @@ mod tests {
             let method = parsed.method.as_deref().unwrap_or(default_method);
             assert_eq!(method, req.method.as_str(), "{name}\n{cmd}");
 
-            assert_eq!(parsed.url.as_deref(), Some(req.full_url().as_str()), "{name}\n{cmd}");
+            assert_eq!(
+                parsed.url.as_deref(),
+                Some(req.full_url().as_str()),
+                "{name}\n{cmd}"
+            );
 
             let sent: Vec<(&str, &str)> = req.headers.iter().collect();
             let mut read: Vec<(&str, &str)> = parsed.header.iter().collect();
             if let Auth::Bearer { token } = &req.auth {
-                assert_eq!(read.remove(0), ("Authorization", format!("Bearer {token}").as_str()), "{name}");
+                assert_eq!(
+                    read.remove(0),
+                    ("Authorization", format!("Bearer {token}").as_str()),
+                    "{name}"
+                );
             }
-            if let Auth::ApiKey { name: key, value, location: ApiKeyLocation::Header } = &req.auth {
+            if let Auth::ApiKey {
+                name: key,
+                value,
+                location: ApiKeyLocation::Header,
+            } = &req.auth
+            {
                 assert_eq!(read.remove(0), (key.as_str(), value.as_str()), "{name}");
             }
-            if let ResolvedBody::Form(fields) = &req.body
-                && !fields.is_empty()
-                && !fields.iter().any(|f| matches!(f.value, FieldValue::File { .. }))
+            if let ResolvedBody::UrlEncoded(pairs) = &req.body
+                && !pairs.is_empty()
             {
-                let implied = read.iter().position(|h| h.0.eq_ignore_ascii_case("content-type"));
-                assert_eq!(implied.map(|i| read.remove(i).1), Some("application/x-www-form-urlencoded"), "{name}");
+                let implied = read
+                    .iter()
+                    .position(|h| h.0.eq_ignore_ascii_case("content-type"));
+                assert_eq!(
+                    implied.map(|i| read.remove(i).1),
+                    Some("application/x-www-form-urlencoded"),
+                    "{name}"
+                );
             }
-            let read: Vec<(&str, &str)> = read.into_iter().map(|(k, v)| if v.is_empty() { (k.trim_end_matches(';'), v) } else { (k, v) }).collect();
+            let read: Vec<(&str, &str)> = read
+                .into_iter()
+                .map(|(k, v)| {
+                    if v.is_empty() {
+                        (k.trim_end_matches(';'), v)
+                    } else {
+                        (k, v)
+                    }
+                })
+                .collect();
             assert_eq!(read, sent, "{name}\n{cmd}");
 
             match &req.body {
@@ -504,17 +711,37 @@ mod tests {
                     assert_eq!(parsed.body.as_deref(), Some(text.as_str()), "{name}");
                 }
                 ResolvedBody::GraphQl { .. } => {
-                    assert_eq!(parsed.body.as_deref(), Some(req.body.sent_text().as_str()), "{name}");
-                }
-                ResolvedBody::Form(fields) if fields.iter().any(|f| matches!(f.value, FieldValue::File { .. })) => {
-                    assert_eq!(parsed.form.len(), fields.len(), "{name}\n{cmd}");
-                    assert!(parsed.form.iter().any(|f| f.is_file && f.value == "avatar.png"), "{name}");
+                    assert_eq!(
+                        parsed.body.as_deref(),
+                        Some(req.body.sent_text().as_str()),
+                        "{name}"
+                    );
                 }
                 ResolvedBody::Form(fields) => {
-                    let body = parsed.body.as_deref().unwrap_or_default();
-                    assert_eq!(body.split('&').count(), fields.len(), "{name}\n{cmd}");
+                    assert_eq!(parsed.form.len(), fields.len(), "{name}\n{cmd}");
+                    if fields
+                        .iter()
+                        .any(|f| matches!(f.value, FieldValue::File { .. }))
+                    {
+                        assert!(
+                            parsed
+                                .form
+                                .iter()
+                                .any(|f| f.is_file && f.value == "avatar.png"),
+                            "{name}"
+                        );
+                    }
                 }
-                ResolvedBody::None => assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}"),
+                ResolvedBody::UrlEncoded(pairs) => {
+                    let body = parsed.body.as_deref().unwrap_or_default();
+                    assert_eq!(body.split('&').count(), pairs.len(), "{name}\n{cmd}");
+                }
+                ResolvedBody::Binary { file_name, .. } => {
+                    assert_eq!(parsed.binary_file.as_deref(), *file_name, "{name}\n{cmd}");
+                }
+                ResolvedBody::None => {
+                    assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}")
+                }
             }
         }
     }
@@ -524,9 +751,14 @@ mod tests {
     fn matrix_output() -> String {
         matrix()
             .into_iter()
-            .map(|(name, req)| format!("### {name}
+            .map(|(name, req)| {
+                format!(
+                    "### {name}
 {}
-", export(&req).unwrap()))
+",
+                    export(&req).unwrap()
+                )
+            })
             .collect()
     }
 
@@ -537,15 +769,30 @@ mod tests {
         if std::env::var_os("RUSTMAN_BLESS").is_some() && std::env::var_os("CI").is_none() {
             std::fs::write(&path, &actual).unwrap();
         }
-        let expected = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-        assert_eq!(actual, expected, "the exported commands changed; rerun with RUSTMAN_BLESS=1 only for an intended change");
+        let expected = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            actual, expected,
+            "the exported commands changed; rerun with RUSTMAN_BLESS=1 only for an intended change"
+        );
     }
 
     #[test]
     fn a_head_request_uses_head_not_request_head() {
-        let req = request(HttpMethod::Head, "https://x.io/a", &[], &[], Auth::None, ResolvedBody::None);
+        let req = request(
+            HttpMethod::Head,
+            "https://x.io/a",
+            &[],
+            &[],
+            Auth::None,
+            ResolvedBody::None,
+        );
         let cmd = export(&req).unwrap();
-        assert!(cmd.contains("--head") && !cmd.contains("--request"), "{cmd}");
+        assert!(
+            cmd.contains("--head") && !cmd.contains("--request"),
+            "{cmd}"
+        );
     }
 
     #[test]

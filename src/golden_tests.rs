@@ -313,6 +313,19 @@ fn saved_request_full_golden_matches_serializer() {
     );
 }
 
+/// Before E1 a form body was sent multipart only when an enabled row held a
+/// file; requests saved then must still send the same encoding.
+#[test]
+fn pre_e1_form_requests_keep_the_encoding_they_were_sent_with() {
+    let reqs: Vec<SavedRequest> = decode("legacy/saved_request_variants_2026_12_e1.json");
+    let upload = reqs.iter().find(|r| r.id == "req-patch").unwrap();
+    assert_eq!(upload.body_type, BodyType::FormData);
+    assert_eq!(Request::from(upload.clone()).body.kind, crate::domain::model::BodyKind::UrlEncoded);
+    let mut with_file = upload.clone();
+    with_file.form_data_fields[1].enabled = true;
+    assert_eq!(Request::from(with_file).body.kind, crate::domain::model::BodyKind::Form);
+}
+
 #[test]
 fn saved_request_variants_golden_reads_back() {
     let name = "saved_request_variants.json";
@@ -415,7 +428,8 @@ fn every_saved_request() -> Vec<SavedRequest> {
 
 #[test]
 fn the_request_model_converts_losslessly() {
-    for saved in every_saved_request() {
+    for mut saved in every_saved_request() {
+        saved.body_type = saved.body_type.resolve_legacy(&saved.form_data_fields);
         let model = Request::from(saved.clone());
         assert_json_eq(&saved.id, &as_written(&saved), &as_written(&model));
         assert_json_eq(
@@ -659,7 +673,7 @@ fn postman_export_golden_imports() {
     assert_eq!(full.body_type, BodyType::GraphQL);
     assert_eq!(full.graphql_variables, "{\n  \"id\": \"42\"\n}");
     let upload = &products.requests[1];
-    assert_eq!(upload.body_type, BodyType::FormData);
+    assert_eq!(upload.body_type, BodyType::Multipart);
     let fields: Vec<(&str, &FormFieldType)> = upload
         .form_data_fields
         .iter()
@@ -735,6 +749,10 @@ fn legacy_git_collection_with_secrets_keeps_them() {
         stack.extend(group.groups.iter_mut());
     }
     for request in requests {
+        request.binary_file = Default::default();
+        if request.body_type == BodyType::Multipart {
+            request.body_type = BodyType::FormData;
+        }
         if let Some((_, pre, test)) = legacy_scripts.iter().find(|(id, _, _)| *id == request.id) {
             request.pre_request_script.clone_from(pre);
             request.test_script.clone_from(test);

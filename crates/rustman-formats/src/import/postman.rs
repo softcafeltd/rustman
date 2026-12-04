@@ -9,14 +9,14 @@ use rustman_core::domain::{
     model::{AuthKind, AuthSettings as RequestAuth},
     oauth2::{DEFAULT_HEADER_PREFIX, OAuth2Auth, OAuth2Grant},
     passthrough::Passthrough,
-    variable::{Variable, VariableKind},
     request::{
-        ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
-        reconcile_url_params,
+        ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, FormFieldType, HttpMethod,
+        KeyValue, reconcile_url_params,
     },
+    variable::{Variable, VariableKind},
 };
-use rustman_core::script_chain::{Listen, event_script, events_json};
 use rustman_core::example::{MAX_EXAMPLES_PER_REQUEST, SavedExample, push_example};
+use rustman_core::script_chain::{Listen, event_script, events_json};
 use rustman_core::text::is_json_document;
 
 use super::{ExportOptions, ImportOutcome};
@@ -323,6 +323,13 @@ struct PostmanBody {
     formdata: Option<Vec<PostmanFormField>>,
     urlencoded: Option<Vec<PostmanParam>>,
     graphql: Option<PostmanGraphQl>,
+    file: Option<PostmanBodyFile>,
+}
+
+/// A `file` body: the path of the file Postman sends as the whole body.
+#[derive(Deserialize)]
+struct PostmanBodyFile {
+    src: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -511,7 +518,10 @@ fn example_from_postman(entry: &Value) -> Option<SavedExample> {
         .flatten()
         .filter_map(|header| {
             let key = header.get("key")?.as_str()?;
-            let value = header.get("value").and_then(Value::as_str).unwrap_or_default();
+            let value = header
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             Some((key.to_owned(), value.to_owned()))
         })
         .collect();
@@ -667,6 +677,12 @@ impl Importer {
             .map(|h| key_value(&h.key, &h.value, h.disabled, h.description.as_ref()))
             .collect();
         ImportedBody::from_postman(r.body.as_ref()).apply_to(&mut req);
+        if req.body_type == BodyType::Binary {
+            self.warnings.push(format!(
+                "\"{}\" sends a file as its body; pick the file again before sending",
+                item.name
+            ));
+        }
         match self.auth(r.auth.as_ref(), &item.name) {
             Some(auth) => req.apply_auth(auth),
             None => req.auth_type = AuthType::Inherit,
@@ -811,7 +827,12 @@ fn formdata_field(f: &PostmanFormField) -> FormField {
         },
         file_name: if file { f.file_name() } else { None },
         mime_type: f.content_type.clone(),
-        ..form_field(&f.key, f.value.as_deref(), f.disabled, f.description.as_ref())
+        ..form_field(
+            &f.key,
+            f.value.as_deref(),
+            f.disabled,
+            f.description.as_ref(),
+        )
     }
 }
 
@@ -821,6 +842,7 @@ struct ImportedBody {
     text: String,
     graphql_variables: String,
     form_fields: Vec<FormField>,
+    binary_file: BinaryFile,
 }
 
 impl ImportedBody {
@@ -830,13 +852,14 @@ impl ImportedBody {
             text,
             graphql_variables: String::new(),
             form_fields: Vec::new(),
+            binary_file: BinaryFile::default(),
         }
     }
 
-    fn form(form_fields: Vec<FormField>) -> Self {
+    fn form(body_type: BodyType, form_fields: Vec<FormField>) -> Self {
         Self {
             form_fields,
-            ..Self::new(BodyType::FormData, String::new())
+            ..Self::new(body_type, String::new())
         }
     }
 
@@ -855,17 +878,33 @@ impl ImportedBody {
                 Self::new(raw_body_type(language, &text), text)
             }
             Some("graphql") => Self::graphql(body.graphql.as_ref()),
-            Some("formdata") => {
-                Self::form(body.formdata.iter().flatten().map(formdata_field).collect())
-            }
-            // Rustman sends a form without file fields as
-            // application/x-www-form-urlencoded, so this keeps the request as is.
+            Some("formdata") => Self::form(
+                BodyType::Multipart,
+                body.formdata.iter().flatten().map(formdata_field).collect(),
+            ),
+            Some("file") => Self {
+                binary_file: BinaryFile {
+                    file_name: body
+                        .file
+                        .as_ref()
+                        .and_then(|f| f.src.clone())
+                        .filter(|src| !src.is_empty()),
+                    ..BinaryFile::default()
+                },
+                ..Self::new(BodyType::Binary, String::new())
+            },
             Some("urlencoded") => Self::form(
+                BodyType::UrlEncoded,
                 body.urlencoded
                     .iter()
                     .flatten()
                     .map(|p| {
-                        form_field(&p.key, p.value.as_deref(), p.disabled, p.description.as_ref())
+                        form_field(
+                            &p.key,
+                            p.value.as_deref(),
+                            p.disabled,
+                            p.description.as_ref(),
+                        )
                     })
                     .collect(),
             ),
@@ -895,21 +934,21 @@ impl ImportedBody {
         req.body = self.text;
         req.graphql_variables = self.graphql_variables;
         req.form_data_fields = self.form_fields;
+        req.binary_file = self.binary_file;
     }
 }
 
-/// A raw body's type from Postman's `language`. Every language but `json`
-/// (text, xml, html, javascript) is text Rustman sends as is. Older exports
-/// have no language, so then the text itself decides.
+/// A raw body's type from Postman's `language`. Older exports have no
+/// language, so then the text itself decides between JSON and text.
 fn raw_body_type(language: Option<&str>, text: &str) -> BodyType {
-    let is_json = match language {
-        Some(language) => language == "json",
-        None => is_json_document(text),
-    };
-    if is_json {
-        BodyType::Json
-    } else {
-        BodyType::Text
+    match language {
+        Some("json") => BodyType::Json,
+        Some("xml") => BodyType::Xml,
+        Some("html") => BodyType::Html,
+        Some("javascript") => BodyType::JavaScript,
+        Some(_) => BodyType::Text,
+        None if is_json_document(text) => BodyType::Json,
+        None => BodyType::Text,
     }
 }
 
@@ -1087,13 +1126,20 @@ pub fn export(imported: &ImportedCollection, options: ExportOptions) -> String {
     root.insert("info".to_owned(), Value::Object(info));
     root.insert(
         "item".to_owned(),
-        Value::Array(export_items(&imported.groups, &imported.requests, passthrough)),
+        Value::Array(export_items(
+            &imported.groups,
+            &imported.requests,
+            passthrough,
+        )),
     );
     if !matches!(collection.auth.active, AuthKind::None | AuthKind::Inherit) {
         root.insert("auth".to_owned(), export_auth(&collection.auth));
     }
     if !collection.variables.is_empty() {
-        root.insert("variable".to_owned(), Value::Array(export_variables(&collection.variables)));
+        root.insert(
+            "variable".to_owned(),
+            Value::Array(export_variables(&collection.variables)),
+        );
     }
     add_missing(&mut root, &passthrough.root);
 
@@ -1202,8 +1248,11 @@ fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
         if req.test_script.trim().is_empty() {
             generated
         } else {
-            format!("{}
-{generated}", req.test_script)
+            format!(
+                "{}
+{generated}",
+                req.test_script
+            )
         }
     };
     let mut events = events_json(&req.pre_request_script, &test_script);
@@ -1286,7 +1335,22 @@ fn export_body(req: &SavedRequest) -> Value {
     match req.body_type {
         BodyType::Json => raw_body(&req.body, "json"),
         BodyType::Text => raw_body(&req.body, "text"),
-        BodyType::FormData => export_form(&req.form_data_fields),
+        BodyType::Xml => raw_body(&req.body, "xml"),
+        BodyType::Html => raw_body(&req.body, "html"),
+        BodyType::JavaScript => raw_body(&req.body, "javascript"),
+        BodyType::UrlEncoded => export_urlencoded(&req.form_data_fields),
+        BodyType::Multipart => export_form(&req.form_data_fields),
+        BodyType::FormData => match req.body_type.clone().resolve_legacy(&req.form_data_fields) {
+            BodyType::UrlEncoded => export_urlencoded(&req.form_data_fields),
+            _ => export_form(&req.form_data_fields),
+        },
+        BodyType::Binary => {
+            let mut file = Map::new();
+            if let Some(name) = &req.binary_file.file_name {
+                file.insert("src".to_owned(), json!(name));
+            }
+            json!({ "mode": "file", "file": file })
+        }
         BodyType::GraphQL => json!({
             "mode": "graphql",
             "graphql": {
@@ -1306,17 +1370,18 @@ fn raw_body(text: &str, language: &str) -> Value {
     })
 }
 
-/// A form with no file field goes out as `urlencoded`, which is how Rustman
-/// sends it. Any file field, even a disabled one, makes it `formdata`, since
-/// `urlencoded` has no way to keep that field.
+/// URL-encoded rows. File fields have no place in `urlencoded` and are
+/// never sent with it, so they are left out.
+fn export_urlencoded(fields: &[FormField]) -> Value {
+    let rows: Vec<Value> = fields
+        .iter()
+        .filter(|f| f.field_type == FormFieldType::Text)
+        .map(|f| Value::Object(form_field_json(f)))
+        .collect();
+    json!({ "mode": "urlencoded", "urlencoded": rows })
+}
+
 fn export_form(fields: &[FormField]) -> Value {
-    if !fields.iter().any(|f| f.field_type == FormFieldType::File) {
-        let rows: Vec<Value> = fields
-            .iter()
-            .map(|f| Value::Object(form_field_json(f)))
-            .collect();
-        return json!({ "mode": "urlencoded", "urlencoded": rows });
-    }
     let rows: Vec<Value> = fields
         .iter()
         .map(|f| {
@@ -1554,7 +1619,10 @@ mod import_export_tests {
         let back = round_trip(req.clone());
         assert_eq!(back.examples.len(), 1);
         let (a, b) = (&req.examples[0], &back.examples[0]);
-        assert_eq!((&a.name, a.status, &a.status_text, &a.headers, &a.body), (&b.name, b.status, &b.status_text, &b.headers, &b.body));
+        assert_eq!(
+            (&a.name, a.status, &a.status_text, &a.headers, &a.body),
+            (&b.name, b.status, &b.status_text, &b.headers, &b.body)
+        );
 
         let hostile = r#"{"info":{"name":"x","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
             "item":[{"name":"r","request":{"method":"GET","url":"http://x"},
@@ -1562,9 +1630,17 @@ mod import_export_tests {
         let outcome = import(hostile).expect("imports");
         let imported = &outcome.collections[0].requests[0];
         let stored = serde_json::to_string(&imported.examples).unwrap();
-        assert!(!stored.contains("topsecret") && !stored.contains("abc"), "{stored}");
+        assert!(
+            !stored.contains("topsecret") && !stored.contains("abc"),
+            "{stored}"
+        );
         assert_eq!(imported.examples.len(), 1);
-        assert!(outcome.warnings.iter().any(|w| w.contains("1 saved response(s) were skipped")));
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|w| w.contains("1 saved response(s) were skipped"))
+        );
     }
 
     #[test]
@@ -1677,7 +1753,7 @@ mod import_export_tests {
         );
 
         let upload = request(&ic, "Upload product image");
-        assert_eq!(upload.body_type, BodyType::FormData);
+        assert_eq!(upload.body_type, BodyType::Multipart);
         let fields: Vec<(&str, &str, &FormFieldType, bool)> = upload
             .form_data_fields
             .iter()
@@ -1782,7 +1858,7 @@ mod import_export_tests {
         );
 
         let upload = request(&ic, "Upload avatar");
-        assert_eq!(upload.body_type, BodyType::FormData);
+        assert_eq!(upload.body_type, BodyType::Multipart);
         let types: Vec<(&str, &FormFieldType, bool)> = upload
             .form_data_fields
             .iter()
@@ -1833,7 +1909,7 @@ mod import_export_tests {
             assert_eq!(got.body_type, want.body_type, "{}", want.name);
             // Only the active body is exported, so form fields only travel
             // with form-data requests.
-            if want.body_type == BodyType::FormData {
+            if matches!(want.body_type, BodyType::Multipart | BodyType::UrlEncoded) {
                 assert_eq!(form_rows(got), form_rows(want), "{}", want.name);
             }
         }
@@ -2463,10 +2539,16 @@ mod import_export_tests {
     #[test]
     fn raw_body_type_follows_the_language_then_the_text() {
         assert_eq!(raw_body_type(Some("json"), "{{payload}}"), BodyType::Json);
-        for language in ["text", "xml", "html", "javascript"] {
+        for (language, expected) in [
+            ("text", BodyType::Text),
+            ("xml", BodyType::Xml),
+            ("html", BodyType::Html),
+            ("javascript", BodyType::JavaScript),
+            ("graphql", BodyType::Text),
+        ] {
             assert_eq!(
                 raw_body_type(Some(language), "{\"a\": 1}"),
-                BodyType::Text,
+                expected,
                 "{language}"
             );
         }
@@ -2480,7 +2562,7 @@ mod import_export_tests {
     fn urlencoded_bodies_import_as_text_form_fields() {
         let ic = storefront();
         let refresh = request(&ic, "Refresh token");
-        assert_eq!(refresh.body_type, BodyType::FormData);
+        assert_eq!(refresh.body_type, BodyType::UrlEncoded);
         assert_eq!(
             form_rows(refresh),
             [
@@ -2501,10 +2583,10 @@ mod import_export_tests {
     }
 
     #[test]
-    fn forms_without_file_fields_round_trip_as_urlencoded() {
+    fn url_encoded_forms_round_trip_as_urlencoded() {
         let mut login = blank_request("req-login", "Log in");
         login.method = HttpMethod::Post;
-        login.body_type = BodyType::FormData;
+        login.body_type = BodyType::UrlEncoded;
         let text_field = form_fields().remove(0);
         let mut off = text_field.clone();
         off.key = "remember".into();
@@ -2516,8 +2598,52 @@ mod import_export_tests {
         assert_eq!(exported["item"][0]["request"]["body"]["mode"], "urlencoded");
 
         let got = round_trip(login.clone());
-        assert_eq!(got.body_type, BodyType::FormData);
+        assert_eq!(got.body_type, BodyType::UrlEncoded);
         assert_eq!(form_rows(&got), form_rows(&login));
+    }
+
+    #[test]
+    fn a_text_only_multipart_form_round_trips_as_formdata() {
+        let mut upload = blank_request("req-upload", "Upload");
+        upload.method = HttpMethod::Post;
+        upload.body_type = BodyType::Multipart;
+        upload.form_data_fields = vec![form_fields().remove(0)];
+
+        let exported: Value =
+            serde_json::from_str(&export(&collection_of(upload.clone()), WITH_SECRETS)).unwrap();
+        assert_eq!(exported["item"][0]["request"]["body"]["mode"], "formdata");
+        assert_eq!(round_trip(upload).body_type, BodyType::Multipart);
+    }
+
+    #[test]
+    fn a_binary_body_round_trips_by_file_name_and_xml_keeps_its_language() {
+        let mut blob = blank_request("req-blob", "Blob");
+        blob.method = HttpMethod::Post;
+        blob.body_type = BodyType::Binary;
+        blob.binary_file.file_name = Some("photo.png".into());
+        let exported: Value =
+            serde_json::from_str(&export(&collection_of(blob.clone()), WITH_SECRETS)).unwrap();
+        assert_eq!(exported["item"][0]["request"]["body"]["mode"], "file");
+        assert_eq!(
+            exported["item"][0]["request"]["body"]["file"]["src"],
+            "photo.png"
+        );
+        let got = round_trip(blob);
+        assert_eq!(got.body_type, BodyType::Binary);
+        assert_eq!(got.binary_file.file_name.as_deref(), Some("photo.png"));
+        assert_eq!(got.binary_file.file_data, None);
+
+        let mut xml = blank_request("req-xml", "Xml");
+        xml.method = HttpMethod::Post;
+        xml.body_type = BodyType::Xml;
+        xml.body = "<a/>".into();
+        let exported: Value =
+            serde_json::from_str(&export(&collection_of(xml.clone()), WITH_SECRETS)).unwrap();
+        assert_eq!(
+            exported["item"][0]["request"]["body"]["options"]["raw"]["language"],
+            "xml"
+        );
+        assert_eq!(round_trip(xml).body_type, BodyType::Xml);
     }
 
     #[test]
@@ -2654,24 +2780,37 @@ mod import_export_tests {
         let ic = &outcome.collections[0];
         let kept = &ic.collection.passthrough;
         assert!(kept.root.contains_key("event"));
-        assert_eq!(kept.info["description"], "Orders service, staging and production.");
+        assert_eq!(
+            kept.info["description"],
+            "Orders service, staging and production."
+        );
         assert!(!kept.info.contains_key("schema") && !kept.info.contains_key("_postman_id"));
 
         let folder = &ic.groups[0];
         let folder_kept = kept.item(&folder.id).expect("the folder keeps its fields");
         assert!(folder_kept.contains_key("event") && folder_kept.contains_key("variable"));
 
-        let get = folder.requests.iter().find(|r| r.name == "Get order").unwrap();
+        let get = folder
+            .requests
+            .iter()
+            .find(|r| r.name == "Get order")
+            .unwrap();
         let get_kept = kept.item(&get.id).expect("the request keeps its fields");
         for key in ["protocolProfileBehavior", "id"] {
             assert!(get_kept.contains_key(key), "{key}");
         }
-        assert!(!get_kept.contains_key("response"), "saved responses became examples");
+        assert!(
+            !get_kept.contains_key("response"),
+            "saved responses became examples"
+        );
         assert_eq!(get.examples.len(), 1);
         assert_eq!(get.examples[0].name, "Found");
         assert_eq!(get.examples[0].status, 200);
         assert_eq!(get.examples[0].body, "{\"id\": 42}");
-        assert!(!get_kept.contains_key("event"), "the request's script moved to its own field");
+        assert!(
+            !get_kept.contains_key("event"),
+            "the request's script moved to its own field"
+        );
         assert_eq!(
             get.test_script,
             "const body = pm.response.json();
@@ -2679,8 +2818,15 @@ pm.environment.set('last_order', body.id);"
         );
         assert_eq!(get_kept["request"]["description"], "Fetch one order");
 
-        let create = folder.requests.iter().find(|r| r.name == "Create order").unwrap();
-        assert!(kept.item(&create.id).is_none(), "a request with nothing extra keeps nothing");
+        let create = folder
+            .requests
+            .iter()
+            .find(|r| r.name == "Create order")
+            .unwrap();
+        assert!(
+            kept.item(&create.id).is_none(),
+            "a request with nothing extra keeps nothing"
+        );
 
         assert_eq!(
             outcome.warnings,
@@ -2692,10 +2838,14 @@ pm.environment.set('last_order', body.id);"
     fn exporting_an_import_writes_back_what_was_kept() {
         let (text, outcome) = scripted();
         let original: Value = serde_json::from_str(&text).unwrap();
-        let exported: Value = serde_json::from_str(&export(&outcome.collections[0], WITH_SECRETS)).unwrap();
+        let exported: Value =
+            serde_json::from_str(&export(&outcome.collections[0], WITH_SECRETS)).unwrap();
 
         assert_eq!(exported["info"]["name"], "Orders API");
-        assert_eq!(exported["info"]["description"], original["info"]["description"]);
+        assert_eq!(
+            exported["info"]["description"],
+            original["info"]["description"]
+        );
         assert_eq!(exported["info"]["version"], original["info"]["version"]);
         assert_eq!(exported["event"], original["event"]);
         assert_eq!(
@@ -2708,16 +2858,25 @@ pm.environment.set('last_order', body.id);"
         );
 
         let (before, after) = (&original["item"], &exported["item"]);
-        let (orders_before, orders_after) = (find_item(before, "Orders").unwrap(), find_item(after, "Orders").unwrap());
+        let (orders_before, orders_after) = (
+            find_item(before, "Orders").unwrap(),
+            find_item(after, "Orders").unwrap(),
+        );
         for key in ["description", "event", "variable"] {
             assert_eq!(orders_after[key], orders_before[key], "folder {key}");
         }
-        let (get_before, get_after) = (find_item(before, "Get order").unwrap(), find_item(after, "Get order").unwrap());
+        let (get_before, get_after) = (
+            find_item(before, "Get order").unwrap(),
+            find_item(after, "Get order").unwrap(),
+        );
         for key in ["id", "event", "protocolProfileBehavior"] {
             assert_eq!(get_after[key], get_before[key], "request {key}");
         }
         for key in ["name", "status", "code", "header", "body"] {
-            assert_eq!(get_after["response"][0][key], get_before["response"][0][key], "response {key}");
+            assert_eq!(
+                get_after["response"][0][key], get_before["response"][0][key],
+                "response {key}"
+            );
         }
         assert_eq!(get_after["request"]["description"], "Fetch one order");
         assert_eq!(get_after["request"]["method"], "GET");
@@ -2730,7 +2889,10 @@ pm.environment.set('last_order', body.id);"
         let once = export(&outcome.collections[0], WITH_SECRETS);
         let again = import(&once).expect("the export imports");
         let twice = export(&again.collections[0], WITH_SECRETS);
-        let (once, twice): (Value, Value) = (serde_json::from_str(&once).unwrap(), serde_json::from_str(&twice).unwrap());
+        let (once, twice): (Value, Value) = (
+            serde_json::from_str(&once).unwrap(),
+            serde_json::from_str(&twice).unwrap(),
+        );
         assert_eq!(strip_ids(once), strip_ids(twice));
     }
 
@@ -2798,7 +2960,10 @@ pm.environment.set('last_order', body.id);"
     fn url_path_variables_import_with_their_values_and_descriptions() {
         let ic = import_one(PATHED);
         let get = request(&ic, "Get image");
-        assert_eq!(kvs(&get.path_variables), [("id", "17", true), ("image", "3", true)]);
+        assert_eq!(
+            kvs(&get.path_variables),
+            [("id", "17", true), ("image", "3", true)]
+        );
         assert_eq!(get.path_variables[0].description, "Product id");
         assert_eq!(get.url, "{{base_url}}/products/:id/images/:image");
     }
@@ -2838,7 +3003,14 @@ pm.environment.set('last_order', body.id);"
         }"#;
         let ic = import_one(text);
         let kinds: Vec<_> = ic.collection.variables.iter().map(|v| v.kind).collect();
-        assert_eq!(kinds, [VariableKind::Default, VariableKind::Secret, VariableKind::Default]);
+        assert_eq!(
+            kinds,
+            [
+                VariableKind::Default,
+                VariableKind::Secret,
+                VariableKind::Default
+            ]
+        );
 
         let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
         assert_eq!(
@@ -2858,10 +3030,16 @@ pm.environment.set('last_order', body.id);"
         );
         ic.collection.variables[0].current = Some("mine".into());
         let exported: Value = serde_json::from_str(&export(&ic, ExportOptions::default())).unwrap();
-        assert_eq!(exported["variable"], json!([{"key": "token", "value": "", "type": "secret"}]));
+        assert_eq!(
+            exported["variable"],
+            json!([{"key": "token", "value": "", "type": "secret"}])
+        );
         assert!(!exported.to_string().contains("mine"));
         let with_secrets: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
-        assert!(!with_secrets.to_string().contains("mine"), "Postman has no current value to write");
+        assert!(
+            !with_secrets.to_string().contains("mine"),
+            "Postman has no current value to write"
+        );
     }
 
     #[test]
@@ -2877,8 +3055,14 @@ pm.environment.set('last_order', body.id);"
         assert_eq!(upload["body"]["formdata"][1]["description"], "The image");
 
         let again = import_one(&once);
-        assert_eq!(request(&again, "Search").params[0].description, "Search text");
-        assert_eq!(request(&again, "Upload").form_data_fields[0].description, "Free text");
+        assert_eq!(
+            request(&again, "Search").params[0].description,
+            "Search text"
+        );
+        assert_eq!(
+            request(&again, "Upload").form_data_fields[0].description,
+            "Free text"
+        );
     }
 
     #[test]
@@ -2907,7 +3091,10 @@ pm.environment.set('last_order', body.id);"
         ic.groups[0].requests.retain(|r| r.name != "Get order");
         let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
         assert!(find_item(&exported["item"], "Get order").is_none());
-        assert!(!exported.to_string().contains("Found"), "its saved example went with it");
+        assert!(
+            !exported.to_string().contains("Found"),
+            "its saved example went with it"
+        );
     }
 
     #[test]

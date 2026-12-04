@@ -584,6 +584,24 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 },
             );
         }
+        RequestMsg::BinaryPickFile => {
+            let tab_id = tab.id.clone();
+            return Task::perform(
+                async move {
+                    let file = rfd::AsyncFileDialog::new().set_title("Select file").pick_file().await?;
+                    Some(read_upload(file.path()).await)
+                },
+                move |picked| match picked {
+                    Some(file) => Message::Request(RequestMsg::FormFieldFilePicked {
+                        tab_id,
+                        field_id: BINARY_BODY_FIELD.to_owned(),
+                        pasted_path: None,
+                        file,
+                    }),
+                    None => Message::App(AppMsg::Noop),
+                },
+            );
+        }
         RequestMsg::FormFieldFilePicked { tab_id, field_id, pasted_path, file } => {
             attach_upload(state, &tab_id, &field_id, pasted_path, file);
         }
@@ -1492,7 +1510,7 @@ mod command_import_tests {
         tab.graphql_variables_editor = crate::state::tabs::make_code_editor("{\"v\":1}", "json");
 
         let _ = handle(&mut state, RequestMsg::ImportCurl("curl https://new.io -F a=b".into()));
-        assert_eq!(state.tabs.active_tab().body_type, BodyType::FormData);
+        assert_eq!(state.tabs.active_tab().body_type, BodyType::Multipart);
 
         let _ = handle(&mut state, RequestMsg::Undo);
         let tab = state.tabs.active_tab();
@@ -1505,7 +1523,7 @@ mod command_import_tests {
         let _ = handle(&mut state, RequestMsg::Redo);
         let tab = state.tabs.active_tab();
         assert_eq!(tab.url, "https://new.io");
-        assert_eq!(tab.body_type, BodyType::FormData);
+        assert_eq!(tab.body_type, BodyType::Multipart);
         assert_eq!(tab.form_fields[0].value, "b");
         assert!(tab.body_editor.content().is_empty());
         assert!(tab.graphql_variables_editor.content().is_empty());
@@ -1905,12 +1923,18 @@ fn attach_upload(
     file: Result<PickedFile, String>,
 ) {
     let Some(tab) = state.tabs.get_mut(tab_id) else { return };
-    let Some(field) = tab.form_fields.iter_mut().find(|f| f.id == field_id) else { return };
+    let (owner, file_name, file_data, mime_type) = if field_id == BINARY_BODY_FIELD {
+        let body = &mut tab.binary_file;
+        ("Body".to_owned(), &mut body.file_name, &mut body.file_data, &mut body.mime_type)
+    } else {
+        let Some(field) = tab.form_fields.iter_mut().find(|f| f.id == field_id) else { return };
+        (format!("Field {}", field.key), &mut field.file_name, &mut field.file_data, &mut field.mime_type)
+    };
     let note = match (file, pasted_path) {
         (Ok(file), None) => {
-            field.mime_type = guess_mime(&file.name);
-            field.file_name = Some(file.name);
-            field.file_data = Some(file.base64);
+            *mime_type = guess_mime(&file.name);
+            *file_name = Some(file.name);
+            *file_data = Some(file.base64);
             tab.modified = true;
             return;
         }
@@ -1920,11 +1944,11 @@ fn attach_upload(
         }
         (Ok(file), Some(path)) => {
             let note = format!("Attached {path} ({}).", human_size(file.size()));
-            field.file_data = Some(file.base64);
+            *file_data = Some(file.base64);
             tab.modified = true;
             note
         }
-        (Err(reason), Some(_)) => format!("Field {}: {reason}. Pick the file again.", field.key),
+        (Err(reason), Some(_)) => format!("{owner}: {reason}. Pick the file again."),
     };
     // A command's files land one by one after its import status: add to it.
     state.status_message = Some(match state.status_message.take() {
@@ -1956,6 +1980,10 @@ struct Applied {
     uploads: Vec<PendingUpload>,
 }
 
+/// Upload target id for the binary body; form field ids are UUIDs, so it
+/// never names a form row.
+const BINARY_BODY_FIELD: &str = "binary-body";
+
 /// A file a `-F field=@path` attaches, read after the command is applied.
 struct PendingUpload {
     field_id: String,
@@ -1986,6 +2014,7 @@ fn apply_parsed_command(
         body,
         cookies,
         form,
+        binary_file,
         mut notes,
     } = parsed;
 
@@ -2007,6 +2036,7 @@ fn apply_parsed_command(
         tab.graphql_variables_editor = make_code_editor("", "json");
         tab.form_fields.clear();
         tab.form_viewers.clear();
+        tab.binary_file = Default::default();
         tab.auth_type = AuthType::None;
         tab.cookie_string.clear();
     }
@@ -2047,7 +2077,7 @@ fn apply_parsed_command(
 
     let mut uploads = Vec::new();
     if !form.is_empty() {
-        tab.body_type = BodyType::FormData;
+        tab.body_type = BodyType::Multipart;
         // Fresh rows, fresh ids: any expanded viewers point at dead rows.
         tab.form_viewers.clear();
         tab.form_fields = form
@@ -2056,7 +2086,24 @@ fn apply_parsed_command(
             .collect();
     }
 
-    let focus = if has_body || !tab.form_fields.is_empty() {
+    let has_binary = binary_file.is_some();
+    if let Some(written) = binary_file {
+        let path = expand_home(&written);
+        let name = path.file_name().map_or_else(|| written.clone(), |n| n.to_string_lossy().into_owned());
+        tab.body_type = BodyType::Binary;
+        tab.binary_file = crate::domain::request::BinaryFile {
+            mime_type: guess_mime(&name),
+            file_name: Some(name),
+            file_data: None,
+        };
+        if path.is_absolute() {
+            uploads.push(PendingUpload { field_id: BINARY_BODY_FIELD.to_owned(), written, path });
+        } else {
+            notes.push(format!("Body: {written} is a relative path; pick the file again."));
+        }
+    }
+
+    let focus = if has_body || has_binary || !tab.form_fields.is_empty() {
         Some(RequestTab::Body)
     } else if has_auth {
         Some(RequestTab::Auth)

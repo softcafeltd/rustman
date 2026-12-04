@@ -1,13 +1,15 @@
 use serde::{Deserialize, Serialize};
 
 use super::model::AuthSettings;
-use crate::checks::Checks;
-use crate::example::SavedExample;
 use super::model::{AwsSigV4Auth, DigestAuth};
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
-use super::request::{ApiKeyLocation, AuthType, BodyType, FormField, HttpMethod, KeyValue};
+use super::request::{
+    ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
+};
 use super::variable::Variable;
+use crate::checks::Checks;
+use crate::example::SavedExample;
 
 fn default_jwt_algo() -> String {
     "HS256".to_owned()
@@ -93,6 +95,8 @@ pub struct SavedRequest {
     pub api_key_value: String,
     pub api_key_location: ApiKeyLocation,
     pub form_data_fields: Vec<FormField>,
+    #[serde(default, skip_serializing_if = "BinaryFile::is_empty")]
+    pub binary_file: BinaryFile,
     pub cookie_string: String,
     pub cookies: Vec<KeyValue>,
     #[serde(default)]
@@ -162,6 +166,7 @@ impl SavedRequest {
             api_key_value: String::new(),
             api_key_location: ApiKeyLocation::Header,
             form_data_fields: Vec::new(),
+            binary_file: BinaryFile::default(),
             cookie_string: String::new(),
             cookies: Vec::new(),
             jwt_secret: String::new(),
@@ -206,7 +211,8 @@ mod checks_serde_tests {
             serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap();
         assert_eq!(via_request.checks, saved.checks);
 
-        let mut old: serde_json::Value = serde_json::to_value(SavedRequest::new_in("c".into(), "r".into())).unwrap();
+        let mut old: serde_json::Value =
+            serde_json::to_value(SavedRequest::new_in("c".into(), "r".into())).unwrap();
         old.as_object_mut().unwrap().remove("checks");
         let loaded: SavedRequest = serde_json::from_value(old).unwrap();
         assert!(loaded.checks.is_empty());
