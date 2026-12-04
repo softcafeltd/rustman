@@ -245,6 +245,10 @@ pub struct SidebarState {
     /// the change came from.
     pub tree_cache: RefCell<TreeCache>,
     pub history_cache: RefCell<HistoryCache>,
+    /// The History panel's filter, as typed.
+    pub history_filter: String,
+    /// A history entry to save once it has opened as a tab.
+    pub history_save_pending: Option<String>,
     pub folder_dialog: Option<FolderDialog>,
     pub variables_dialog: Option<VariablesDialog>,
     pub auth_dialog: Option<AuthDialog>,
@@ -309,6 +313,8 @@ impl Default for SidebarState {
             git_removed_names: HashMap::new(),
             tree_cache: RefCell::default(),
             history_cache: RefCell::default(),
+            history_filter: String::new(),
+            history_save_pending: None,
             folder_dialog: None,
             variables_dialog: None,
             auth_dialog: None,

@@ -29,11 +29,13 @@ struct Key {
     oldest: String,
     today: NaiveDate,
     width_bits: u32,
+    filter: String,
 }
 
 impl Key {
-    fn matches(&self, history: &[HistorySummary], today: NaiveDate, width: f32) -> bool {
-        self.len == history.len()
+    fn matches(&self, history: &[HistorySummary], today: NaiveDate, width: f32, filter: &str) -> bool {
+        self.filter == filter
+            && self.len == history.len()
             && history.first().is_some_and(|e| e.id == self.newest)
             && history.last().is_some_and(|e| e.id == self.oldest)
             && self.today == today
@@ -64,18 +66,34 @@ impl HistoryCache {
     pub fn sync(&mut self, state: &AppState) -> &[Line] {
         let today = Local::now().date_naive();
         let width = state.sidebar_width;
-        if !self.key.as_ref().is_some_and(|k| k.matches(&state.history, today, width)) {
-            self.lines = lines(&state.history, today, width);
+        let filter = state.sidebar.history_filter.trim();
+        if !self.key.as_ref().is_some_and(|k| k.matches(&state.history, today, width, filter)) {
+            let shown: Vec<HistorySummary> =
+                state.history.iter().filter(|entry| matches(entry, filter)).cloned().collect();
+            self.lines = lines(&shown, today, width);
             self.key = Some(Key {
                 len: state.history.len(),
                 newest: state.history.first().map(|e| e.id.clone()).unwrap_or_default(),
                 oldest: state.history.last().map(|e| e.id.clone()).unwrap_or_default(),
                 today,
                 width_bits: width.to_bits(),
+                filter: filter.to_owned(),
             });
         }
         &self.lines
     }
+}
+
+/// Whether `entry`'s method, URL or status contains `filter`, ignoring
+/// case. An empty filter matches everything.
+pub fn matches(entry: &HistorySummary, filter: &str) -> bool {
+    if filter.is_empty() {
+        return true;
+    }
+    let filter = filter.to_lowercase();
+    entry.method.to_lowercase().contains(&filter)
+        || entry.url.to_lowercase().contains(&filter)
+        || entry.status.to_string().contains(&filter)
 }
 
 fn lines(history: &[HistorySummary], today: NaiveDate, width: f32) -> Vec<Line> {
@@ -239,6 +257,24 @@ mod tests {
         assert_eq!(duration(1240), "1.24 s");
         assert_eq!(duration(125_000), "2m 05s");
         assert_eq!(duration(-5), "0 ms");
+    }
+
+    #[test]
+    fn the_filter_matches_method_url_and_status_ignoring_case() {
+        let entry = HistorySummary {
+            id: String::new(),
+            timestamp: 0,
+            method: "POST".into(),
+            url: "https://Api.example.com/orders".into(),
+            status: 404,
+            duration_ms: 1,
+        };
+        for filter in ["", "post", "api.EXAMPLE", "/orders", "404"] {
+            assert!(matches(&entry, filter), "{filter}");
+        }
+        for filter in ["get", "users", "200"] {
+            assert!(!matches(&entry, filter), "{filter}");
+        }
     }
 
     #[test]

@@ -136,6 +136,11 @@ pub(crate) fn add(
     })
 }
 
+pub(crate) fn delete(conn: &Connection, id: &str) -> Result<(), DbError> {
+    conn.execute("DELETE FROM history WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 pub(crate) fn clear(conn: &Connection) -> Result<(), DbError> {
     conn.execute("DELETE FROM history", [])?;
     Ok(())

@@ -298,6 +298,9 @@ pub(in crate::app) fn finish_rename(state: &mut AppState) {
 
 fn cancel_rename(state: &mut AppState) {
     state.sidebar.context_menu = None;
+    if state.sidebar.panel == crate::message::SidebarPanel::History && state.sidebar.renaming.is_none() {
+        state.sidebar.history_filter.clear();
+    }
     if let Some(Rename { target, original }) = state.sidebar.renaming.take() {
         apply_name(state, &target, original);
     }

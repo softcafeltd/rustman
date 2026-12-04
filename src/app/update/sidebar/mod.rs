@@ -22,7 +22,13 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::ToggleCollapsed => state.sidebar.collapsed = !state.sidebar.collapsed,
         SidebarMsg::PanelSelected(panel) => return select_panel(state, panel),
         SidebarMsg::HistoryEntryOpened(id) => return history::open(state, id),
-        SidebarMsg::HistoryRequestLoaded(result) => history::loaded(state, result),
+        SidebarMsg::HistoryRequestLoaded(result) => return history::loaded(state, result),
+        SidebarMsg::HistoryFilterChanged(text) => state.sidebar.history_filter = text,
+        SidebarMsg::HistoryEntryDeleted(id) => history::delete(state, id),
+        SidebarMsg::HistoryEntrySaveAsked(id) => {
+            state.sidebar.history_save_pending = Some(id.clone());
+            return history::open(state, id);
+        }
         SidebarMsg::FolderDialog(msg) => return folder_dialog::handle(state, msg),
         SidebarMsg::VariablesDialog(msg) => return variables_dialog::handle(state, msg),
         SidebarMsg::AuthDialog(msg) => return auth_dialog::handle(state, msg),

@@ -111,6 +111,10 @@ impl HistoryStore for SqliteStore {
         )?)
     }
 
+    fn delete_history_entry(&mut self, id: &str) -> Result<(), StoreError> {
+        Ok(history::delete(&self.conn, id)?)
+    }
+
     fn clear_history(&mut self) -> Result<(), StoreError> {
         Ok(history::clear(&self.conn)?)
     }

@@ -20,16 +20,33 @@ pub(super) fn open(state: &mut AppState, id: String) -> Task<Message> {
     Task::perform(read, |result| Message::Sidebar(SidebarMsg::HistoryRequestLoaded(result)))
 }
 
-pub(super) fn loaded(state: &mut AppState, result: Result<Option<HistoryEntry>, String>) {
+pub(super) fn loaded(state: &mut AppState, result: Result<Option<HistoryEntry>, String>) -> Task<Message> {
+    let save = state.sidebar.history_save_pending.take();
     match result {
         Ok(Some(entry)) => {
             open_as_draft(state, &entry);
             if !entry.omitted.is_empty() {
                 state.status_message = Some(entry.omitted.iter().map(omitted_note).collect::<Vec<_>>().join(" · "));
             }
+            if save.as_deref() == Some(entry.id.as_str()) {
+                return crate::app::update::save_dialog::save(state);
+            }
         }
         Ok(None) => state.status_message = Some("That history entry no longer exists".into()),
         Err(e) => state.status_message = Some(format!("Couldn't open the history entry: {e}")),
+    }
+    Task::none()
+}
+
+/// Drops one entry from the list and the database.
+pub(super) fn delete(state: &mut AppState, id: String) {
+    state.history.retain(|entry| entry.id != id);
+    state.sidebar.context_menu = None;
+    if let Some(store) = &state.store {
+        store.write_with(
+            move |store| rustman_core::store::HistoryStore::delete_history_entry(store, &id),
+            |e| Message::App(crate::message::AppMsg::StoreFailed(e)),
+        );
     }
 }
 
@@ -150,6 +167,60 @@ mod tests {
             crate::services::storage::history_summaries(&state.db(), 10).unwrap().is_empty(),
             "and the clear landed"
         );
+    }
+
+    #[test]
+    fn deleting_one_entry_keeps_the_rest_in_the_list_and_the_database() {
+        let (mut state, _dir) = app();
+        let kept = rustman_testkit::history_entry();
+        let mut gone = kept.clone();
+        gone.id = "hist-gone".into();
+        gone.timestamp += 1;
+        recorded(&mut state, &kept);
+        recorded(&mut state, &gone);
+        state.sidebar.context_menu = Some(gone.id.clone());
+        let _ = send(&mut state, SidebarMsg::HistoryEntryDeleted(gone.id.clone()));
+        assert_eq!(state.history.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [kept.id.as_str()]);
+        assert_eq!(state.sidebar.context_menu, None);
+        let barrier = send(&mut state, SidebarMsg::HistoryEntryOpened(kept.id.clone()));
+        for message in outputs(barrier) {
+            let _ = crate::app::update::update(&mut state, message);
+        }
+        let stored = crate::services::storage::history_summaries(&state.db(), 10).unwrap();
+        assert_eq!(stored.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [kept.id.as_str()]);
+    }
+
+    #[test]
+    fn save_to_collection_opens_the_entry_then_asks_where_to_save_it() {
+        let (mut state, _dir) = app();
+        let entry = rustman_testkit::history_entry();
+        recorded(&mut state, &entry);
+        let task = send(&mut state, SidebarMsg::HistoryEntrySaveAsked(entry.id.clone()));
+        for message in outputs(task) {
+            let _ = crate::app::update::update(&mut state, message);
+        }
+        assert_eq!(state.tabs.active_tab().url, entry.request.url);
+        assert!(state.save_dialog.is_some());
+        assert_eq!(state.sidebar.history_save_pending, None);
+
+        state.save_dialog = None;
+        let _ = send(&mut state, SidebarMsg::HistoryRequestLoaded(Ok(Some(entry))));
+        assert!(state.save_dialog.is_none(), "a plain open after it does not ask again");
+    }
+
+    #[test]
+    fn the_panel_builds_filtered_with_a_menu_open_and_esc_clears_the_filter() {
+        let (mut state, _dir) = app();
+        let entry = rustman_testkit::history_entry();
+        recorded(&mut state, &entry);
+        state.sidebar.panel = crate::message::SidebarPanel::History;
+        state.sidebar.context_menu = Some(entry.id.clone());
+        for filter in ["", "no-such-thing"] {
+            let _ = send(&mut state, SidebarMsg::HistoryFilterChanged(filter.into()));
+            std::hint::black_box(crate::ui::layout::view(&state));
+        }
+        let _ = send(&mut state, SidebarMsg::CancelRename);
+        assert!(state.sidebar.history_filter.is_empty());
     }
 
     #[test]

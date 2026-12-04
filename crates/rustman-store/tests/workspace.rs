@@ -166,6 +166,10 @@ fn history_through_the_port_is_newest_first_and_limited() {
     }
     let recent = store.recent_history(2).unwrap();
     assert_eq!(ids(&recent, |e| e.id.as_str()), ["hist-2", "hist-1"]);
+    store.delete_history_entry("hist-1").unwrap();
+    store.delete_history_entry("no-such-entry").unwrap();
+    let recent = store.recent_history(10).unwrap();
+    assert_eq!(ids(&recent, |e| e.id.as_str()), ["hist-2", "hist-0"]);
     store.clear_history().unwrap();
     assert!(store.recent_history(10).unwrap().is_empty());
 }

@@ -7,7 +7,7 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 4 / 9 phases done
+Overall: 5 / 9 phases done
 
 ## Progress dashboard
 
@@ -19,7 +19,7 @@ Overall: 4 / 9 phases done
 | E2 | Follow-redirects switch per request | DONE | none | G1 |
 | E3 | "Request" tab: what was actually sent | DONE | none | G1 |
 | E4 | Tab menu: close others / to the right / all, duplicate | DONE | none | G1 |
-| E5 | History: filter, delete one, save to collection, date groups | NOT STARTED | none | G1 |
+| E5 | History: filter, delete one, save to collection, date groups | DONE | none | G1 |
 
 ### Track E2: Tier 2
 
@@ -150,18 +150,18 @@ Exit criteria:
 
 ## Phase E5: History
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 1 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 1 day
 
-- [ ] E5.1 Store: `delete_history_entry(id)` through `StoreThread`.
-- [ ] E5.2 Filter box at the top of the History panel: matches method, URL and status, case-insensitive; Esc clears.
-- [ ] E5.3 Group headers Today / Yesterday / date.
-- [ ] E5.4 Row menu: Open, Save to collection (opens the entry as a tab, then the existing `SaveDialog`), Delete.
-- [ ] E5.5 Tests: store delete, filter matching, grouping by local date.
-- [ ] E5.6 `CHANGELOG.md`.
+- [x] E5.1 Store: `delete_history_entry(id)` on the `HistoryStore` port, through `StoreThread`.
+- [x] E5.2 Filter box at the top of the History panel: matches method, URL and status, case-insensitive; Esc clears (through the global Escape handler while the History panel is shown).
+- [x] E5.3 Group headers Today / Yesterday / date. Already present before E5 (`ui/sidebar/history/model.rs`, `day_label`); kept, and the filter applies inside the groups.
+- [x] E5.4 Row menu: Open, Save to collection (opens the entry as a tab, then the existing `SaveDialog`), Delete.
+- [x] E5.5 Tests: store delete, filter matching, grouping by local date.
+- [x] E5.6 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] Deleting one entry leaves the rest and survives restart.
-- [ ] Saving from history creates a normal saved request.
+- [x] Deleting one entry leaves the rest and survives restart.
+- [x] Saving from history creates a normal saved request.
 
 ## Phase E6: Environments
 
@@ -231,7 +231,7 @@ Exit criteria:
 | Redirect switch works | Wire test E2.5 | passed |
 | Request tab shows what went on the wire, masked | Test E3.5 | passed |
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | passed |
-| History delete and save work | Tests E5.5 | not checked |
+| History delete and save work | Tests E5.5 | passed |
 | Disabled env variables never sent | Test E6.2 | not checked |
 | Duplicates share no ids | Test E7.4 | not checked |
 | Cookie edits apply | Test E9.5 | not checked |

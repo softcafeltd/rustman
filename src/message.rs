@@ -200,6 +200,10 @@ pub enum SidebarMsg {
     /// The entry `HistoryEntryOpened` asked for; `None` when it was deleted meanwhile.
     HistoryRequestLoaded(Result<Option<crate::domain::history::HistoryEntry>, String>),
     ClearHistory,
+    HistoryFilterChanged(String),
+    HistoryEntryDeleted(String),
+    /// Open the entry as a tab, then ask where to save it.
+    HistoryEntrySaveAsked(String),
     FolderDialog(FolderDialogMsg),
     VariablesDialog(VariablesDialogMsg),
     AuthDialog(AuthDialogMsg),

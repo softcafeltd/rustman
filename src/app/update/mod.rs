@@ -108,6 +108,7 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | crate::message::SidebarMsg::ItemDragStray { pressed: true }
                 | crate::message::SidebarMsg::ContextMenuOpened(_)
                 | crate::message::SidebarMsg::ContextMenuClosed
+                | crate::message::SidebarMsg::HistoryFilterChanged(_)
         )
         // Expanded editors are transient UI: paging or expanding never
         // touches the persisted snapshot. A rejected oversized paste changes

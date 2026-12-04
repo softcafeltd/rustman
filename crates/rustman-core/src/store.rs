@@ -123,6 +123,9 @@ pub trait HistoryStore {
     /// and leave out request content too large to keep.
     fn append_history(&mut self, entry: HistoryEntry) -> Result<(), StoreError>;
 
+    /// Removes the entry with `id`; an unknown id is not an error.
+    fn delete_history_entry(&mut self, id: &str) -> Result<(), StoreError>;
+
     fn clear_history(&mut self) -> Result<(), StoreError>;
 }
 

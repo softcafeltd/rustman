@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- History: a filter field (method, URL or status), and a right-click menu on each entry with **Open**, **Save to collection…** and **Delete**.
 - Right-click a tab for **Close**, **Close other tabs**, **Close tabs to the right**, **Close all tabs** and **Duplicate tab** (an unsaved copy of the draft). Tabs without unsaved edits close at once; the rest are discarded only after one question. "Close Other Tabs" and "Close All Tabs" are also in the command palette.
 - **Request** tab in the response pane: the request exactly as it went out, after variables, scripts and auth signing, with credential headers hidden until **Show credentials**, and **Copy as HTTP**. A failed send lists the headers it sent in its details. Nothing of it is saved.
 - **Follow redirects** switch in a request's Settings tab. Off returns a 3xx response as it is, with its `Location` header, so a login redirect can be inspected. It round-trips as Postman `protocolProfileBehavior.followRedirects`, and a cURL export writes `--location` only when it is on.
