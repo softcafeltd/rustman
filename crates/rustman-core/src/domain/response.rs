@@ -27,6 +27,57 @@ pub struct HttpResponse {
     /// The redirects followed to get here, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub redirects: Vec<Redirect>,
+    /// The request as it went on the wire. Never persisted: it holds
+    /// credentials the saved request may only name.
+    #[serde(skip)]
+    pub sent: Option<SentRequest>,
+}
+
+/// What a transport put on the wire for the last hop, after auth signing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SentRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<SentHeader>,
+    /// The body's text up to a preview limit, or a line naming its parts or
+    /// file.
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentHeader {
+    pub name: String,
+    pub value: String,
+    /// The value is a credential, hidden until revealed.
+    pub secret: bool,
+}
+
+/// What a hidden credential shows instead of its value.
+pub const MASKED: &str = "••••••••";
+
+impl SentHeader {
+    pub fn shown(&self, reveal: bool) -> &str {
+        if self.secret && !reveal {
+            MASKED
+        } else {
+            &self.value
+        }
+    }
+}
+
+impl SentRequest {
+    /// The request as HTTP text: request line, headers, blank line, body.
+    pub fn raw(&self, reveal: bool) -> String {
+        let mut out = format!("{} {}\n", self.method, self.url);
+        for header in &self.headers {
+            out.push_str(&format!("{}: {}\n", header.name, header.shown(reveal)));
+        }
+        if !self.body.is_empty() {
+            out.push('\n');
+            out.push_str(&self.body);
+        }
+        out
+    }
 }
 
 /// A redirect that was followed.

@@ -7,7 +7,7 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 2 / 9 phases done
+Overall: 3 / 9 phases done
 
 ## Progress dashboard
 
@@ -17,7 +17,7 @@ Overall: 2 / 9 phases done
 |---|---|---|---|---|
 | E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1 |
 | E2 | Follow-redirects switch per request | DONE | none | G1 |
-| E3 | "Request" tab: what was actually sent | NOT STARTED | none | G1 |
+| E3 | "Request" tab: what was actually sent | DONE | none | G1 |
 | E4 | Tab menu: close others / to the right / all, duplicate | NOT STARTED | none | G1 |
 | E5 | History: filter, delete one, save to collection, date groups | NOT STARTED | none | G1 |
 
@@ -72,8 +72,8 @@ Gaps:
 | 6 | Raw languages are new `BodyType` variants (`Xml`, `Html`, `JavaScript`), not a separate language field | One enum, one dropdown, smallest change | AGREED |
 | 7 | Binary body stores the file inline (base64), like form-data files, with the same size limits | Reuses existing file handling and its safety checks | AGREED |
 | 8 | `follow_redirects: Option<bool>` on the request, `None` = follow; no global setting | Per-request is what Postman users toggle; default keeps saved files unchanged | AGREED |
-| 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | PROPOSED |
-| 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | PROPOSED |
+| 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | AGREED |
+| 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | AGREED |
 | 11 | Closing several tabs asks once ("Discard N unsaved tabs?") | One prompt per action, not per tab | PROPOSED |
 | 12 | Environment flags live in a new `variable_flags` JSON column (SQLite migration in `crates/rustman-store/src/schema.rs`); `variables` stays a map | Keeps old data and code paths intact; reverses `variable-everywhere.md` D53 | PROPOSED |
 | 13 | Store migrations follow the project's existing chain in `schema.rs`, not Flyway files | Embedded SQLite with an established `user_version` chain | PROPOSED |
@@ -120,18 +120,18 @@ Exit criteria:
 
 ## Phase E3: "Request" tab
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 1 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 1 day
 
-- [ ] E3.1 `rustman-http` returns a `SentRequest` (method, final URL, header list, body summary: text up to the viewer limit, or "multipart: N parts", or "binary: name, size") built from the final reqwest request of the last hop; on `HttpResponse` with `#[serde(skip)]` (decision 9).
-- [ ] E3.2 Failures that reached the transport carry the snapshot too; script failures show "Nothing was sent".
-- [ ] E3.3 Response tab `Request` (`ResponseTab`, `src/ui/response/tabs.rs`): method + URL line, headers table, body preview, Copy as raw HTTP.
-- [ ] E3.4 Mask `Authorization`, `Proxy-Authorization`, `Cookie`, and the request's API-key header by default; one reveal toggle (decision 10).
-- [ ] E3.5 Unit test: Bearer, Digest and SigV4 headers appear in the snapshot; masked by default.
-- [ ] E3.6 `CHANGELOG.md`.
+- [x] E3.1 `rustman-http` returns a `SentRequest` (method, final URL, header list, body summary: text up to the viewer limit, or "multipart: N parts", or "binary: name, size") built from the final reqwest request of the last hop; on `HttpResponse` with `#[serde(skip)]` (decision 9). Headers are those on the reqwest request; connection headers hyper adds itself (`Host`, `Content-Length`) are not listed.
+- [x] E3.2 Failures that reached the transport carry the snapshot too (`TransportError::sent`; the failure card's details list the headers, masked); with no snapshot the Request tab says "Nothing was sent."
+- [x] E3.3 Response tab `Request` (`ResponseTab`, `src/ui/response/tabs.rs`): method + URL line, headers table, body preview, Copy as raw HTTP.
+- [x] E3.4 Mask `Authorization`, `Proxy-Authorization`, `Cookie`, and the request's API-key header by default; one reveal toggle (decision 10). Also masked: `X-Api-Key`, `Api-Key`, `X-Auth-Token` (`CREDENTIAL_HEADERS`) and `X-Amz-Security-Token`.
+- [x] E3.5 Unit test: Bearer, Digest and SigV4 headers appear in the snapshot; masked by default.
+- [x] E3.6 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] Snapshot matches the raw bytes seen by the wire test server.
-- [ ] Nothing new is written to SQLite or exports (goldens untouched).
+- [x] Snapshot matches the raw bytes seen by the wire test server.
+- [x] Nothing new is written to SQLite or exports (goldens untouched).
 
 ## Phase E4: Tab menu
 
@@ -229,7 +229,7 @@ Exit criteria:
 | Old saved form requests send unchanged | `pre_e1_form_requests_keep_the_encoding_they_were_sent_with`, `a_legacy_text_only_form_is_still_sent_urlencoded` | passed |
 | New body types round-trip through Postman, cURL, codegen | Format tests E1.7-E1.9 | passed |
 | Redirect switch works | Wire test E2.5 | passed |
-| Request tab shows what went on the wire, masked | Test E3.5 | not checked |
+| Request tab shows what went on the wire, masked | Test E3.5 | passed |
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | not checked |
 | History delete and save work | Tests E5.5 | not checked |
 | Disabled env variables never sent | Test E6.2 | not checked |

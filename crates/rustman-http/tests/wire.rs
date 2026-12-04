@@ -11,7 +11,7 @@ use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
-use rustman_core::domain::response::{HttpResponse, Redirect};
+use rustman_core::domain::response::{HttpResponse, MASKED, Redirect, SentHeader, SentRequest};
 use rustman_core::run::{Runner, SendOptions};
 use rustman_http::{ReqwestTransport, TlsOptions, build_client_with};
 
@@ -668,6 +668,76 @@ fn signed_request(url: &str, service: &str) -> SavedRequest {
     "us-east-1".clone_into(&mut req.aws_sigv4.region);
     service.clone_into(&mut req.aws_sigv4.service);
     req
+}
+
+/// Every header the snapshot lists reached the server with that value.
+fn assert_snapshot_matches(sent: &SentRequest, wire: &Captured) {
+    for header in &sent.headers {
+        assert_eq!(
+            wire.header(&header.name),
+            [header.value.as_str()],
+            "{}",
+            header.name
+        );
+    }
+}
+
+fn sent_header<'a>(sent: &'a SentRequest, name: &str) -> &'a SentHeader {
+    sent.headers
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case(name))
+        .unwrap_or_else(|| panic!("{name} missing from {sent:?}"))
+}
+
+#[tokio::test]
+async fn the_sent_snapshot_is_what_reached_the_server_with_credentials_marked() {
+    let (url, server) = serve_once(ok());
+    let response = send_to_test_server(&credentialed(url.clone())).await;
+    let wire = server.join().unwrap();
+    let sent = response.sent.expect("a sent request");
+    assert_eq!(sent.method, "GET");
+    assert_eq!(sent.url, format!("{url}/"));
+    assert_snapshot_matches(&sent, &wire);
+    let authorization = sent_header(&sent, "authorization");
+    assert!(authorization.secret);
+    assert_eq!(authorization.shown(false), MASKED);
+    assert_eq!(authorization.shown(true), "Bearer secret");
+    assert!(sent_header(&sent, "x-api-key").secret);
+    assert!(!sent.raw(false).contains("Bearer secret"));
+    assert!(sent.raw(true).contains("authorization: Bearer secret"));
+}
+
+#[tokio::test]
+async fn the_sent_snapshot_is_the_digest_answer_and_the_signed_request() {
+    let (url, server) = serve(vec![challenge_401(DIGEST_CHALLENGE), ok()]);
+    let response = send_to_test_server(&digest_request(&url)).await;
+    let wire = server.join().unwrap();
+    let sent = response.sent.expect("a sent request");
+    assert_snapshot_matches(&sent, &wire[1]);
+    let answer = sent_header(&sent, "authorization");
+    assert!(answer.value.starts_with("Digest username=") && answer.secret);
+
+    let (url, server) = serve_once(ok());
+    let response = send_to_test_server(&signed_request(&url, "execute-api")).await;
+    let wire = server.join().unwrap();
+    let sent = response.sent.expect("a sent request");
+    assert_snapshot_matches(&sent, &wire);
+    assert!(
+        sent_header(&sent, "authorization")
+            .value
+            .starts_with("AWS4-HMAC-SHA256")
+    );
+    assert!(!sent_header(&sent, "x-amz-date").secret);
+    assert_eq!(sent.body, "{\"a\":1}");
+}
+
+#[tokio::test]
+async fn a_failed_send_still_carries_what_was_sent() {
+    let response = send(&credentialed("http://127.0.0.1:9".to_owned())).await;
+    assert!(response.error.is_some());
+    let sent = response.sent.expect("a sent request");
+    assert_eq!(sent.url, "http://127.0.0.1:9/");
+    assert!(sent_header(&sent, "authorization").secret);
 }
 
 #[tokio::test]

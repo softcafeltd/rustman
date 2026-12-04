@@ -301,6 +301,22 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
                 state.status_message = Some("Added a check to this request (Checks tab)".to_owned());
             }
         }
+        ResponseMsg::SentSecretsToggled => {
+            let tab = state.tabs.active_tab_mut();
+            tab.sent_secrets_shown = !tab.sent_secrets_shown;
+        }
+        ResponseMsg::CopySentRequest => {
+            let tab = state.tabs.active_tab();
+            let raw = tab
+                .response
+                .as_ref()
+                .and_then(|r| r.sent.as_ref())
+                .map(|sent| sent.raw(tab.sent_secrets_shown));
+            if let Some(raw) = raw {
+                state.status_message = Some("Copied request".to_owned());
+                return clipboard::write::<Message>(raw);
+            }
+        }
         ResponseMsg::CopyFilterPath => {
             let path = state
                 .tabs
@@ -814,5 +830,51 @@ mod filter_tests {
         ] {
             assert!(!super::super::marks_session_dirty(&Message::Response(msg)));
         }
+    }
+}
+
+#[cfg(test)]
+mod sent_tests {
+    use super::*;
+    use crate::domain::response::{MASKED, SentHeader, SentRequest};
+    use crate::test_support::TempDir;
+
+    fn state_with_sent() -> (AppState, TempDir) {
+        let dir = TempDir::new("sent");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let tab = state.tabs.active_tab_mut();
+        tab.set_response(
+            HttpResponse {
+                status: 200,
+                sent: Some(SentRequest {
+                    method: "GET".into(),
+                    url: "https://x.io/".into(),
+                    headers: vec![SentHeader { name: "authorization".into(), value: "Bearer t".into(), secret: true }],
+                    body: String::new(),
+                }),
+                ..HttpResponse::default()
+            },
+            30_000,
+        );
+        tab.active_response_tab = ResponseTab::Request;
+        (state, dir)
+    }
+
+    #[test]
+    fn credentials_stay_hidden_until_shown_and_a_new_response_hides_them_again() {
+        let (mut state, _dir) = state_with_sent();
+        std::hint::black_box(crate::ui::layout::view(&state));
+        let raw = |state: &AppState| {
+            let tab = state.tabs.active_tab();
+            tab.response.as_ref().unwrap().sent.as_ref().unwrap().raw(tab.sent_secrets_shown)
+        };
+        assert!(raw(&state).contains(MASKED));
+        let _ = handle(&mut state, ResponseMsg::SentSecretsToggled);
+        assert!(raw(&state).contains("Bearer t"));
+        std::hint::black_box(crate::ui::layout::view(&state));
+        let _ = handle(&mut state, ResponseMsg::CopySentRequest);
+        assert_eq!(state.status_message.as_deref(), Some("Copied request"));
+        state.tabs.active_tab_mut().set_response(HttpResponse::default(), 30_000);
+        assert!(!state.tabs.active_tab().sent_secrets_shown);
     }
 }

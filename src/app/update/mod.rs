@@ -92,6 +92,8 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | crate::message::WindowMsg::MaximizedChanged(_)
         )
         | Message::Response(crate::message::ResponseMsg::FailureDetailsToggled)
+        | Message::Response(crate::message::ResponseMsg::SentSecretsToggled)
+        | Message::Response(crate::message::ResponseMsg::CopySentRequest)
         | Message::Git(crate::message::GitMsg::BranchLoaded { .. })
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient

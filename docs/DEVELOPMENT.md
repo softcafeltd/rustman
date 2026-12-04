@@ -203,6 +203,7 @@ The order is load bearing. A template like `{{API_BACKEND}}/graphql` has no lite
 | Auth | works | None, Bearer, Basic, API key, Cookie, JWT, OAuth 2.0 (access token, plus "Get token" for the client credentials and password grants against a token URL the user enters), and inherit from the parent folder or collection. Nothing is fetched or refreshed automatically. |
 | Content-Type suggestions | works | A header row named `Content-Type` offers a list of 29 common values. |
 | Duplicate a request | works | "Duplicate" in a request's sidebar menu saves a copy into the same collection as `<name> copy` (numbered when taken), opens it, and starts a rename. `SavedRequest::duplicate_in` copies every field but the id. |
+| Sent request view | works | The response's Request tab shows the last hop as it went on the wire: method, final URL, every header after Digest and SigV4 signing, and the body (text up to 64 KB, or a line naming the form's parts or the file). `ReqwestTransport` records it as `SentRequest` on `Response` and on `TransportError`, so a failure's details list the headers sent too. Credential headers (`CREDENTIAL_HEADERS`, `X-Amz-Security-Token`, and the API key header the auth added) are hidden until **Show credentials**; **Copy as HTTP** copies what is shown. `HttpResponse::sent` is `#[serde(skip)]`, so it never reaches history, the database or exports. |
 
 ## Roadmap
 

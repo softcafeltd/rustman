@@ -11,7 +11,7 @@ use crate::domain::environment::AppEnvironment;
 use crate::domain::headers::Headers;
 use crate::domain::model::Request;
 use crate::domain::resolved::ResolvedRequest;
-use crate::domain::response::{HttpResponse, Redirect};
+use crate::domain::response::{HttpResponse, Redirect, SentRequest};
 use crate::script::{ScriptChain, ScriptHost, ScriptsOutcome, prepare, run_tests};
 
 /// How a request is sent.
@@ -50,6 +50,8 @@ pub struct Response {
     pub size: BodySize,
     /// The redirects followed to get here, in order.
     pub redirects: Vec<Redirect>,
+    /// What the transport sent for the last hop, when it records that.
+    pub sent: Option<SentRequest>,
 }
 
 /// Body bytes read, as sent and once decoded. A truncated body counts only
@@ -62,17 +64,24 @@ pub struct BodySize {
 
 /// Why no response came back, worded for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TransportError(String);
+pub struct TransportError {
+    message: String,
+    /// What went on the wire before the failure, when anything did.
+    pub sent: Option<SentRequest>,
+}
 
 impl TransportError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self {
+            message: message.into(),
+            sent: None,
+        }
     }
 }
 
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -218,9 +227,10 @@ impl From<Execution> for HttpResponse {
     fn from(execution: Execution) -> Self {
         let response = match execution.outcome {
             Ok(response) => response,
-            Err(TransportError(message)) => {
+            Err(TransportError { message, sent }) => {
                 return Self {
                     error: Some(message),
+                    sent,
                     ..Self::default()
                 };
             }
@@ -234,6 +244,7 @@ impl From<Execution> for HttpResponse {
             body_stored: response.truncated,
             duration_ms: u64::try_from(execution.duration.as_millis()).unwrap_or(u64::MAX),
             redirects: response.redirects,
+            sent: response.sent,
             ..Self::default()
         };
         match decode_text(response.body, response.truncated) {
@@ -353,6 +364,7 @@ mod tests {
                 decoded: body.len(),
             },
             redirects: Vec::new(),
+            sent: None,
         }
     }
 
@@ -465,7 +477,13 @@ mod tests {
         let pre = ScriptChain::single("Global pre-request script", "global");
         let mut env = env();
 
-        let run = block_on(runner.run(&host, &pre, &ScriptChain::default(), request, Some(&mut env)));
+        let run = block_on(runner.run(
+            &host,
+            &pre,
+            &ScriptChain::default(),
+            request,
+            Some(&mut env),
+        ));
 
         assert_eq!(*runner.transport.sent.borrow(), ["https://x.io/new"]);
         assert_eq!(run.response.map(|r| r.status), Some(200));
@@ -487,7 +505,13 @@ mod tests {
         request.scripts.pre_request = "fail".into();
         request.scripts.test = "never".into();
 
-        let run = block_on(runner.run(&FakeHost::default(), &ScriptChain::default(), &ScriptChain::default(), request, None));
+        let run = block_on(runner.run(
+            &FakeHost::default(),
+            &ScriptChain::default(),
+            &ScriptChain::default(),
+            request,
+            None,
+        ));
 
         assert!(runner.transport.sent.borrow().is_empty());
         assert!(run.response.is_none());

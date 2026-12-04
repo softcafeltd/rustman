@@ -209,6 +209,8 @@ pub struct RequestTabState {
     pub sent: Option<Sent>,
     /// Whether the failure card shows the raw error.
     pub failure_details_open: bool,
+    /// Whether the Request tab shows credential values.
+    pub sent_secrets_shown: bool,
     /// What the tab strip shows, refreshed after every update.
     pub strip_label: StripLabel,
     /// The user has worked with this tab (opened it, focused or pasted into
@@ -487,6 +489,7 @@ impl RequestTabState {
         self.response_view = Some(ResponseView::of(&resp, self.sent.as_ref(), elapsed, timeout_ms));
         self.previous_response = self.response.take().filter(|old| old.error.is_none() && !old.is_binary && !old.body_stored);
         self.failure_details_open = false;
+        self.sent_secrets_shown = false;
         self.response = Some(resp);
     }
 
@@ -544,6 +547,7 @@ impl RequestTabState {
             response_view: None,
             sent: None,
             failure_details_open: false,
+            sent_secrets_shown: false,
             strip_label: StripLabel::default(),
             revealed: false,
             is_loading: false,
@@ -942,6 +946,7 @@ impl RequestTabState {
         self.response_view = old.response_view;
         self.sent = old.sent;
         self.failure_details_open = old.failure_details_open;
+        self.sent_secrets_shown = old.sent_secrets_shown;
         self.revealed = old.revealed;
         self.is_loading = old.is_loading;
         self.body_indent_tabs = old.body_indent_tabs;

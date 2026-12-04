@@ -14,6 +14,7 @@ pub mod cookies;
 pub mod diff;
 pub mod header;
 pub mod headers;
+pub mod sent;
 pub mod states;
 pub mod tabs;
 pub mod tests;
@@ -42,6 +43,7 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         ResponseTab::Cookies => cookies::view(tab),
         ResponseTab::Tests => tests::view(tab),
         ResponseTab::Diff => diff::view(tab),
+        ResponseTab::Request => sent::view(tab, t),
     };
     match unresolved_notice(tab, t) {
         Some(notice) => column![bar, notice, content].into(),

@@ -3,9 +3,11 @@ use std::time::Instant;
 use reqwest::header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE};
 use reqwest::{Client, Request, StatusCode};
 use rustman_core::domain::model::Auth;
+use rustman_core::domain::request::ApiKeyLocation;
 use rustman_core::domain::resolved::ResolvedRequest;
-use rustman_core::domain::response::Redirect;
+use rustman_core::domain::response::{Redirect, SentHeader, SentRequest};
 use rustman_core::run::{HttpTransport, Response, SendOptions, TransportError};
+use rustman_core::secrets::CREDENTIAL_HEADERS;
 
 use crate::error::SendError;
 use crate::request::Built;
@@ -30,9 +32,18 @@ impl HttpTransport for ReqwestTransport {
         request: ResolvedRequest<'_>,
         options: &SendOptions,
     ) -> Result<Response, TransportError> {
-        exchange(&self.client, request, options)
-            .await
-            .map_err(|e| TransportError::new(e.to_string()))
+        let mut sent = None;
+        match exchange(&self.client, request, options, &mut sent).await {
+            Ok(mut response) => {
+                response.sent = sent;
+                Ok(response)
+            }
+            Err(e) => {
+                let mut error = TransportError::new(e.to_string());
+                error.sent = sent;
+                Err(error)
+            }
+        }
     }
 }
 
@@ -42,8 +53,18 @@ async fn exchange(
     client: &Client,
     request: ResolvedRequest<'_>,
     options: &SendOptions,
+    sent: &mut Option<SentRequest>,
 ) -> Result<Response, SendError> {
     let deadline = Instant::now() + options.timeout;
+    let body_summary = request.body.sent_summary(SENT_BODY_PREVIEW);
+    let api_key_header = match &request.auth {
+        Auth::ApiKey {
+            name,
+            location: ApiKeyLocation::Header,
+            ..
+        } => Some(name.clone()),
+        _ => None,
+    };
     let auth = request.auth.clone();
     let follow_redirects = request.follow_redirects;
     let Built {
@@ -75,6 +96,7 @@ async fn exchange(
         // redirect is returned rather than followed.
         let again = next.try_clone();
         *next.timeout_mut() = Some(deadline.saturating_duration_since(Instant::now()));
+        *sent = Some(snapshot(&next, &body_summary, api_key_header.as_deref()));
         let response = client.execute(next).await.map_err(SendError::Transport)?;
         if !answered_challenge
             && response.status() == StatusCode::UNAUTHORIZED
@@ -104,6 +126,39 @@ async fn exchange(
             to: to.to_string(),
         });
         next = redirect::follow(again, response.status(), to, has_payload)?;
+    }
+}
+
+/// Bytes of a text body the Request tab shows.
+const SENT_BODY_PREVIEW: usize = 64 * 1024;
+
+/// `request` as it is about to go out. Credential headers, and the API key
+/// header the auth added, are marked secret.
+fn snapshot(request: &Request, body: &str, api_key_header: Option<&str>) -> SentRequest {
+    let is_secret = |name: &str| {
+        CREDENTIAL_HEADERS
+            .iter()
+            .chain(["X-Amz-Security-Token"].iter())
+            .chain(api_key_header.iter())
+            .any(|secret| secret.eq_ignore_ascii_case(name))
+    };
+    SentRequest {
+        method: request.method().as_str().to_owned(),
+        url: request.url().to_string(),
+        headers: request
+            .headers()
+            .iter()
+            .map(|(name, value)| SentHeader {
+                name: name.as_str().to_owned(),
+                value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                secret: is_secret(name.as_str()),
+            })
+            .collect(),
+        body: if request.body().is_some() {
+            body.to_owned()
+        } else {
+            String::new()
+        },
     }
 }
 

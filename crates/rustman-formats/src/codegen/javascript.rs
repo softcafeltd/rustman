@@ -108,7 +108,7 @@ pub(super) fn axios(plan: &Plan) -> String {
         )),
         Payload::Multipart(_) => out.push_str("  data: form,\n"),
         Payload::File(file_name) => {
-            out.push_str(&format!("  data: fs.readFileSync({}),\n", lit(file_name)))
+            out.push_str(&format!("  data: fs.readFileSync({}),\n", lit(file_name)));
         }
     }
     out.push_str("  responseType: \"text\",\n  validateStatus: () => true,\n});\n\nconsole.log(response.data);\n");

@@ -5,11 +5,12 @@ use crate::state::tabs::RequestTabState;
 use crate::ui::components::tab_bar::{Tab, TabBar};
 use crate::ui::theme::Tokens;
 
-const TABS: [(ResponseTab, &str); 4] = [
+const TABS: [(ResponseTab, &str); 5] = [
     (ResponseTab::Body, "Body"),
     (ResponseTab::Headers, "Headers"),
     (ResponseTab::Cookies, "Cookies"),
     (ResponseTab::Tests, "Tests"),
+    (ResponseTab::Request, "Request"),
 ];
 
 /// The bar with the pane's tabs; `trailing` goes at its end.
@@ -33,7 +34,7 @@ fn count(tab: &RequestTabState, kind: &ResponseTab) -> usize {
             h.keys().filter(|k| k.eq_ignore_ascii_case("set-cookie")).count()
         }),
         ResponseTab::Tests => tab.test_results.len(),
-        ResponseTab::Body | ResponseTab::Diff => 0,
+        ResponseTab::Body | ResponseTab::Diff | ResponseTab::Request => 0,
     }
 }
 

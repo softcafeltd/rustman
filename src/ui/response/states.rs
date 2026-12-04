@@ -60,7 +60,8 @@ pub fn failed<'a>(tab: &'a RequestTabState, failure: &'a Failure, status: &'a st
         .spacing(SPACE_MD)
         .align_y(Alignment::Center),
     );
-    column![bar, centered(failure_card(failure, tab.failure_details_open, t))].into()
+    let sent = tab.response.as_ref().and_then(|r| r.sent.as_ref());
+    column![bar, centered(failure_card(failure, sent, tab.failure_details_open, t))].into()
 }
 
 fn prompt<'a>(t: &'a Tokens, title: &'a str, before: &'a str, keys: &'a str, after: &'a str) -> Element<'a, Message> {
@@ -91,7 +92,12 @@ fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
         .into()
 }
 
-fn failure_card<'a>(failure: &'a Failure, details_open: bool, t: &'a Tokens) -> Element<'a, Message> {
+fn failure_card<'a>(
+    failure: &'a Failure,
+    sent: Option<&'a crate::domain::response::SentRequest>,
+    details_open: bool,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
     let mut content = column![
         failure_icon(failure.kind, t),
         Space::new().height(SPACE_XL),
@@ -102,7 +108,7 @@ fn failure_card<'a>(failure: &'a Failure, details_open: bool, t: &'a Tokens) -> 
         failure_actions(details_open, t),
     ];
     if details_open {
-        content = content.push(Space::new().height(SPACE_XL)).push(failure_details(failure, t));
+        content = content.push(Space::new().height(SPACE_XL)).push(failure_details(failure, sent, t));
     }
     card::card(t, content).width(CARD_WIDTH).into()
 }
@@ -140,7 +146,11 @@ fn failure_actions(details_open: bool, t: &Tokens) -> Element<'_, Message> {
     .into()
 }
 
-fn failure_details<'a>(failure: &'a Failure, t: &'a Tokens) -> Element<'a, Message> {
+fn failure_details<'a>(
+    failure: &'a Failure,
+    sent: Option<&'a crate::domain::response::SentRequest>,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
     let line = |label: &'a str, value: &'a str| {
         row![
             text(label).size(TEXT_SM).line_height(line(LINE_SM)).color(t.text_muted).width(DETAIL_LABEL_WIDTH),
@@ -153,5 +163,21 @@ fn failure_details<'a>(failure: &'a Failure, t: &'a Tokens) -> Element<'a, Messa
         rows = rows.push(line("Request", request.as_str()));
     }
     rows = rows.push(line("Failed after", failure.elapsed.as_str()));
+    if let Some(sent) = sent.filter(|sent| !sent.headers.is_empty()) {
+        let headers: String = sent
+            .headers
+            .iter()
+            .map(|h| format!("{}: {}", h.name, h.shown(false)))
+            .collect::<Vec<_>>()
+            .join("
+");
+        rows = rows.push(
+            row![
+                text("Headers sent").size(TEXT_SM).line_height(crate::ui::theme::line(LINE_SM)).color(t.text_muted).width(DETAIL_LABEL_WIDTH),
+                text(headers).size(TEXT_SM).line_height(crate::ui::theme::line(LINE_SM)).font(MONO).color(t.text).width(Length::Fill),
+            ]
+            .spacing(SPACE_LG),
+        );
+    }
     column![hairline(t), rows].spacing(SPACE_LG).into()
 }

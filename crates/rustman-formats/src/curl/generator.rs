@@ -753,7 +753,7 @@ mod tests {
                     assert_eq!(parsed.binary_file.as_deref(), *file_name, "{name}\n{cmd}");
                 }
                 ResolvedBody::None => {
-                    assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}")
+                    assert!(parsed.body.is_none() && parsed.form.is_empty(), "{name}");
                 }
             }
         }

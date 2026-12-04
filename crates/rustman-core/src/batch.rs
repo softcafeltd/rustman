@@ -268,6 +268,7 @@ mod tests {
                 truncated: false,
                 size: BodySize::default(),
                 redirects: Vec::new(),
+                sent: None,
             }))
         }
     }
@@ -352,10 +353,7 @@ mod tests {
         assert_eq!(second.run.response.unwrap().body, "401");
         assert_eq!(batch.env.variables["code"], "401");
         assert!(!third.outcome.passed);
-        assert_eq!(
-            third.outcome.tests[0].name,
-            "status equals 500 (got 200)"
-        );
+        assert_eq!(third.outcome.tests[0].name, "status equals 500 (got 200)");
     }
 
     #[test]

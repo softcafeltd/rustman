@@ -287,6 +287,25 @@ fn resolve_field<'a>(field: &'a FormField, env: Option<&AppEnvironment>) -> Reso
 }
 
 impl ResolvedBody<'_> {
+    /// What a view of the sent request shows of the body: its text up to
+    /// `limit` bytes, or one line naming a form's parts or the file.
+    pub fn sent_summary(&self, limit: usize) -> String {
+        match self {
+            ResolvedBody::Form(fields) => {
+                let s = if fields.len() == 1 { "" } else { "s" };
+                format!("multipart/form-data, {} part{s}", fields.len())
+            }
+            ResolvedBody::Binary {
+                file_name, data, ..
+            } => format!(
+                "Binary file {}, {}",
+                file_name.unwrap_or("(none picked)"),
+                crate::text::human_size(data.map_or(0, |data| data.len() / 4 * 3))
+            ),
+            other => crate::text::head_capped(&other.sent_text(), limit).to_owned(),
+        }
+    }
+
     /// The body as the text that goes out, for scripts to read: a GraphQL
     /// request's JSON document, or its query when the variables can't be
     /// sent; nothing for no body or a form, which is no one text.

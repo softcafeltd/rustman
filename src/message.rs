@@ -472,6 +472,10 @@ pub enum ResponseMsg {
     SearchPrev,
     /// Show or hide the raw error on the failure card.
     FailureDetailsToggled,
+    /// Show or hide credential values on the Request tab.
+    SentSecretsToggled,
+    /// Copy the sent request as HTTP text, credentials as shown.
+    CopySentRequest,
     FilterOpen,
     FilterClose,
     FilterChanged(String),
@@ -531,6 +535,7 @@ pub enum ResponseTab {
     Cookies,
     Tests,
     Diff,
+    Request,
 }
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────
