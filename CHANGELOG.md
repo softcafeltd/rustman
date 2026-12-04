@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Right-click a tab for **Close**, **Close other tabs**, **Close tabs to the right**, **Close all tabs** and **Duplicate tab** (an unsaved copy of the draft). Tabs without unsaved edits close at once; the rest are discarded only after one question. "Close Other Tabs" and "Close All Tabs" are also in the command palette.
 - **Request** tab in the response pane: the request exactly as it went out, after variables, scripts and auth signing, with credential headers hidden until **Show credentials**, and **Copy as HTTP**. A failed send lists the headers it sent in its details. Nothing of it is saved.
 - **Follow redirects** switch in a request's Settings tab. Off returns a 3xx response as it is, with its `Location` header, so a login redirect can be inspected. It round-trips as Postman `protocolProfileBehavior.followRedirects`, and a cURL export writes `--location` only when it is on.
 - Body types: **Form URL-encoded**, **Form data** (always multipart), **Binary** (a file sent as the whole body), and **XML**, **HTML** and **JavaScript** raw bodies with their own highlighting and implied `Content-Type`. They import and export through Postman (`urlencoded`, `formdata`, `file`, raw languages), cURL (`--data-urlencode`, `-F`, `--data-binary @file`), OpenAPI request bodies, and every code generator.

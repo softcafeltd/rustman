@@ -131,7 +131,8 @@ fn strip_tabs<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
         let mut tabs = row![].height(TAB_STRIP_HEIGHT).align_y(Alignment::Center);
         if !state.tabs.shows_start() {
             for (i, tab) in state.tabs.tabs.iter().enumerate() {
-                tabs = tabs.push(tab_view(tab, i, i == state.tabs.active, t));
+                let menu_open = state.chrome.open_menu == Some(MenuId::Tab(i));
+                tabs = tabs.push(tab_view(tab, i, i == state.tabs.active, menu_open, t));
             }
         }
         tabs = tabs.push(Space::new().width(SPACE_XS)).push(new_tab_button(t));
@@ -220,7 +221,7 @@ fn estimated_viewport(state: &AppState) -> f32 {
     window - crate::ui::theme::RAIL_WIDTH - sidebar - CONTROL_MD - SPACE_MD - SPACE_XS - CONTROL_MD
 }
 
-fn tab_view<'a>(tab: &'a RequestTabState, index: usize, active: bool, t: &'a Tokens) -> Element<'a, Message> {
+fn tab_view<'a>(tab: &'a RequestTabState, index: usize, active: bool, menu_open: bool, t: &'a Tokens) -> Element<'a, Message> {
     let label = &tab.strip_label;
     let method_color = t.method_color(method_text(tab));
     let content = |end: Element<'a, Message>| {
@@ -258,10 +259,31 @@ fn tab_view<'a>(tab: &'a RequestTabState, index: usize, active: bool, t: &'a Tok
     } else {
         card.into()
     };
-    mouse_area(card)
+    let area = mouse_area(card)
         .on_press(Message::Request(RequestMsg::SwitchTab(index)))
         .on_middle_press(Message::Request(RequestMsg::CloseTab(tab.id.clone())))
-        .into()
+        .on_right_press(Message::App(AppMsg::MenuToggled(MenuId::Tab(index))));
+    let panel = menu_open.then(|| menu::panel(t, tab_menu(&tab.id), TAB_MENU_WIDTH));
+    menu::popover(area, panel, Align::Start, Message::App(AppMsg::MenuDismissed))
+}
+
+const TAB_MENU_WIDTH: f32 = 220.0;
+
+/// The right-click actions of the tab with `id`.
+fn tab_menu<'a>(id: &str) -> Vec<Entry<'a, Message>> {
+    let request = |msg: RequestMsg| Message::Request(msg);
+    vec![
+        Item::new("Close", request(RequestMsg::CloseTab(id.to_owned())))
+            .shortcut(shortcut("W"))
+            .into(),
+        Item::new("Close other tabs", request(RequestMsg::CloseOtherTabs(Some(id.to_owned())))).into(),
+        Item::new("Close tabs to the right", request(RequestMsg::CloseTabsToRight(id.to_owned()))).into(),
+        Item::new("Close all tabs", request(RequestMsg::CloseAllTabs)).into(),
+        Entry::Separator,
+        Item::new("Duplicate tab", request(RequestMsg::DuplicateTab(id.to_owned())))
+            .icon(icons::copy())
+            .into(),
+    ]
 }
 
 /// The full title, and for a named request the URL it points at.

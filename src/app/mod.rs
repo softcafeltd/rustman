@@ -98,7 +98,7 @@ pub struct AppState {
     /// alone, and the status bar says so for as long as it runs.
     pub storage_error: Option<String>,
     /// The modified tab waiting on the discard confirmation, by id.
-    pub close_confirm_tab: Option<String>,
+    pub close_confirm_tabs: Vec<String>,
     pub git_restore_confirm: Option<String>,
     pub spinner_frame: u32,
     pub palette_open: bool,
@@ -193,7 +193,7 @@ impl AppState {
     /// keyboard.
     pub(crate) fn modal_open(&self) -> bool {
         self.palette_open
-            || self.close_confirm_tab.is_some()
+            || !self.close_confirm_tabs.is_empty()
             || self.git_restore_confirm.is_some()
             || self.export_dialog_collection.is_some()
             || self.save_dialog.is_some()

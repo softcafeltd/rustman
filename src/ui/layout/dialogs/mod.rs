@@ -248,11 +248,21 @@ fn option<'a>(
 
 pub(super) fn close_confirm_dialog(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
+    let (heading, body) = match state.close_confirm_tabs.len() {
+        1 => (
+            "Discard unsaved changes?".to_owned(),
+            "This tab has edits that haven't been saved. Closing it loses them.",
+        ),
+        n => (
+            format!("Discard {n} unsaved tabs?"),
+            "These tabs have edits that haven't been saved. Closing them loses them.",
+        ),
+    };
     Dialog {
         width: NARROW,
-        title: title(t, "Discard unsaved changes?"),
+        title: title(t, heading),
         subtitle: None,
-        body: paragraph(t, "This tab has edits that haven't been saved. Closing it loses them."),
+        body: paragraph(t, body),
         footer: vec![
             cancel(t, "Cancel", Message::Request(RequestMsg::CancelCloseTab)),
             danger(t, "Discard changes", Message::Request(RequestMsg::ConfirmCloseTab)),

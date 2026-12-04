@@ -7,7 +7,7 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 3 / 9 phases done
+Overall: 4 / 9 phases done
 
 ## Progress dashboard
 
@@ -18,7 +18,7 @@ Overall: 3 / 9 phases done
 | E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1 |
 | E2 | Follow-redirects switch per request | DONE | none | G1 |
 | E3 | "Request" tab: what was actually sent | DONE | none | G1 |
-| E4 | Tab menu: close others / to the right / all, duplicate | NOT STARTED | none | G1 |
+| E4 | Tab menu: close others / to the right / all, duplicate | DONE | none | G1 |
 | E5 | History: filter, delete one, save to collection, date groups | NOT STARTED | none | G1 |
 
 ### Track E2: Tier 2
@@ -74,7 +74,7 @@ Gaps:
 | 8 | `follow_redirects: Option<bool>` on the request, `None` = follow; no global setting | Per-request is what Postman users toggle; default keeps saved files unchanged | AGREED |
 | 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | AGREED |
 | 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | AGREED |
-| 11 | Closing several tabs asks once ("Discard N unsaved tabs?") | One prompt per action, not per tab | PROPOSED |
+| 11 | Closing several tabs asks once ("Discard N unsaved tabs?") | One prompt per action, not per tab | AGREED |
 | 12 | Environment flags live in a new `variable_flags` JSON column (SQLite migration in `crates/rustman-store/src/schema.rs`); `variables` stays a map | Keeps old data and code paths intact; reverses `variable-everywhere.md` D53 | PROPOSED |
 | 13 | Store migrations follow the project's existing chain in `schema.rs`, not Flyway files | Embedded SQLite with an established `user_version` chain | PROPOSED |
 | 14 | Cookies stay in memory for the session; no cookie file on disk | Same as today; no session secrets written to disk | PROPOSED |
@@ -135,18 +135,18 @@ Exit criteria:
 
 ## Phase E4: Tab menu
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 0.5-1 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 0.5-1 day
 
-- [ ] E4.1 Right-click on a tab opens a menu (`MenuId::Tab(id)`, existing menu system): Close, Close others, Close to the right, Close all, Duplicate tab.
-- [ ] E4.2 Batch close: clean tabs close at once; if any are unsaved, one confirm "Discard N unsaved tabs?" (decision 11), reusing the existing close-confirm dialog.
-- [ ] E4.3 Duplicate tab opens an unsaved copy of the tab's current draft next to it.
-- [ ] E4.4 Commands in the palette: "Close other tabs", "Close all tabs".
-- [ ] E4.5 Reducer tests for each action, including unsaved tabs and the active tab moving correctly.
-- [ ] E4.6 `CHANGELOG.md`.
+- [x] E4.1 Right-click on a tab opens a menu (`MenuId::Tab(index)`, since `MenuId` is `Copy`; the items carry the tab id, and any click dismisses the menu): Close, Close others, Close to the right, Close all, Duplicate tab.
+- [x] E4.2 Batch close: clean tabs close at once; if any are unsaved, one confirm "Discard N unsaved tabs?" (decision 11), reusing the existing close-confirm dialog (`AppState::close_confirm_tabs` replaces the single id).
+- [x] E4.3 Duplicate tab opens an unsaved copy of the tab's current draft next to it.
+- [x] E4.4 Commands in the palette: "Close other tabs", "Close all tabs".
+- [x] E4.5 Reducer tests for each action, including unsaved tabs and the active tab moving correctly.
+- [x] E4.6 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] No unsaved draft is lost without the confirm.
-- [ ] Session autosave restores the remaining tabs.
+- [x] No unsaved draft is lost without the confirm.
+- [x] Session autosave restores the remaining tabs.
 
 ## Phase E5: History
 
@@ -230,7 +230,7 @@ Exit criteria:
 | New body types round-trip through Postman, cURL, codegen | Format tests E1.7-E1.9 | passed |
 | Redirect switch works | Wire test E2.5 | passed |
 | Request tab shows what went on the wire, masked | Test E3.5 | passed |
-| Batch tab close never loses a draft silently | Reducer tests E4.5 | not checked |
+| Batch tab close never loses a draft silently | Reducer tests E4.5 | passed |
 | History delete and save work | Tests E5.5 | not checked |
 | Disabled env variables never sent | Test E6.2 | not checked |
 | Duplicates share no ids | Test E7.4 | not checked |

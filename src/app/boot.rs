@@ -134,7 +134,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         data_dir,
         status_message,
         storage_error,
-        close_confirm_tab: None,
+        close_confirm_tabs: Vec::new(),
         git_restore_confirm: None,
         spinner_frame: 0,
         palette_open: false,

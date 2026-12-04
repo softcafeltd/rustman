@@ -43,11 +43,13 @@ const fn suggested(command: Command) -> Command {
     }
 }
 
-pub static COMMANDS: [Command; 24] = [
+pub static COMMANDS: [Command; 26] = [
     suggested(command("New Tab", Some("T"), icons::plus, || Message::Request(RequestMsg::NewTab))),
     command("Send Request", Some("Enter"), icons::send, || Message::Request(RequestMsg::Send)),
     command("Save Request", Some("S"), icons::check, || Message::Request(RequestMsg::SaveRequest)),
     command("Close Tab", Some("W"), icons::close, || Message::Request(RequestMsg::CloseCurrentTab)),
+    command("Close Other Tabs", None, icons::close, || Message::Request(RequestMsg::CloseOtherTabs(None))),
+    command("Close All Tabs", None, icons::close, || Message::Request(RequestMsg::CloseAllTabs)),
     command("Focus URL Bar", Some("L"), icons::globe, || Message::App(AppMsg::FocusUrlBar)),
     command("Filter Response With JSONPath", Some("J"), icons::braces, || {
         Message::Response(crate::message::ResponseMsg::FilterOpen)

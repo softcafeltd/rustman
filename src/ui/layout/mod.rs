@@ -48,7 +48,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
 
     let modal = if state.palette_open {
         crate::ui::command_palette::view(state)
-    } else if state.close_confirm_tab.is_some() {
+    } else if !state.close_confirm_tabs.is_empty() {
         dialogs::close_confirm_dialog(state)
     } else if state.git_restore_confirm.is_some() {
         dialogs::restore_confirm_dialog(state)

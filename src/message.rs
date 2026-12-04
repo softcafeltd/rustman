@@ -353,6 +353,12 @@ pub enum RequestMsg {
     /// close lands.
     CloseTab(String),
     CloseCurrentTab,
+    /// Close every tab but this one; `None` keeps the active tab.
+    CloseOtherTabs(Option<String>),
+    CloseTabsToRight(String),
+    CloseAllTabs,
+    /// Open an unsaved copy of this tab's draft next to it.
+    DuplicateTab(String),
     ConfirmCloseTab,
     CancelCloseTab,
     SwitchTab(usize),
@@ -525,6 +531,8 @@ pub enum MenuId {
     HeaderSuggestions(usize),
     /// Settings → Appearance → Interface zoom.
     SettingsZoom,
+    /// The right-click menu of the tab at this index in the strip.
+    Tab(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
