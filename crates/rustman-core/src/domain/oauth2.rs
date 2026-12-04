@@ -218,6 +218,7 @@ impl OAuth2Auth {
             headers,
             auth,
             body: ResolvedBody::Text(body),
+            follow_redirects: true,
         })
     }
 }

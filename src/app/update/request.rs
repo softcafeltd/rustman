@@ -842,6 +842,13 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             }
         }
         RequestMsg::UnresolvedNoticeDismissed => tab.sent_unresolved.clear(),
+        RequestMsg::FollowRedirectsToggled(follow) => {
+            let wanted = (!follow).then_some(false);
+            if tab.follow_redirects.unwrap_or(true) != follow {
+                tab.follow_redirects = wanted;
+                tab.modified = true;
+            }
+        }
         RequestMsg::TimeoutChanged(text) => {
             if text.chars().all(|c| c.is_ascii_digit()) && tab.timeout_text != text {
                 tab.timeout_text = text;
@@ -2557,6 +2564,20 @@ mod completion_tests {
 #[cfg(test)]
 mod timeout_field_tests {
     use super::*;
+
+    #[test]
+    fn turning_redirects_off_and_on_again_writes_nothing_by_default() {
+        let dir = crate::test_support::TempDir::new("follow-redirects");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.tabs.active_tab_mut().modified = false;
+        let _ = handle(&mut state, RequestMsg::FollowRedirectsToggled(true));
+        assert!(!state.tabs.active_tab().modified);
+        let _ = handle(&mut state, RequestMsg::FollowRedirectsToggled(false));
+        assert_eq!(state.tabs.active_tab().follow_redirects, Some(false));
+        assert!(state.tabs.active_tab().modified);
+        let _ = handle(&mut state, RequestMsg::FollowRedirectsToggled(true));
+        assert_eq!(state.tabs.active_tab().follow_redirects, None);
+    }
 
     #[test]
     fn the_timeout_field_takes_digits_only_and_marks_the_tab_edited() {

@@ -6,11 +6,14 @@ use rustman_core::url::percent_encode;
 
 /// The request as a multi-line `curl` command, one option per line. Fails
 /// only on GraphQL variables that aren't a JSON object. The command follows
-/// redirects, as a send does, and writes a HEAD request as `--head`: with
+/// redirects when the request does, and writes a HEAD request as `--head`: with
 /// `--request HEAD` curl waits for a body that never comes.
 pub fn export(req: &ResolvedRequest<'_>) -> Result<String, String> {
     let body = body_args(&req.body)?;
-    let mut parts = vec!["--location".to_owned()];
+    let mut parts = Vec::new();
+    if req.follow_redirects {
+        parts.push("--location".to_owned());
+    }
     if req.method == HttpMethod::Head {
         parts.push("--head".to_owned());
     } else if req.method != HttpMethod::Get || !body.is_empty() {
@@ -283,6 +286,7 @@ mod tests {
 
     fn resolved(auth: Auth<String>, body: ResolvedBody<'static>) -> ResolvedRequest<'static> {
         ResolvedRequest {
+            follow_redirects: true,
             method: HttpMethod::Post,
             url: "https://x.io/a".into(),
             query: vec![("q".into(), "a b".into())],
@@ -290,6 +294,14 @@ mod tests {
             auth,
             body,
         }
+    }
+
+    #[test]
+    fn location_is_written_only_when_the_request_follows_redirects() {
+        let mut req = resolved(Auth::None, ResolvedBody::None);
+        assert!(export(&req).unwrap().contains("--location"));
+        req.follow_redirects = false;
+        assert!(!export(&req).unwrap().contains("--location"));
     }
 
     #[test]
@@ -376,6 +388,7 @@ mod tests {
         body: ResolvedBody<'static>,
     ) -> ResolvedRequest<'static> {
         ResolvedRequest {
+            follow_redirects: true,
             method,
             url: url.into(),
             query: query

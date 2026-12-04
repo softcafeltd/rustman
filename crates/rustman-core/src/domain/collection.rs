@@ -82,6 +82,9 @@ pub struct SavedRequest {
     /// This request's own timeout in milliseconds; `None` uses the global one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    /// Whether a redirect response is followed; `None` follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
     pub body: String,
     pub body_type: BodyType,
     /// GraphQL variables as typed (JSON text); the query itself is `body`.
@@ -155,6 +158,7 @@ impl SavedRequest {
             params: Vec::new(),
             path_variables: Vec::new(),
             timeout_ms: None,
+            follow_redirects: None,
             body: String::new(),
             body_type: BodyType::None,
             graphql_variables: String::new(),

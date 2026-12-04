@@ -45,6 +45,7 @@ async fn exchange(
 ) -> Result<Response, SendError> {
     let deadline = Instant::now() + options.timeout;
     let auth = request.auth.clone();
+    let follow_redirects = request.follow_redirects;
     let Built {
         request: mut next,
         has_payload,
@@ -87,7 +88,9 @@ async fn exchange(
             next = retry;
             continue;
         }
-        let followed = again.zip(redirect::target(&response));
+        let followed = again
+            .zip(redirect::target(&response))
+            .filter(|_| follow_redirects);
         let Some((again, to)) = followed else {
             let mut out = response::read(response, options.body_limit).await?;
             out.redirects = redirects;
@@ -125,7 +128,10 @@ fn answer_challenge(
         Some(query) => format!("{}?{query}", url.path()),
         None => url.path().to_owned(),
     };
-    let body = sent.body().and_then(|body| body.as_bytes()).unwrap_or_default();
+    let body = sent
+        .body()
+        .and_then(|body| body.as_bytes())
+        .unwrap_or_default();
     let cnonce = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
     let header = digest::authorization(
         &challenge,

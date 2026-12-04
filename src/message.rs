@@ -362,6 +362,7 @@ pub enum RequestMsg {
     UnresolvedNoticeDismissed,
     /// The request's own timeout field, as typed.
     TimeoutChanged(String),
+    FollowRedirectsToggled(bool),
     CheckAdd,
     CheckEdit(String, CheckEdit),
     ExtractAdd,

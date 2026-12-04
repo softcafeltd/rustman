@@ -688,6 +688,7 @@ impl Importer {
             None => req.auth_type = AuthType::Inherit,
         }
         let mut kept = item.extra.clone();
+        take_follow_redirects(&mut kept, &mut req);
         take_request_scripts(&mut kept, &mut req);
         self.take_examples(&mut kept, &mut req);
         if !r.extra.is_empty() {
@@ -1229,6 +1230,22 @@ fn export_group(group: &ImportedGroup, passthrough: &Passthrough) -> Value {
     Value::Object(item)
 }
 
+/// Moves `protocolProfileBehavior.followRedirects` into the request; the
+/// rest of the behaviour object stays kept for export.
+fn take_follow_redirects(kept: &mut Map<String, Value>, req: &mut SavedRequest) {
+    let Some(Value::Object(behavior)) = kept.get_mut("protocolProfileBehavior") else {
+        return;
+    };
+    let Some(follow) = behavior.get("followRedirects").and_then(Value::as_bool) else {
+        return;
+    };
+    behavior.remove("followRedirects");
+    req.follow_redirects = Some(follow);
+    if behavior.is_empty() {
+        kept.remove("protocolProfileBehavior");
+    }
+}
+
 fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
     let kept = passthrough.item(&req.id);
     let mut item = Map::new();
@@ -1264,6 +1281,17 @@ fn export_request(req: &SavedRequest, passthrough: &Passthrough) -> Value {
     }
     if !req.examples.is_empty() {
         item.insert("response".to_owned(), examples_json(&req.examples));
+    }
+    if let Some(follow) = req.follow_redirects {
+        let mut behavior = match kept.and_then(|k| k.get("protocolProfileBehavior")) {
+            Some(Value::Object(kept_behavior)) => kept_behavior.clone(),
+            _ => Map::new(),
+        };
+        behavior.insert("followRedirects".to_owned(), json!(follow));
+        item.insert(
+            "protocolProfileBehavior".to_owned(),
+            Value::Object(behavior),
+        );
     }
     if let Some(kept) = kept {
         for (key, value) in kept.iter().filter(|(key, _)| key.as_str() != "request") {
@@ -1581,6 +1609,35 @@ mod import_export_tests {
         import_one(&export(&collection_of(req), WITH_SECRETS))
             .requests
             .remove(0)
+    }
+
+    #[test]
+    fn follow_redirects_imports_into_the_request_and_exports_once() {
+        let text = r#"{
+            "info": {"name": "R", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{
+                "name": "Login",
+                "protocolProfileBehavior": {"followRedirects": false, "disableBodyPruning": true},
+                "request": {"method": "POST", "url": "https://x.io/login"}
+            }]
+        }"#;
+        let ic = import_one(text);
+        let login = &ic.requests[0];
+        assert_eq!(login.follow_redirects, Some(false));
+        let kept = ic.collection.passthrough.item(&login.id).unwrap();
+        assert_eq!(
+            kept["protocolProfileBehavior"],
+            json!({"disableBodyPruning": true})
+        );
+
+        let exported: Value = serde_json::from_str(&export(&ic, WITH_SECRETS)).unwrap();
+        assert_eq!(
+            exported["item"][0]["protocolProfileBehavior"],
+            json!({"disableBodyPruning": true, "followRedirects": false})
+        );
+
+        let plain = round_trip(blank_request("req-plain", "Plain"));
+        assert_eq!(plain.follow_redirects, None);
     }
 
     #[test]

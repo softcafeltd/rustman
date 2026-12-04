@@ -10,6 +10,7 @@ fn request(
     body: ResolvedBody<'static>,
 ) -> ResolvedRequest<'static> {
     ResolvedRequest {
+        follow_redirects: true,
         method,
         url: "https://api.test/items".into(),
         query: vec![("q".into(), "a b".into())],

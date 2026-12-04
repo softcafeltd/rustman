@@ -429,6 +429,7 @@ fn params_go_before_the_fragment() {
         "https://x.io/a?q=1#top"
     );
     let sent = ResolvedRequest {
+        follow_redirects: true,
         method: HttpMethod::Get,
         url: "https://x.io/a#top".into(),
         query: vec![("q".into(), "1".into())],

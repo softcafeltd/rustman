@@ -162,6 +162,8 @@ pub struct RequestTabState {
     /// The request's own timeout as typed, in milliseconds; empty or not a
     /// number uses the global timeout.
     pub timeout_text: String,
+    /// Whether a redirect response is followed; `None` follows.
+    pub follow_redirects: Option<bool>,
     pub body_type: BodyType,
     pub body_editor: CodeEditor,
     /// GraphQL variables pane. Holds JSON text; only sent when `body_type` is
@@ -462,6 +464,7 @@ impl RequestTabState {
             },
             path_variables: self.path_variables.clone(),
             timeout_ms: self.timeout_ms(),
+            follow_redirects: self.follow_redirects,
             checks: self.checks.clone(),
             examples: self.examples.clone(),
         }
@@ -505,6 +508,7 @@ impl RequestTabState {
             params: Vec::new(),
             path_variables: Vec::new(),
             timeout_text: String::new(),
+            follow_redirects: None,
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
             graphql_variables_editor: make_code_editor(text.graphql_variables, "json"),
@@ -892,6 +896,7 @@ impl RequestTabState {
             params,
             path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
+            follow_redirects: req.follow_redirects,
             body_type: req.body_type.clone().resolve_legacy(&req.form_data_fields),
             form_fields: req.form_data_fields.clone(),
             binary_file: req.binary_file.clone(),
@@ -977,6 +982,7 @@ impl RequestTabState {
             method: snap.method,
             path_variables: crate::domain::request::with_declared_path_variables(&snap.url, &snap.path_variables),
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
+            follow_redirects: snap.follow_redirects,
             headers: snap.headers,
             params,
             body_type,
@@ -1479,6 +1485,8 @@ pub struct TabSnapshot {
     pub path_variables: Vec<KeyValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
     pub body_type: BodyType,
     pub body: String,
     #[serde(default)]
@@ -1536,6 +1544,7 @@ impl From<&RequestTabState> for TabSnapshot {
             params: t.params.clone(),
             path_variables: t.path_variables.clone(),
             timeout_ms: t.timeout_ms(),
+            follow_redirects: t.follow_redirects,
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),
             graphql_variables: t.graphql_variables_editor.content(),
@@ -2001,5 +2010,19 @@ mod timeout_tests {
         assert!(serde_json::to_value(&saved).unwrap().get("timeout_ms").is_none(), "no timeout writes nothing");
         tab.timeout_text = "0".into();
         assert_eq!(tab.timeout_ms(), None);
+    }
+
+    #[test]
+    fn not_following_redirects_survives_save_open_and_a_session_restart() {
+        let mut tab = RequestTabState::new();
+        let saved: SavedRequest = tab.to_request().into();
+        assert!(serde_json::to_value(&saved).unwrap().get("follow_redirects").is_none());
+        tab.follow_redirects = Some(false);
+        let saved: SavedRequest = tab.to_request().into();
+        assert_eq!(saved.resolve(None).follow_redirects, false);
+        let reopened = RequestTabState::from_saved(&serde_json::from_value(serde_json::to_value(&saved).unwrap()).unwrap());
+        assert_eq!(reopened.follow_redirects, Some(false));
+        let restored = RequestTabState::from_snapshot(TabSnapshot::from(&tab));
+        assert_eq!(restored.follow_redirects, Some(false));
     }
 }

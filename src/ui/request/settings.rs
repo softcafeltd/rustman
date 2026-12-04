@@ -1,7 +1,7 @@
 //! The request's own Settings tab: options that change how this one request
 //! is sent.
 
-use iced::widget::{Space, column, row, text, text_input};
+use iced::widget::{Space, checkbox, column, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::message::{Message, RequestMsg};
@@ -31,6 +31,16 @@ pub fn view<'a>(tab: &'a RequestTabState, global_ms: u64, t: &'a Tokens) -> Elem
         ]
         .align_y(Alignment::Center),
         text(hint).size(TEXT_SM).color(t.text_muted),
+        Space::new().height(SPACE_MD),
+        checkbox(tab.follow_redirects.unwrap_or(true))
+            .label("Follow redirects")
+            .on_toggle(|follow| Message::Request(RequestMsg::FollowRedirectsToggled(follow)))
+            .size(TEXT_MD)
+            .text_size(TEXT_MD)
+            .style(move |_, status| crate::ui::components::kv_table::checkbox_style(t, status)),
+        text("Off returns a 3xx response as it is, with its Location header.")
+            .size(TEXT_SM)
+            .color(t.text_muted),
     ]
     .spacing(SPACE_XS)
     .padding(SPACE_LG)

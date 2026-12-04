@@ -7,7 +7,7 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 1 / 9 phases done
+Overall: 2 / 9 phases done
 
 ## Progress dashboard
 
@@ -16,7 +16,7 @@ Overall: 1 / 9 phases done
 | Phase | Name | Status | Blocks other work | Depends on |
 |---|---|---|---|---|
 | E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1 |
-| E2 | Follow-redirects switch per request | NOT STARTED | none | G1 |
+| E2 | Follow-redirects switch per request | DONE | none | G1 |
 | E3 | "Request" tab: what was actually sent | NOT STARTED | none | G1 |
 | E4 | Tab menu: close others / to the right / all, duplicate | NOT STARTED | none | G1 |
 | E5 | History: filter, delete one, save to collection, date groups | NOT STARTED | none | G1 |
@@ -71,7 +71,7 @@ Gaps:
 | 5 | Existing stored `FormData` requests keep their encoding: read as `UrlEncoded` unless an enabled row holds a file (read-time, no migration; see E1.2) | No silent behaviour change for current users | AGREED |
 | 6 | Raw languages are new `BodyType` variants (`Xml`, `Html`, `JavaScript`), not a separate language field | One enum, one dropdown, smallest change | AGREED |
 | 7 | Binary body stores the file inline (base64), like form-data files, with the same size limits | Reuses existing file handling and its safety checks | AGREED |
-| 8 | `follow_redirects: Option<bool>` on the request, `None` = follow; no global setting | Per-request is what Postman users toggle; default keeps saved files unchanged | PROPOSED |
+| 8 | `follow_redirects: Option<bool>` on the request, `None` = follow; no global setting | Per-request is what Postman users toggle; default keeps saved files unchanged | AGREED |
 | 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | PROPOSED |
 | 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | PROPOSED |
 | 11 | Closing several tabs asks once ("Discard N unsaved tabs?") | One prompt per action, not per tab | PROPOSED |
@@ -105,18 +105,18 @@ Exit criteria:
 
 ## Phase E2: Follow-redirects switch
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 0.5 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 0.5 day
 
-- [ ] E2.1 `SavedRequest.follow_redirects: Option<bool>` (decision 8); tab state carries it.
-- [ ] E2.2 `rustman-http` redirect loop returns the first response when off; the response header line still shows the `Location`.
-- [ ] E2.3 Request Settings tab (`src/ui/request/settings.rs`): "Follow redirects" checkbox.
-- [ ] E2.4 Postman `protocolProfileBehavior.followRedirects` imported into the field and written back (not duplicated in passthrough); cURL export adds `--location` only when on; cURL import reads `-L`.
-- [ ] E2.5 Wire test: 302 with switch off returns 302; on follows.
-- [ ] E2.6 `CHANGELOG.md`.
+- [x] E2.1 `SavedRequest.follow_redirects: Option<bool>` (decision 8); tab state and session snapshot carry it; `ResolvedRequest.follow_redirects` hands it to transports and exporters.
+- [x] E2.2 `rustman-http` redirect loop returns the first response when off; the response header line still shows the `Location`.
+- [x] E2.3 Request Settings tab (`src/ui/request/settings.rs`): "Follow redirects" checkbox. Turning it back on stores `None`, so the saved file returns to its old shape.
+- [x] E2.4 Postman `protocolProfileBehavior.followRedirects` imported into the field and written back (not duplicated in passthrough); cURL export adds `--location` only when on; cURL import keeps the default (follow) with or without `-L`, so pasted commands behave as before. Code generators keep their libraries' defaults.
+- [x] E2.5 Wire test: 302 with switch off returns 302; on follows.
+- [x] E2.6 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] Wire test passes for both states.
-- [ ] Saved requests without the field are unchanged on disk (goldens untouched).
+- [x] Wire test passes for both states.
+- [x] Saved requests without the field are unchanged on disk (goldens untouched).
 
 ## Phase E3: "Request" tab
 
@@ -228,7 +228,7 @@ Exit criteria:
 | Form-data without files is multipart | Wire test E1.4 | passed |
 | Old saved form requests send unchanged | `pre_e1_form_requests_keep_the_encoding_they_were_sent_with`, `a_legacy_text_only_form_is_still_sent_urlencoded` | passed |
 | New body types round-trip through Postman, cURL, codegen | Format tests E1.7-E1.9 | passed |
-| Redirect switch works | Wire test E2.5 | not checked |
+| Redirect switch works | Wire test E2.5 | passed |
 | Request tab shows what went on the wire, masked | Test E3.5 | not checked |
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | not checked |
 | History delete and save work | Tests E5.5 | not checked |

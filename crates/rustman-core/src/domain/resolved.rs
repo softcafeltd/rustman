@@ -25,6 +25,8 @@ pub struct ResolvedRequest<'a> {
     pub headers: Headers,
     pub auth: Auth<String>,
     pub body: ResolvedBody<'a>,
+    /// Whether a redirect response is followed rather than returned.
+    pub follow_redirects: bool,
 }
 
 /// The body that is sent, variables expanded.
@@ -79,6 +81,7 @@ impl Request {
             headers: &self.headers,
             auth: self.auth.effective(),
             body: self.body.effective(),
+            follow_redirects: self.follow_redirects.unwrap_or(true),
         }
         .resolve(env)
     }
@@ -95,6 +98,7 @@ impl Request {
             headers: &self.headers,
             auth: self.auth.effective(),
             body: self.body.effective(),
+            follow_redirects: true,
         }
         .unresolved(env)
     }
@@ -111,6 +115,7 @@ impl SavedRequest {
             headers: &self.headers,
             auth: self.effective_auth(),
             body: self.effective_body(),
+            follow_redirects: self.follow_redirects.unwrap_or(true),
         }
         .resolve(env)
     }
@@ -125,6 +130,7 @@ struct Sendable<'a> {
     headers: &'a [KeyValue],
     auth: Auth<&'a str>,
     body: Body<'a>,
+    follow_redirects: bool,
 }
 
 impl<'a> Sendable<'a> {
@@ -229,6 +235,7 @@ impl<'a> Sendable<'a> {
             headers,
             auth,
             body: resolve_body(self.body, env),
+            follow_redirects: self.follow_redirects,
         }
     }
 }

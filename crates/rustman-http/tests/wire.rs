@@ -222,6 +222,25 @@ async fn a_redirect_to_another_host_carries_none_of_the_request_s_headers() {
 }
 
 #[tokio::test]
+async fn a_request_that_does_not_follow_redirects_returns_the_redirect() {
+    let (start, first) = serve_once(redirect("302 Found", "/landing"));
+    let mut req = credentialed(start);
+    req.follow_redirects = Some(false);
+
+    let response = send_to_test_server(&req).await;
+
+    first.join().unwrap();
+    assert_eq!(response.status, 302);
+    assert!(response.redirects.is_empty());
+    let location = response
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("location"))
+        .map(|(_, value)| value.as_str());
+    assert_eq!(location, Some("/landing"));
+}
+
+#[tokio::test]
 async fn a_redirect_loop_stops_after_ten_hops_keeping_same_origin_headers() {
     let (url, server) = serve(vec![redirect("301 Moved Permanently", "/again"); 11]);
 
