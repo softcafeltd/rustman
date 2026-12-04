@@ -31,7 +31,7 @@ We prefer consensus. When there is none, the maintainers decide by majority, and
 
 ## Releases
 
-Maintainers cut releases from `master` with the release workflow. Each release has an entry in [CHANGELOG.md](CHANGELOG.md), follows [Semantic Versioning](https://semver.org/) once the project reaches 1.0, and ships a `SHA256SUMS` file for the downloads.
+The release workflow publishes a release on every push to `master`, after the tests pass and the Windows, macOS and Linux builds succeed. When the version in `Cargo.toml` has not been released yet, the release is stable and marked latest; otherwise it is a pre-release named `v<version>-build.<run>`. Maintainers cut a stable release by bumping the `Cargo.toml` version. Each stable release has an entry in [CHANGELOG.md](CHANGELOG.md), follows [Semantic Versioning](https://semver.org/) once the project reaches 1.0, and lists the SHA-256 hash of every download in its notes.
 
 ## Relationship with upstream
 

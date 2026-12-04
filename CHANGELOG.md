@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Release on every push to `master`: the release workflow runs the tests, builds Windows, macOS and Linux, and publishes one release with three downloads and their SHA-256 hashes in the notes. A new `Cargo.toml` version makes a stable release; other pushes make a pre-release. Windows builds are signed with Azure Artifact Signing and macOS builds are signed and notarized once the company's signing credentials are configured.
 - Saved examples and response diff: **Save as example** in the response header keeps a response with its request (Examples tab; at most 20 per request, 1 MB each), **Compare** shows the current response against the previous one or an example as a line diff with an optional **JSON normalised** view that ignores key order. Set-Cookie and Authorization headers are dropped and token-like values blanked before an example is stored. Examples go into Git commits and exports and round-trip as Postman `response` entries.
 - Digest and AWS Signature Version 4 auth, on requests, folders and collections: the Digest answer (MD5, MD5-sess, SHA-256, SHA-256-sess, `auth` and `auth-int`) is built when the server challenges, and SigV4 signs the final request with the time of sending, checked against the RFC 2617, RFC 7616 and AWS test vectors. They import and export as Postman `digest` and `awsv4`, export as cURL `--digest` and `--aws-sigv4`, and their secrets stay out of Git.
 - Data-driven runs: a CSV or JSON data file in the collection runner and `rustman-cli run --data FILE -n COUNT`. Each row's columns are variables for that pass, and `pm.iterationData`, `pm.info.iteration` and `pm.info.iterationCount` read them in scripts.
@@ -39,6 +40,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 - The self-updater and every code path that opened a link in the browser.
 - The start screen's **Try a sample request**, which sent a request to a host the user had not entered.
 - The upstream Discord invitation and project website links.
+- Release downloads for Windows arm64 and Linux arm64, the macOS `.tar.gz`, and the separate `SHA256SUMS` file: each release now has three files, with their hashes in the release notes.
 
 ### Fixed
 

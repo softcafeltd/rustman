@@ -178,11 +178,11 @@ Grab the latest build from the [releases page](https://github.com/softcafeltd/ru
 |---|---|
 | macOS (Apple Silicon + Intel) | `Rustman-macos-universal.dmg` |
 | Windows x86_64 | `rustman-windows-x86_64.zip` |
-| Windows arm64 | `rustman-windows-aarch64.zip` |
 | Linux x86_64 | `rustman-linux-x86_64.tar.gz` |
-| Linux arm64 | `rustman-linux-aarch64.tar.gz` |
 
-From 0.4.0 on, each release also has a `SHA256SUMS` file for checking the downloads.
+Each release lists the SHA-256 hash of every file in its notes, so you can check your download. Releases marked **Pre-release** are automatic builds of the latest `master`; the one marked **Latest** is the current stable version.
+
+Until signed builds ship, Windows may show "Unknown publisher" and macOS may refuse to open the app the first time: on macOS, right-click Rustman and choose **Open**.
 
 The Linux archive holds the binary, its icon and desktop entry, and `install-desktop-entry.sh`, which installs the last two for your user so the app shows its own icon. The binary has no WebKitGTK, GTK or PDF runtime dependency. HTML responses show as readable text, and PDFs as a binary-response summary.
 

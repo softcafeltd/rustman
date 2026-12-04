@@ -119,6 +119,20 @@ The other integration suites are `rustman-store/tests/` (storage, workspace, dat
 - Every crate in `crates/` must pass `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, with the curated pedantic set in the root `[workspace.lints]` and `clippy.toml`. `unsafe_code` is forbidden and `unreachable_pub` warns.
 - The app package doesn't opt into `[workspace.lints]` yet. Workspace-wide fmt and clippy run in CI as information only (`continue-on-error`) until it does.
 
+### Releases and code signing
+
+`.github/workflows/release.yml` runs on every push to `master` and on manual dispatch. It runs `cargo test --workspace --all-targets`, builds `rustman-windows-x86_64.zip`, `Rustman-macos-universal.dmg` and `rustman-linux-x86_64.tar.gz` in parallel, and only when all of them pass does one job publish the GitHub release with the three files and their SHA-256 hashes in the notes. A failed run publishes nothing.
+
+The version comes from `Cargo.toml`. If tag `v<version>` does not exist, the release is stable and marked latest; otherwise it is a pre-release `v<version>-build.<run number>`. Bump `Cargo.toml` to cut the next stable release. A manual dispatch with a version input always makes a stable release with that version.
+
+Signing switches on by itself once its repository variable is set, and only for runs on `master`; until then the builds ship unsigned.
+
+Windows uses Azure Artifact Signing (formerly Trusted Signing) through `azure/artifact-signing-action`, logging in with GitHub OIDC, so no client secret is stored. Set these repository **variables**: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_SIGNING_ENDPOINT` (the account's regional endpoint, for example `https://eus.codesigning.azure.net/`), `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`. The Entra app registration needs a federated credential for `repo:softcafeltd/rustman:ref:refs/heads/master` and the Artifact Signing Certificate Profile Signer role on the signing account. The job fails unless the signed `rustman.exe` is valid, timestamped and issued to SoftCafe.
+
+macOS uses a Developer ID Application certificate and notarization with an App Store Connect API key. Set the repository **variable** `APPLE_TEAM_ID` and these **secrets**: `APPLE_CERT_P12_BASE64` (the exported `.p12`, base64-encoded), `APPLE_CERT_PASSWORD`, `APPLE_API_KEY_P8_BASE64` (the `.p8` key, base64-encoded), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`. The job signs the app with the hardened runtime, signs the dmg, notarizes and staples it, and checks it with `spctl`. The temporary keychain and key files are deleted even when a step fails.
+
+Linux builds are not signed.
+
 ## Decisions worth remembering
 
 ### The editor fork is vendored, the script engine is boa

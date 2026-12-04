@@ -2,128 +2,106 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [master]
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (e.g. 1.2.3)"
+        description: "Stable version to release (e.g. 1.2.3). Empty uses Cargo.toml."
         required: false
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  prepare:
+  version:
+    name: Version
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
-      release-id: ${{ steps.release.outputs.id }}
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Determine version and tag
         id: ver
         env:
-          # Via env rather than inlined into the script: a `${{ }}` expansion
-          # is pasted in as raw text before bash sees it, so a value with
-          # shell metacharacters would run as code.
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
 
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="$GITHUB_REF_NAME"
-          elif [[ -n "$INPUT_VERSION" ]]; then
-            VERSION="$INPUT_VERSION"
+          BASE=$(grep -m1 '^version' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          BASE="$(printf '%s' "$BASE" | sed 's/^v*//')"
+
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            VERSION="$(printf '%s' "$INPUT_VERSION" | sed 's/^v*//')"
+            PRERELEASE=false
+          elif git ls-remote --exit-code --tags origin "refs/tags/v$BASE" > /dev/null; then
+            VERSION="$BASE-build.$GITHUB_RUN_NUMBER"
+            PRERELEASE=true
           else
-            BASE=$(grep '^version' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-            VERSION="${BASE}-dev.${{ github.run_number }}"
+            VERSION="$BASE"
+            PRERELEASE=false
           fi
 
-          # Strip every leading "v", not just one. Cargo needs a bare semver
-          # ("0.3.13"), and the build jobs sed VERSION straight into
-          # Cargo.toml, so a stray prefix here fails the build with
-          # "unexpected character 'v' while parsing major version number".
-          # `${VERSION#v}` only ever removes one, which is how a `v0.3.13`
-          # dispatch input produced tag `vv0.3.13` and an unbuildable
-          # `version = "v0.3.13"`.
-          VERSION="$(printf '%s' "$VERSION" | sed 's/^v*//')"
-
-          # The tag is always derived from the normalised version, so the two
-          # cannot drift apart no matter which trigger fired.
-          TAG="v$VERSION"
-
-          # Fail here with something readable rather than 20 minutes later
-          # inside three parallel cargo builds.
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::'$VERSION' is not a valid Cargo version. Pass a bare semver like 0.3.13 (no leading 'v')." >&2
+            echo "::error::'$VERSION' is not a valid Cargo version. Pass a bare semver like 0.4.1 (no leading 'v')." >&2
             exit 1
           fi
 
-          echo "Version: $VERSION / Tag: $TAG"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          TAG="v$VERSION"
+          echo "Version: $VERSION / Tag: $TAG / Prerelease: $PRERELEASE"
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
-        id: release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: "Rustman ${{ steps.ver.outputs.tag }}"
-          body: |
-            **Rustman ${{ steps.ver.outputs.tag }}**
-
-            Built from commit [`${{ github.sha }}`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}).
-
-            Download the build for your platform below and check it against `SHA256SUMS`. Rustman never updates itself: install new versions from this page. See CHANGELOG.md for what changed.
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-
-  # ── Rustman iced · Linux binary ───────────────────────────────────────────────
-  build-linux-iced:
-    name: Build · Rustman iced · Linux ${{ matrix.arch }}
-    needs: prepare
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The app has no WebKit/GTK/pdfium dependency, so the same source
-          # builds natively on both runner architectures — no cross toolchain
-          # or emulation.
-          - runner: ubuntu-latest
-            arch: x86_64
-          - runner: ubuntu-24.04-arm
-            arch: aarch64
-    runs-on: ${{ matrix.runner }}
-
+  test:
+    name: Test · Linux x86_64
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Patch version in Cargo.toml
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
-          echo "Patched Cargo.toml to $VERSION"
 
       - name: Install system dependencies
         run: |
           sudo apt-get update -y
           sudo apt-get install -y \
-            libxkbcommon-dev \
-            libxkbcommon-x11-dev \
-            libxi-dev \
-            libx11-dev \
-            libxcb1-dev \
-            libxcb-xkb-dev \
-            libdbus-1-dev \
-            pkg-config \
-            cmake \
-            build-essential
+            libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev \
+            libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache build artefacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --all-targets
+
+  build-linux:
+    name: Build · Linux x86_64
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Patch version in Cargo.toml
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: sed -i "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev \
+            libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -135,12 +113,6 @@ jobs:
         run: cargo build --release
 
       - name: Package binary
-        # Ship the desktop entry, icon and installer alongside the binary. A
-        # bare binary has no icon anywhere in a Linux desktop: Wayland
-        # compositors resolve a window's icon by matching its app id against an
-        # installed .desktop file, and X11 launchers need one too. Users ran
-        # Rustman with the generic placeholder icon because the tarball had
-        # nothing to install.
         run: |
           mkdir -p dist/rustman
           cp target/release/rustman dist/rustman/
@@ -148,31 +120,30 @@ jobs:
           cp packaging/linux/com.softcafesolution.rustman.desktop dist/rustman/
           cp packaging/linux/install-desktop-entry.sh dist/rustman/
           chmod +x dist/rustman/install-desktop-entry.sh dist/rustman/rustman
-          tar czf rustman-linux-${{ matrix.arch }}.tar.gz -C dist rustman
+          tar czf rustman-linux-x86_64.tar.gz -C dist rustman
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          files: rustman-linux-${{ matrix.arch }}.tar.gz
+          name: rustman-linux-x86_64
+          path: rustman-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
 
-  # ── Rustman iced · macOS universal binary ────────────────────────────────────
-  build-macos-iced:
-    name: Build · Rustman iced · macOS universal
-    needs: prepare
-    permissions:
-      contents: write
+  build-macos:
+    name: Build · macOS universal
+    needs: version
     runs-on: macos-latest
-
+    outputs:
+      signed: ${{ steps.notarize.outputs.signed || 'false' }}
+    env:
+      SIGN: ${{ vars.APPLE_TEAM_ID != '' && github.ref == 'refs/heads/master' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Patch version in Cargo.toml
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          sed -i '' "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
-          echo "Patched Cargo.toml to $VERSION"
+          VERSION: ${{ needs.version.outputs.version }}
+        run: sed -i '' "s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -188,25 +159,16 @@ jobs:
       - name: Build x86_64
         run: cargo build --release --target x86_64-apple-darwin
 
-      - name: Create universal binary
+      - name: Build .app bundle
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
+          set -euo pipefail
+          mkdir -p Rustman.app/Contents/MacOS Rustman.app/Contents/Resources
           lipo -create \
             target/aarch64-apple-darwin/release/rustman \
             target/x86_64-apple-darwin/release/rustman \
-            -output rustman-universal
-
-      - name: Package universal binary (for in-app self-update)
-        run: |
-          cp rustman-universal rustman
-          tar czf Rustman-macos-universal.tar.gz rustman
-
-      - name: Build .app bundle
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p Rustman.app/Contents/MacOS
-          mkdir -p Rustman.app/Contents/Resources
-          cp rustman-universal Rustman.app/Contents/MacOS/rustman
+            -output Rustman.app/Contents/MacOS/rustman
 
           cat > Rustman.app/Contents/Info.plist << EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -229,6 +191,8 @@ jobs:
             <string>APPL</string>
             <key>CFBundleIconFile</key>
             <string>AppIcon</string>
+            <key>NSHumanReadableCopyright</key>
+            <string>© SoftCafe IT Solution Ltd</string>
             <key>NSHighResolutionCapable</key>
             <true/>
             <key>LSMinimumSystemVersion</key>
@@ -249,6 +213,41 @@ jobs:
           sips -z 256  256  public/icon.png --out AppIcon.iconset/icon_256x256.png
           iconutil -c icns AppIcon.iconset -o Rustman.app/Contents/Resources/AppIcon.icns
 
+      - name: Import signing certificate
+        if: env.SIGN == 'true'
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Sign .app bundle
+        if: env.SIGN == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" \
+            --sign "Developer ID Application" Rustman.app
+          codesign --verify --strict --verbose=2 Rustman.app
+          TEAM="$(codesign -dv Rustman.app 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+          if [[ "$TEAM" != "$APPLE_TEAM_ID" ]]; then
+            echo "::error::Signed with team '$TEAM', expected '$APPLE_TEAM_ID'." >&2
+            exit 1
+          fi
+
       - name: Create DMG
         run: |
           brew install create-dmg
@@ -263,40 +262,68 @@ jobs:
             "Rustman-macos-universal.dmg" \
             "Rustman.app"
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Sign, notarize and staple DMG
+        id: notarize
+        if: env.SIGN == 'true'
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          DMG=Rustman-macos-universal.dmg
+          codesign --timestamp --keychain "$KEYCHAIN" --sign "Developer ID Application" "$DMG"
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool submit "$DMG" \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
+            --wait --output-format json > notary.json || true
+          cat notary.json
+          STATUS="$(jq -r '.status // "Failed"' notary.json 2>/dev/null || echo Failed)"
+          SUBMISSION="$(jq -r '.id // empty' notary.json 2>/dev/null || true)"
+          if [[ "$STATUS" != "Accepted" ]]; then
+            echo "::error::Notarization status: $STATUS" >&2
+            if [[ -n "$SUBMISSION" ]]; then
+              xcrun notarytool log "$SUBMISSION" \
+                --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" || true
+            fi
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          spctl --assess --type open --context context:primary-signature -v "$DMG"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
+          if [[ -n "${KEYCHAIN:-}" ]]; then security delete-keychain "$KEYCHAIN" || true; fi
+
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          files: |
-            Rustman-macos-universal.dmg
-            Rustman-macos-universal.tar.gz
+          name: rustman-macos-universal
+          path: Rustman-macos-universal.dmg
+          if-no-files-found: error
+          retention-days: 7
 
-  # ── Rustman iced · Windows ───────────────────────────────────────────────────
-  build-windows-iced:
-    name: Build · Rustman iced · Windows ${{ matrix.arch }}
-    needs: prepare
+  build-windows:
+    name: Build · Windows x86_64
+    needs: version
+    runs-on: windows-latest
     permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-latest
-            arch: x86_64
-          - runner: windows-11-arm
-            arch: aarch64
-    runs-on: ${{ matrix.runner }}
-
+      contents: read
+      id-token: write
+    outputs:
+      signed: ${{ steps.verify.outputs.signed || 'false' }}
+    env:
+      SIGN: ${{ vars.AZURE_SIGNING_ACCOUNT != '' && github.ref == 'refs/heads/master' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Patch version in Cargo.toml
         shell: pwsh
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$env:VERSION`"" | Set-Content Cargo.toml
-          Write-Host "Patched Cargo.toml to $env:VERSION"
+          VERSION: ${{ needs.version.outputs.version }}
+        run: (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$env:VERSION`"" | Set-Content Cargo.toml
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -307,39 +334,103 @@ jobs:
       - name: Build (release)
         run: cargo build --release
 
+      - name: Azure login
+        if: env.SIGN == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign rustman.exe
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERT_PROFILE }}
+          files: ${{ github.workspace }}\target\release\rustman.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      - name: Verify signature
+        id: verify
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature target\release\rustman.exe
+          if ($signature.Status -ne 'Valid') { throw "Signature status: $($signature.Status)" }
+          if ($signature.SignerCertificate.Subject -notmatch 'SoftCafe') { throw "Unexpected signer: $($signature.SignerCertificate.Subject)" }
+          if ($null -eq $signature.TimeStamperCertificate) { throw "Signature has no timestamp" }
+          "signed=true" >> $env:GITHUB_OUTPUT
+
       - name: Package binary
         shell: pwsh
-        run: Compress-Archive -Path target\release\rustman.exe -DestinationPath rustman-windows-${{ matrix.arch }}.zip
+        run: Compress-Archive -Path target\release\rustman.exe -DestinationPath rustman-windows-x86_64.zip
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          files: rustman-windows-${{ matrix.arch }}.zip
+          name: rustman-windows-x86_64
+          path: rustman-windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 7
 
-  # ── Checksums the in-app updater verifies downloads against ──────────────────
-  checksums:
-    name: Publish SHA256SUMS
-    needs: [prepare, build-linux-iced, build-macos-iced, build-windows-iced]
+  publish:
+    name: Publish release
+    needs: [version, test, build-linux, build-macos, build-windows]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
-
     steps:
-      - name: Hash the release archives
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write release notes
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          WINDOWS_SIGNED: ${{ needs.build-windows.outputs.signed }}
+          MACOS_SIGNED: ${{ needs.build-macos.outputs.signed }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
           set -euo pipefail
-          mkdir assets
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets \
-            --pattern '*.tar.gz' --pattern '*.zip' --pattern '*.dmg'
-          (cd assets && sha256sum -- *) > SHA256SUMS
-          cat SHA256SUMS
+          signed_label() { [[ "$1" == "true" ]] && echo "Signed by SoftCafe IT Solution Ltd" || echo "Unsigned build"; }
+          hash_of() { sha256sum "dist/$1" | cut -d' ' -f1; }
+          {
+            echo "**Rustman $TAG**"
+            echo
+            echo "Built from commit [\`${GITHUB_SHA::7}\`]($COMMIT_URL)."
+            if [[ "$PRERELEASE" == "true" ]]; then
+              echo
+              echo "Automatic build of a push to \`master\`. For the latest stable version, see the release marked **Latest**."
+            fi
+            echo
+            echo "Rustman never updates itself: install new versions from this page. See CHANGELOG.md for what changed."
+            echo
+            echo "| File | Signature | SHA-256 |"
+            echo "|---|---|---|"
+            echo "| \`rustman-windows-x86_64.zip\` | $(signed_label "$WINDOWS_SIGNED") | \`$(hash_of rustman-windows-x86_64.zip)\` |"
+            echo "| \`Rustman-macos-universal.dmg\` | $(signed_label "$MACOS_SIGNED") | \`$(hash_of Rustman-macos-universal.dmg)\` |"
+            echo "| \`rustman-linux-x86_64.tar.gz\` | Not applicable | \`$(hash_of rustman-linux-x86_64.tar.gz)\` |"
+          } > notes.md
+          cat notes.md
 
-      - name: Upload to GitHub Release
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          files: SHA256SUMS
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: "Rustman ${{ needs.version.outputs.tag }}"
+          body_path: notes.md
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.version.outputs.prerelease == 'true' && 'false' || 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/rustman-windows-x86_64.zip
+            dist/Rustman-macos-universal.dmg
+            dist/rustman-linux-x86_64.tar.gz
