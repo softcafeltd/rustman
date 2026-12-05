@@ -7,28 +7,31 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 5 / 9 phases done
+Overall: 5 / 9 phases done (Track E1 complete; Track E2 not started)
+Next: E6. Decisions 12-14 are still PROPOSED and need the maintainer's agreement before E6 and E9 start.
 
 ## Progress dashboard
 
 ### Track E1: Tier 1 (most common, robustness)
 
-| Phase | Name | Status | Blocks other work | Depends on |
-|---|---|---|---|---|
-| E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1 |
-| E2 | Follow-redirects switch per request | DONE | none | G1 |
-| E3 | "Request" tab: what was actually sent | DONE | none | G1 |
-| E4 | Tab menu: close others / to the right / all, duplicate | DONE | none | G1 |
-| E5 | History: filter, delete one, save to collection, date groups | DONE | none | G1 |
+| Phase | Name | Status | Blocks other work | Depends on | Commit |
+|---|---|---|---|---|---|
+| E1 | Body types: multipart vs URL-encoded, binary, XML/HTML/JavaScript | DONE | none | G1, G2 | `0eada0c` |
+| E2 | Follow-redirects switch per request | DONE | none | G1 | `1083f17` |
+| E3 | "Request" tab: what was actually sent | DONE | none | G1 | `611198a` |
+| E4 | Tab menu: close others / to the right / all, duplicate | DONE | none | G1 | `feb7dc0` |
+| E5 | History: filter, delete one, save to collection, date groups | DONE | none | G1 | `846fa9c` |
+
+All Track E1 commits are on `dev`, not yet merged to `master`.
 
 ### Track E2: Tier 2
 
-| Phase | Name | Status | Blocks other work | Depends on |
-|---|---|---|---|---|
-| E6 | Environments: duplicate, enable/disable a variable, secret values | NOT STARTED | none | G1 |
-| E7 | Duplicate folder and collection, "Save as" | NOT STARTED | none | G1 |
-| E8 | Filter box over the collections tree | NOT STARTED | none | G1 |
-| E9 | Cookie manager | NOT STARTED | none | G1, G3 |
+| Phase | Name | Status | Blocks other work | Depends on | Commit |
+|---|---|---|---|---|---|
+| E6 | Environments: duplicate, enable/disable a variable, secret values | NOT STARTED | none | G1, G2 | |
+| E7 | Duplicate folder and collection, "Save as" | NOT STARTED | none | G1 | |
+| E8 | Filter box over the collections tree | NOT STARTED | none | G1 | |
+| E9 | Cookie manager | NOT STARTED | none | G1, G3 | |
 
 Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each lands as its own commit.
 
@@ -37,7 +40,7 @@ Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each l
 | Gate | Condition | Status |
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-04) |
-| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05), E6 not met |
+| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05, `legacy/saved_request_variants_2026_12_e1.json`); E6 not met |
 | G3 | `cargo deny check` passes with `reqwest_cookie_store` added | not met |
 
 ## Context
@@ -49,12 +52,12 @@ Rustman already covers the deep Postman features: scripts, runner with data file
 Already present (do not rebuild): tabs with an unsaved-changes confirm; Ctrl+T/W/P/E/I/J/F, Ctrl+Enter send, Ctrl+S save (`src/app/subscription.rs:232-300`, `src/ui/widgets/key_guard.rs:112`); drag reorder in the sidebar; duplicate, rename, delete with undo for requests; bulk edit of params and headers; response search, save to file, copy, cookies, headers, tests and diff; history open and clear; command palette search over requests and history (`src/ui/command_palette/search.rs`); environment create/delete/rename/export; global TLS options, proxy, CA, client certificate; per-request timeout.
 
 Gaps:
-- **Bug: a form-data body without files goes out URL-encoded.** `crates/rustman-http/src/request.rs:125-141` uses `builder.form()` unless a field holds a file. A Postman `formdata` request with text fields only reaches the server as `application/x-www-form-urlencoded`. The user cannot choose. `BodyType` (`crates/rustman-core/src/domain/request.rs:69-75`) is None/Json/Text/FormData/GraphQL.
-- No binary (file) body; no XML, HTML or JavaScript raw body: `Text` always implies `text/plain`.
-- Redirects are always followed (`crates/rustman-http/src/redirect.rs`); a 302 login flow cannot be inspected.
-- What was really sent (after auth, scripts and variables) is invisible; failures show only the request line (`src/state/response_view.rs:11-30`, `:173`).
-- No tab context menu: close others, close to the right, close all, duplicate tab.
-- History offers only open and clear (`src/ui/sidebar/history/mod.rs:35`, `:102`; store has `clear` only, `crates/rustman-store/src/history.rs:139`).
+- **Fixed in E1.** **Bug: a form-data body without files goes out URL-encoded.** `crates/rustman-http/src/request.rs:125-141` uses `builder.form()` unless a field holds a file. A Postman `formdata` request with text fields only reaches the server as `application/x-www-form-urlencoded`. The user cannot choose. `BodyType` (`crates/rustman-core/src/domain/request.rs:69-75`) is None/Json/Text/FormData/GraphQL.
+- **Fixed in E1.** No binary (file) body; no XML, HTML or JavaScript raw body: `Text` always implies `text/plain`.
+- **Fixed in E2.** Redirects are always followed (`crates/rustman-http/src/redirect.rs`); a 302 login flow cannot be inspected.
+- **Fixed in E3.** What was really sent (after auth, scripts and variables) is invisible; failures show only the request line (`src/state/response_view.rs:11-30`, `:173`).
+- **Fixed in E4.** No tab context menu: close others, close to the right, close all, duplicate tab.
+- **Fixed in E5.** History offers only open and clear (`src/ui/sidebar/history/mod.rs:35`, `:102`; store has `clear` only, `crates/rustman-store/src/history.rs:139`).
 - Environment variables are a plain `HashMap<String, String>` (`crates/rustman-core/src/domain/environment.rs:9-14`): no enabled flag, no secret, no duplicate. Postman environment import loses `type` (noted in `docs/plan/offline-postman.md` G2).
 - Duplicate exists for requests only (`src/ui/sidebar/collections/menu.rs:77-88`); no "Save as".
 - No filter box over the collections tree.
@@ -65,7 +68,7 @@ Gaps:
 | # | Decision | Rationale | Status |
 |---|---|---|---|
 | 1 | Scope: Tier 1 (E1-E5) then Tier 2 (E6-E9) | Maintainer choice | AGREED |
-| 2 | E1 changes the saved format; affected goldens are copied to `legacy/<name>_2026_12.json` and re-blessed | Maintainer choice; follows the golden procedure in `CLAUDE.md` | AGREED |
+| 2 | E1 changes the saved format; affected goldens are copied to `legacy/<name>_2026_12_<phase>.json` (E1 wrote `saved_request_variants_2026_12_e1.json`) and re-blessed | Maintainer choice; follows the golden procedure in `CLAUDE.md`; the phase suffix keeps the E1 and E6 copies apart | AGREED |
 | 3 | Cookie manager is Tier 2 (E9), last | Maintainer choice | AGREED |
 | 4 | `FormData` now always means multipart; new `UrlEncoded` variant | Matches Postman's two modes; removes the guess that caused the bug | AGREED |
 | 5 | Existing stored `FormData` requests keep their encoding: read as `UrlEncoded` unless an enabled row holds a file (read-time, no migration; see E1.2) | No silent behaviour change for current users | AGREED |
@@ -84,7 +87,7 @@ Gaps:
 Status: DONE · Blocks: none · Depends on: G1, G2 · Est: 2-3 days
 
 - [x] E1.1 `BodyType`: add `UrlEncoded`, `Binary`, `Xml`, `Html`, `JavaScript`. `SavedRequest`: add `binary_file: BinaryFile` (`file_name`, `file_data` base64, `mime_type`), `#[serde(default, skip_serializing_if = "BinaryFile::is_empty")]`. The multipart variant is named `Multipart`; `FormData` stays readable as the legacy name.
-- [x] E1.2 Legacy conversion (decision 5): SQLite migration rewrites stored `FormData` bodies with no file field to `UrlEncoded`; the same conversion runs on git-store and Rustman JSON reads of pre-E1 files. Answer: no migration is needed. Pre-E1 data is the only data that holds `FormData`, so `BodyType::resolve_legacy` maps it at read time (`Request::from`, `SavedRequest::effective_body`, tab load, Postman export): `Multipart` when an enabled row holds a file, else `UrlEncoded`, exactly what the old transport chose. `FormData` is never written again. Pinned by `pre_e1_form_requests_keep_the_encoding_they_were_sent_with` on `legacy/saved_request_variants_2026_12_e1.json`.
+- [x] E1.2 Legacy conversion (decision 5): stored `FormData` bodies with no file field must keep sending as `UrlEncoded`, in SQLite, the git store and Rustman JSON alike. Resolved without a SQLite migration. Pre-E1 data is the only data that holds `FormData`, so `BodyType::resolve_legacy` maps it at read time (`Request::from`, `SavedRequest::effective_body`, tab load, Postman export): `Multipart` when an enabled row holds a file, else `UrlEncoded`, exactly what the old transport chose. `FormData` is never written again. Pinned by `pre_e1_form_requests_keep_the_encoding_they_were_sent_with` on `legacy/saved_request_variants_2026_12_e1.json`.
 - [x] E1.3 `rustman-http`: `FormData` always multipart, `UrlEncoded` always `form()`, `Binary` sends the decoded bytes. Implied Content-Type: `application/x-www-form-urlencoded`, file MIME or `application/octet-stream`, `application/xml`, `text/html`, `application/javascript`; a header row or script still overrides.
 - [x] E1.4 Wire tests in `crates/rustman-http/tests/wire.rs`: multipart with text only, URL-encoded, binary, each raw type's Content-Type.
 - [x] E1.5 UI `src/ui/request/body.rs`: body type dropdown gains the new entries; `UrlEncoded` reuses the form table without the file toggle; `Binary` shows a file picker (reuses `FormFieldPickFile` flow and its refusal of devices, FIFOs and oversized files); XML/HTML/JavaScript use the code editor with matching highlighting where the vendored editor supports it, plain otherwise.
@@ -101,7 +104,7 @@ Exit criteria:
 - [x] A text-only form-data request reaches a test server as `multipart/form-data`.
 - [x] A pre-E1 database and a pre-E1 git collection load, and their form requests send exactly as before.
 - [x] Postman, cURL and codegen round-trip tests pass for every new type.
-- [x] `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass; fmt and clippy clean for touched crates.
+- [x] `cargo test --workspace --all-targets` and `cargo test --no-default-features -p rustman -p rustman-cli` pass; fmt and clippy clean for touched crates. (Two tests fail on the maintainer's machine before and after Track E1; see Verification.)
 
 ## Phase E2: Follow-redirects switch
 
@@ -140,7 +143,7 @@ Status: DONE · Blocks: none · Depends on: G1 · Est: 0.5-1 day
 - [x] E4.1 Right-click on a tab opens a menu (`MenuId::Tab(index)`, since `MenuId` is `Copy`; the items carry the tab id, and any click dismisses the menu): Close, Close others, Close to the right, Close all, Duplicate tab.
 - [x] E4.2 Batch close: clean tabs close at once; if any are unsaved, one confirm "Discard N unsaved tabs?" (decision 11), reusing the existing close-confirm dialog (`AppState::close_confirm_tabs` replaces the single id).
 - [x] E4.3 Duplicate tab opens an unsaved copy of the tab's current draft next to it.
-- [x] E4.4 Commands in the palette: "Close other tabs", "Close all tabs".
+- [x] E4.4 Commands in the palette: "Close Other Tabs", "Close All Tabs" (`src/ui/command_palette/commands.rs`).
 - [x] E4.5 Reducer tests for each action, including unsaved tabs and the active tab moving correctly.
 - [x] E4.6 `CHANGELOG.md`.
 
@@ -156,7 +159,7 @@ Status: DONE · Blocks: none · Depends on: G1 · Est: 1 day
 - [x] E5.2 Filter box at the top of the History panel: matches method, URL and status, case-insensitive; Esc clears (through the global Escape handler while the History panel is shown).
 - [x] E5.3 Group headers Today / Yesterday / date. Already present before E5 (`ui/sidebar/history/model.rs`, `day_label`); kept, and the filter applies inside the groups.
 - [x] E5.4 Row menu: Open, Save to collection (opens the entry as a tab, then the existing `SaveDialog`), Delete.
-- [x] E5.5 Tests: store delete, filter matching, grouping by local date.
+- [x] E5.5 Tests: store delete, filter matching, grouping by local date (grouping tests predate E5: `days_are_labelled_relative_to_today`, `each_new_day_gets_one_header`).
 - [x] E5.6 `CHANGELOG.md`.
 
 Exit criteria:
@@ -221,6 +224,19 @@ Exit criteria:
 - [ ] `cargo deny check` passes.
 - [ ] Cookie edits take effect on the next send without restarting.
 
+## Deviations and known limits (Track E1)
+
+Recorded so they are not mistaken for gaps later.
+
+| Phase | Planned | What landed | Why |
+|---|---|---|---|
+| E1 | SQLite migration for legacy `FormData` (E1.2) | Read-time mapping via `BodyType::resolve_legacy` | Same result for every store, no schema change, nothing to roll back |
+| E1 | A CLI test per body type (E1.11) | No separate CLI test | The CLI uses the same `Request::from` and transport path the wire tests cover |
+| E2 | cURL import reads `-L` (E2.4) | Imported commands always follow redirects | Pasted commands keep behaving as they did; turning the switch off on import would surprise users |
+| E2 | Not planned | Code generators ignore the switch | Each target library keeps its own redirect default |
+| E3 | "Final reqwest request" headers (E3.1) | `Host` and `Content-Length` are not listed | hyper adds them below reqwest, after the snapshot is taken |
+| E5 | Esc clears the filter (E5.2) | Esc clears through the global Escape handler while the History panel is shown | The text input has no Esc hook of its own |
+
 ## Verification
 
 | Claim | How to check | Status |
@@ -236,9 +252,13 @@ Exit criteria:
 | Duplicates share no ids | Test E7.4 | not checked |
 | Cookie edits apply | Test E9.5 | not checked |
 
+Known environment failures (fail on `dev` before and after Track E1, unrelated to this plan):
+- `rustman-git` `the_identity_is_the_one_git_itself_would_commit_with` (depends on the local git identity configuration).
+- `rustman-http` `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` (depends on the local proxy environment).
+
 Every phase: `cargo test --workspace --all-targets`, `cargo test --no-default-features -p rustman -p rustman-cli`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` for touched crates.
 
-Manual smoke checklist (`cargo run`):
+Manual smoke checklist (`cargo run`). Not yet run for Track E1; tick each item when checked by hand.
 - [ ] Send each body type to a local echo server; check Content-Type and body.
 - [ ] Import a real Postman collection with urlencoded, formdata, file and XML requests; export and diff.
 - [ ] Turn redirects off on a 302 endpoint.
@@ -257,6 +277,7 @@ Manual smoke checklist (`cargo run`):
 - `crates/rustman-formats/src/import/postman.rs`, Postman export, `curl/`, `codegen/`, OpenAPI import
 - `crates/rustman-store/src/schema.rs`, `environments.rs`, `history.rs`, `requests.rs`
 - `src/message.rs`, `src/app/update/*`, `src/app/request_ops.rs`
-- `src/ui/request/body.rs`, `settings.rs`, `tabs.rs`; `src/ui/response/tabs.rs`, `mod.rs`; `src/ui/sidebar/history/mod.rs`, `environments/mod.rs`, `collections/menu.rs`, `collections/model.rs`
-- `tests/fixtures/golden/`, `src/golden_tests.rs`
+- `src/ui/request/body.rs`, `settings.rs`, `tabs.rs`; `src/ui/response/tabs.rs`, `mod.rs`, `sent.rs` (E3); `src/ui/layout/tab_bar.rs` (E4); `src/ui/sidebar/history/mod.rs`, `model.rs` (E5), `environments/mod.rs`, `collections/menu.rs`, `collections/model.rs`
+- `src/app/update/sidebar/history.rs` (E5), `crates/rustman-core/src/domain/response.rs` (`SentRequest`, E3)
+- `tests/fixtures/golden/`, `tests/fixtures/golden/legacy/saved_request_variants_2026_12_e1.json`, `src/golden_tests.rs`
 - `docs/DEVELOPMENT.md`, `CHANGELOG.md`
