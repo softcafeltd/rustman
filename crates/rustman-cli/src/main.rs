@@ -86,6 +86,7 @@ fn client_options(options: &RunOptions) -> Result<ClientOptions, String> {
             url: url.clone(),
             bypass: options.no_proxy.clone(),
         }),
+        cookies: None,
     })
 }
 

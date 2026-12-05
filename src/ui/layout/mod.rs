@@ -70,6 +70,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::scripts_dialog(state)
     } else if state.save_dialog.is_some() {
         dialogs::save_dialog(state)
+    } else if state.cookies_dialog.is_some() {
+        dialogs::cookies_dialog(state)
     } else if state.curl_modal_open {
         dialogs::curl_modal(state)
     } else if state.import_dialog_open {

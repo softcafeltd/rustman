@@ -89,6 +89,7 @@ impl NetworkSettings {
                 url: self.proxy_url.trim().to_owned(),
                 bypass: self.proxy_bypass.trim().to_owned(),
             }),
+            cookies: None,
         })
     }
 }

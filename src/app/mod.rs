@@ -112,6 +112,10 @@ pub struct AppState {
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
+    /// Cookies every client sends from and stores into, kept in memory
+    /// across client rebuilds.
+    pub cookie_jar: crate::services::http::CookieJar,
+    pub cookies_dialog: Option<crate::state::cookies::CookiesDialog>,
     pub git_log: Vec<crate::services::vcs::CommitInfo>,
     pub git_status: Option<crate::services::vcs::RepoStatus>,
     /// The active repo's branch for the status bar. Read from HEAD at boot
@@ -197,6 +201,7 @@ impl AppState {
             || self.git_restore_confirm.is_some()
             || self.export_dialog_collection.is_some()
             || self.save_dialog.is_some()
+            || self.cookies_dialog.is_some()
             || self.sidebar.folder_dialog.is_some()
             || self.sidebar.variables_dialog.is_some()
             || self.sidebar.auth_dialog.is_some()
@@ -298,10 +303,21 @@ impl AppState {
         &self,
         network: &crate::state::network::NetworkSettings,
     ) -> Result<reqwest::Client, String> {
+        use crate::services::http::{ClientOptions, TlsOptions, try_build_client_with};
         if network.is_empty() {
-            return crate::services::http::build_client_with(self.tls_options);
+            let options = |tls| ClientOptions {
+                tls,
+                cookies: Some(self.cookie_jar.clone()),
+                ..ClientOptions::default()
+            };
+            return try_build_client_with(&options(self.tls_options)).or_else(|err| {
+                eprintln!("HTTP client: {err}; falling back to default TLS settings");
+                try_build_client_with(&options(TlsOptions::default()))
+            });
         }
-        crate::services::http::try_build_client_with(&network.client_options(self.tls_options)?)
+        let mut options = network.client_options(self.tls_options)?;
+        options.cookies = Some(self.cookie_jar.clone());
+        try_build_client_with(&options)
     }
 
     /// Drops the cached HTTP client so the next request picks up new

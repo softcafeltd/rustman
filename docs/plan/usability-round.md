@@ -32,7 +32,7 @@ Rustman is a Postman replacement that must work offline. Gaps found by reading t
 | D30 | Per-request timeout: `timeout_ms: Option<u32>` on `SavedRequest`/tab, serde default, under Settings tab of the request; `None` uses the global | Smallest change; no migration (D14) | AGREED |
 | D31 | Proxy: explicit URL + bypass list in Settings, Network; when set it replaces env proxies; empty means today's behavior | Env proxies stay the default | AGREED |
 | D32 | Custom CA = a PEM file path added to the trust roots; client certificate = PEM cert + key path (or PKCS#12 later), optional passphrase kept like other secrets; stored per workspace not per host | Common corporate need; per-host mapping deferred | AGREED |
-| D33 | Cookies: a "Clear cookies" action only (rebuild the client); no cookie viewer | The reqwest jar is opaque; a viewer needs a new dependency (`reqwest_cookie_store`) and `cargo deny` review | AGREED |
+| D33 | Cookies: a "Clear cookies" action only (rebuild the client); no cookie viewer | The reqwest jar is opaque; a viewer needs a new dependency (`reqwest_cookie_store`) and `cargo deny` review | SUPERSEDED by `everyday-parity.md` E9 (2026-12-05): a Cookies dialog over a shared in-memory jar (`rustman_http::CookieJar`) replaces "Clear cookies" |
 | D34 | The per-request run step moves out of `rustman-cli` into `rustman_core` (`batch::run_step`) and is used by CLI and app, so both behave the same | One loop, one set of rules (auth inheritance, chains, variable carry-over) | AGREED |
 | D35 | The in-app runner streams results to the UI one request at a time (iced `Task::run` over a channel), is cancellable, and records nothing in History unless asked | UI never blocks; no history spam | AGREED |
 

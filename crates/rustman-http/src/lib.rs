@@ -4,6 +4,7 @@
 
 mod auth;
 mod client;
+mod cookies;
 mod digest;
 mod error;
 mod redirect;
@@ -17,5 +18,6 @@ pub use client::{
     ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with, try_build_client,
     try_build_client_with,
 };
+pub use cookies::{CookieJar, StoredCookie};
 pub use rustman_core::jwt::{make_jwt, make_jwt_at};
 pub use transport::ReqwestTransport;

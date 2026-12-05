@@ -39,10 +39,6 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
             state.network_draft = state.network.clone();
             state.network_error = None;
         }
-        SettingsMsg::CookiesCleared => {
-            state.invalidate_http_client();
-            state.status_message = Some("Cookies cleared: the next request starts without any".to_owned());
-        }
     }
     Task::none()
 }

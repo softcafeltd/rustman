@@ -13,6 +13,7 @@ pub enum Message {
     Import(ImportMsg),
     App(AppMsg),
     Settings(SettingsMsg),
+    Cookies(CookiesMsg),
     Runner(RunnerMsg),
     VarCard(VarCardMsg),
     Layout(LayoutMsg),
@@ -907,7 +908,23 @@ pub enum SettingsMsg {
     NetworkBrowse(crate::state::network::NetworkField),
     NetworkApplied,
     NetworkReverted,
-    CookiesCleared,
+}
+
+/// The Cookies dialog. Indexes point into its list as last read.
+#[derive(Debug, Clone)]
+pub enum CookiesMsg {
+    Opened,
+    Closed,
+    /// A new cookie, for this domain when given.
+    Added(Option<String>),
+    Edited(usize),
+    FieldChanged(crate::state::cookies::CookieField, String),
+    FlagToggled(crate::state::cookies::CookieFlag),
+    DraftSaved,
+    DraftCancelled,
+    Deleted(usize),
+    DomainDeleted(String),
+    AllCleared,
 }
 
 /// The individual TLS/connection settings, for `SettingsMsg::TlsOptionToggled`.

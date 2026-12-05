@@ -39,6 +39,8 @@ rustman-testkit = { path = "crates/rustman-testkit" }
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 base64 = "0.23"
 boa_engine = "0.22"
+# The store reqwest's own cookie jar wraps; used directly so the app can list and edit cookies.
+cookie_store = { version = "0.22", default-features = false }
 dirs = "6"
 futures-util = "0.3"
 git2 = { version = "0.21", features = ["vendored-libgit2", "vendored-openssl"] }

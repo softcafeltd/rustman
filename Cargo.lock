@@ -5272,6 +5272,7 @@ version = "0.4.0"
 dependencies = [
  "async-compression",
  "base64 0.23.0",
+ "cookie_store",
  "futures-util",
  "hmac",
  "http",

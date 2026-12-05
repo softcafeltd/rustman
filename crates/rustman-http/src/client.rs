@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use reqwest::redirect::Policy;
 use reqwest::tls::Version;
@@ -34,6 +35,9 @@ pub struct ClientOptions {
     pub client_cert: Option<ClientCert>,
     /// A proxy for every request, instead of the ones the environment names.
     pub proxy: Option<ProxyOptions>,
+    /// The jar cookies are kept in and sent from; `None` gives the client a
+    /// private one.
+    pub cookies: Option<crate::CookieJar>,
 }
 
 /// A client certificate and its private key, each a PEM file.
@@ -84,8 +88,11 @@ pub fn try_build_client_with(options: &ClientOptions) -> Result<Client, String> 
     // Bodies are decoded in `response::read`, behind the size cap.
     // Redirects are followed in `transport`, which strips what they mustn't
     // carry to another host.
-    let mut builder = Client::builder()
-        .cookie_store(true)
+    let mut builder = match &options.cookies {
+        Some(jar) => Client::builder().cookie_provider(Arc::new(jar.clone())),
+        None => Client::builder().cookie_store(true),
+    };
+    builder = builder
         .redirect(Policy::none())
         .user_agent(USER_AGENT)
         .no_gzip()

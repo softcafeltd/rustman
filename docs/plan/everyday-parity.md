@@ -7,8 +7,8 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 8 / 9 phases done (Track E1 complete; Track E2 in progress)
-Next: E9.
+Overall: 9 / 9 phases done (Tracks E1 and E2 complete)
+Next: the manual smoke checklist below, then merge `dev` into `master`.
 
 ## Progress dashboard
 
@@ -22,7 +22,7 @@ Next: E9.
 | E4 | Tab menu: close others / to the right / all, duplicate | DONE | none | G1 | `feb7dc0` |
 | E5 | History: filter, delete one, save to collection, date groups | DONE | none | G1 | `846fa9c` |
 
-All Track E1 commits are on `dev`, not yet merged to `master`.
+All Track E1 and E2 commits are on `dev`, not yet merged to `master`.
 
 ### Track E2: Tier 2
 
@@ -31,7 +31,7 @@ All Track E1 commits are on `dev`, not yet merged to `master`.
 | E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | |
 | E7 | Duplicate folder and collection, "Save as" | DONE | none | G1 | |
 | E8 | Filter box over the collections tree | DONE | none | G1 | |
-| E9 | Cookie manager | NOT STARTED | none | G1, G3 | |
+| E9 | Cookie manager | DONE | none | G1, G3 | |
 
 Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each lands as its own commit.
 
@@ -41,7 +41,7 @@ Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each l
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-04) |
 | G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05, `legacy/saved_request_variants_2026_12_e1.json`); E6 met (2026-12-05, `legacy/environments_2026_12_e6.json`) |
-| G3 | `cargo deny check` passes with `reqwest_cookie_store` added | not met |
+| G3 | `cargo deny check` passes with `reqwest_cookie_store` added | met (2026-12-05): no new crate; `cookie_store` 0.22, already in the tree through reqwest, is now a direct dependency of `rustman-http`; `advisories ok, bans ok, licenses ok, sources ok` |
 
 ## Context
 
@@ -211,18 +211,18 @@ Exit criteria:
 
 ## Phase E9: Cookie manager
 
-Status: NOT STARTED · Blocks: none · Depends on: G1, G3 · Est: 1.5 days
+Status: DONE · Blocks: none · Depends on: G1, G3 · Est: 1.5 days
 
-- [ ] E9.1 Replace `cookie_store(true)` with a shared `reqwest_cookie_store::CookieStoreMutex` (version matched to reqwest's `cookie_store`); run `cargo deny check` (G3) and the offline guard.
-- [ ] E9.2 Cookies dialog (from the response Cookies tab and the palette): domains list, cookies per domain with name, value, path, expiry, secure, HttpOnly.
-- [ ] E9.3 Add, edit, delete one cookie, delete a domain, clear all (replaces today's "Clear cookies").
-- [ ] E9.4 Cookies stay in memory only (decision 14); `rustman-cli` unchanged.
-- [ ] E9.5 Tests: a Set-Cookie from the wire server appears; an edited cookie is sent on the next request; a deleted one is not.
-- [ ] E9.6 Update `usability-round.md` D33 as superseded; `CHANGELOG.md`, `NOTICE.md` if the crate needs it.
+- [x] E9.1 Replace `cookie_store(true)` with a shared `reqwest_cookie_store::CookieStoreMutex` (version matched to reqwest's `cookie_store`); run `cargo deny check` (G3) and the offline guard. Landed as `rustman_http::CookieJar`, implementing reqwest's `CookieStore` over `cookie_store` directly (see Deviations); `ClientOptions::cookies` hands it to the client.
+- [x] E9.2 Cookies dialog (from the response Cookies tab and the palette): domains list, cookies per domain with name, value, path, expiry, secure, HttpOnly.
+- [x] E9.3 Add, edit, delete one cookie, delete a domain, clear all (replaces today's "Clear cookies").
+- [x] E9.4 Cookies stay in memory only (decision 14); `rustman-cli` unchanged.
+- [x] E9.5 Tests: a Set-Cookie from the wire server appears; an edited cookie is sent on the next request; a deleted one is not.
+- [x] E9.6 Update `usability-round.md` D33 as superseded; `CHANGELOG.md`, `NOTICE.md` if the crate needs it (it does not: no new crate).
 
 Exit criteria:
-- [ ] `cargo deny check` passes.
-- [ ] Cookie edits take effect on the next send without restarting.
+- [x] `cargo deny check` passes.
+- [x] Cookie edits take effect on the next send without restarting.
 
 ## Deviations and known limits
 
@@ -241,6 +241,9 @@ Recorded so they are not mistaken for gaps later.
 | E7 | Copy sits next to the original (implied by E7.1) | A folder copy is the last folder of its parent; a collection copy is the last collection | Same ordering rule as a new folder or collection |
 | E7 | Not planned | Save as starts from the tab's current folder or collection, and keeps the name | The Save dialog otherwise guesses nothing; for a copy, the current place is the likely target |
 | E8 | Esc restores the previous expand state (E8.3) | Filtering never writes `expanded`; matching folders render open from the filter alone | Nothing to restore, so nothing can be lost |
+| E9 | `reqwest_cookie_store` crate (E9.1, G3) | Own 150-line `CookieJar` over `cookie_store` | `cookie_store` was already in the tree through reqwest; no new crate to review, version pinned to reqwest's by the lockfile |
+| E9 | Cookies dialog opened from the response Cookies tab and the palette (E9.2) | Also from Settings, Network, where **Manage cookies…** replaces **Clear cookies** | The old button's place is where users look for it |
+| E9 | Not planned | Cookies now survive a client rebuild (TLS or network setting change) | The jar lives in app state, not in the client |
 | E5 | Esc clears the filter (E5.2) | Esc clears through the global Escape handler while the History panel is shown | The text input has no Esc hook of its own |
 
 ## Verification
@@ -257,7 +260,7 @@ Recorded so they are not mistaken for gaps later.
 | Disabled env variables never sent | `a_switched_off_variable_never_resolves_and_keeps_its_flags_through_a_rename_and_restart`, `a_disabled_variable_resolves_as_absent_and_keeps_its_value` | passed |
 | Duplicates share no ids | `a_duplicated_folder_shares_no_id_and_editing_it_leaves_the_original`, `a_duplicated_collection_is_a_new_collection_with_fresh_ids_and_its_own_git_file`, `save_as_writes_a_copy_and_the_tab_moves_to_it` | passed |
 | Collections filter keeps ancestors, restores the tree, blocks drag | `the_filter_shows_matching_requests_under_open_ancestors_and_esc_restores_the_tree`, `rows_cannot_be_dragged_while_filtering` | passed |
-| Cookie edits apply | Test E9.5 | not checked |
+| Cookie edits apply | `cookies_in_a_shared_jar_follow_its_edits_on_the_next_request` (wire), `crates/rustman-http/src/cookies.rs` tests, `cookies_are_added_edited_and_deleted_through_the_dialog`, `the_jar_survives_a_new_client` | passed |
 
 Known environment failures (fail on `dev` before and after Track E1, unrelated to this plan):
 - `rustman-git` `the_identity_is_the_one_git_itself_would_commit_with` (depends on the local git identity configuration).
@@ -265,7 +268,7 @@ Known environment failures (fail on `dev` before and after Track E1, unrelated t
 
 Every phase: `cargo test --workspace --all-targets`, `cargo test --no-default-features -p rustman -p rustman-cli`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` for touched crates.
 
-Manual smoke checklist (`cargo run`). Not yet run for Track E1; tick each item when checked by hand.
+Manual smoke checklist (`cargo run`). Not yet run for Tracks E1 and E2; tick each item when checked by hand.
 - [ ] Send each body type to a local echo server; check Content-Type and body.
 - [ ] Import a real Postman collection with urlencoded, formdata, file and XML requests; export and diff.
 - [ ] Turn redirects off on a 302 endpoint.

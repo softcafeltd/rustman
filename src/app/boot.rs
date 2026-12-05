@@ -146,6 +146,8 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         var_card: None,
         export_dialog_collection: None,
         save_dialog: None,
+        cookie_jar: Default::default(),
+        cookies_dialog: None,
         git_log: Vec::new(),
         git_status: None,
         git_branch: None,

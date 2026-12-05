@@ -40,7 +40,7 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
     let content = match tab.active_response_tab {
         ResponseTab::Body => body::view(tab),
         ResponseTab::Headers => headers::view(tab),
-        ResponseTab::Cookies => cookies::view(tab),
+        ResponseTab::Cookies => column![manage_cookies(t), cookies::view(tab)].into(),
         ResponseTab::Tests => tests::view(tab),
         ResponseTab::Diff => diff::view(tab),
         ResponseTab::Request => sent::view(tab, t),
@@ -49,6 +49,18 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         Some(notice) => column![bar, notice, content].into(),
         None => column![bar, content].into(),
     }
+}
+
+/// The way from one response's cookies to every cookie the app keeps.
+fn manage_cookies<'a>(t: &'a Tokens) -> Element<'a, Message> {
+    let open = crate::ui::components::button::button(
+        t,
+        "Manage cookies…",
+        crate::ui::components::button::Variant::Ghost,
+        crate::ui::components::button::Size::Compact,
+    )
+    .on_press(Message::Cookies(crate::message::CookiesMsg::Opened));
+    iced::widget::container(open).padding([crate::ui::theme::SPACE_XS, crate::ui::theme::SPACE_MD]).into()
 }
 
 fn unresolved_notice<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'a, Message>> {

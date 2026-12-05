@@ -787,3 +787,44 @@ async fn aws_signature_with_a_field_missing_is_an_error_and_sends_nothing() {
     let error = send(&req).await.error.unwrap_or_default();
     assert!(error.contains("needs an access key"), "{error}");
 }
+
+#[tokio::test]
+async fn cookies_in_a_shared_jar_follow_its_edits_on_the_next_request() {
+    use rustman_http::{ClientOptions, CookieJar, try_build_client_with};
+    let jar = CookieJar::default();
+    let client = try_build_client_with(&ClientOptions {
+        cookies: Some(jar.clone()),
+        ..ClientOptions::default()
+    })
+    .unwrap();
+    let set = b"HTTP/1.1 200 OK\r\nSet-Cookie: session=abc; Path=/\r\nSet-Cookie: theme=dark; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+    let (url, server) = serve(vec![set, ok(), ok()]);
+    let request = SavedRequest {
+        url: format!("{url}/a"),
+        ..SavedRequest::new_in(String::new(), "test".to_owned())
+    };
+    let send = |client: reqwest::Client| {
+        let request = request.clone();
+        async move {
+            let options = SendOptions { timeout: Duration::from_secs(5), ..SendOptions::default() };
+            let response = HttpResponse::from(Runner::new(ReqwestTransport::new(client), options).execute(request.resolve(None)).await);
+            assert_eq!(response.error, None);
+        }
+    };
+
+    send(client.clone()).await;
+    let names: Vec<String> = jar.list().into_iter().map(|c| format!("{}={}", c.name, c.value)).collect();
+    assert_eq!(names, ["session=abc", "theme=dark"], "the server's cookies are in the jar");
+
+    let mut session = jar.list().remove(0);
+    session.value = "edited".into();
+    jar.put(&session, rustman_core::time::now_millis() / 1000).unwrap();
+    jar.remove(&session.domain, "/", "theme");
+    send(client.clone()).await;
+    jar.clear();
+    send(client).await;
+
+    let captured = server.join().unwrap();
+    assert_eq!(captured[1].header("cookie"), ["session=edited"], "edited sent, deleted not");
+    assert!(captured[2].header("cookie").is_empty(), "nothing after clearing");
+}

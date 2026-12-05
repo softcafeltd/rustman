@@ -72,9 +72,9 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         setting_row(
             t,
             "Cookies",
-            "Cookies set by responses are kept until the app closes and sent back to the same site.",
-            button_on(t, Surface::Raised, "Clear cookies", Variant::Secondary, Size::Regular)
-                .on_press(Message::Settings(SettingsMsg::CookiesCleared)),
+            "Cookies set by responses are kept until the app closes and sent back to the same site. View, edit or delete them here.",
+            button_on(t, Surface::Raised, "Manage cookies…", Variant::Secondary, Size::Regular)
+                .on_press(Message::Cookies(crate::message::CookiesMsg::Opened)),
         ),
     ]
     .spacing(SPACE_XL)

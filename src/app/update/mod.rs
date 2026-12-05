@@ -14,6 +14,7 @@ mod request;
 mod response;
 mod runner;
 mod var_card;
+mod cookies;
 mod save_dialog;
 mod settings;
 mod sidebar;
@@ -179,6 +180,10 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Import(msg) => import::handle(state, msg),
         Message::App(msg) => app_msg::handle(state, msg),
         Message::Settings(msg) => settings::handle(state, msg),
+        Message::Cookies(msg) => {
+            cookies::handle(state, msg);
+            Task::none()
+        }
         Message::Runner(msg) => runner::handle(state, msg),
         Message::VarCard(msg) => var_card::handle(state, msg),
         Message::Layout(msg) => handle_layout(state, msg),
