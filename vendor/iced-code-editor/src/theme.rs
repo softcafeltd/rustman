@@ -53,6 +53,14 @@ pub struct TokenColors {
     pub literal: Option<Color>,
     /// Brackets, separators and other structural punctuation.
     pub punctuation: Option<Color>,
+    /// XML and HTML tag names.
+    pub tag: Option<Color>,
+    /// XML and HTML attribute names.
+    pub attribute: Option<Color>,
+    /// Keywords and storage modifiers such as `const` or `function`.
+    pub keyword: Option<Color>,
+    /// Comments, delimiters included.
+    pub comment: Option<Color>,
 }
 
 impl Style {

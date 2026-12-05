@@ -13,13 +13,13 @@ use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::icon_button::{IconSize, icon_button_toggled};
 use crate::ui::components::menu::{self, Align, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
-use crate::ui::components::hover_box::hover_box;
+use crate::ui::components::hover_box::focus_box;
 use crate::ui::components::{Surface, field, status_dot, tooltip};
 use crate::ui::icons;
 use crate::ui::request::var_card::Vars;
 use crate::ui::widgets::var_hover::{FieldText, VariableColors, VariableHighlighter, variable_format};
 use crate::ui::theme::{
-    CONTROL_XL, MONO, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD, TEXT_SM,
+    CONTROL_XL, FOCUS_RING, HAIRLINE, MONO, RADIUS_PILL, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD, TEXT_SM,
     Tokens,
 };
 
@@ -27,7 +27,7 @@ use crate::ui::theme::{
 pub const URL_EDITOR_ID: &str = "url-bar";
 
 /// Width of the method menu inside the field.
-const METHOD_WIDTH: f32 = 92.0;
+const METHOD_WIDTH: f32 = 100.0;
 /// Width of the "…" and environment menus.
 const MENU_WIDTH: f32 = 280.0;
 /// Expanded URLs longer than this are cut for the preview line.
@@ -61,7 +61,7 @@ pub fn view<'a>(
         container(env_menu(env, environments, open_menu == Some(MenuId::Environment), t))
             .padding(Padding { left: SPACE_MD, ..Padding::ZERO }),
     );
-    let mut outer = column![bar];
+    let mut outer = column![in_flight(bar, tab, t)];
     if let Some(preview) = expanded_url(tab, preview_env, ws, t) {
         outer = outer.push(preview);
     }
@@ -72,6 +72,20 @@ pub fn view<'a>(
         outer = outer.push(suggestions);
     }
     outer.into()
+}
+
+fn in_flight<'a>(bar: iced::widget::Row<'a, Message>, tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+    let Some(sent) = tab.sent.as_ref().filter(|_| tab.is_loading) else {
+        return bar.into();
+    };
+    let phase = crate::ui::components::progress::phase(sent.started.elapsed());
+    iced::widget::stack![
+        bar,
+        container(crate::ui::components::progress::indeterminate(t, phase))
+            .height(Length::Fill)
+            .align_y(Alignment::End),
+    ]
+    .into()
 }
 
 fn url_field<'a>(
@@ -126,12 +140,20 @@ fn url_field<'a>(
     )
     .height(CONTROL_XL)
     .width(Length::Fill);
-    hover_box(field, move |hovered| container::Style {
+    focus_box(field, move |hovered, focused| container::Style {
         background: Some(Background::Color(t.surface)),
-        border: Border {
-            color: field::field_border(t, Surface::Canvas, hovered),
-            width: 1.0,
-            radius: RADIUS_SM.into(),
+        border: if focused {
+            Border {
+                color: t.accent,
+                width: FOCUS_RING,
+                radius: RADIUS_PILL.into(),
+            }
+        } else {
+            Border {
+                color: field::field_border(t, Surface::Canvas, hovered),
+                width: HAIRLINE,
+                radius: RADIUS_PILL.into(),
+            }
         },
         ..Default::default()
     })
@@ -148,9 +170,10 @@ fn editor_style(t: &Tokens) -> text_editor::Style {
 }
 
 fn method_menu<'a>(tab: &'a RequestTabState, open: bool, t: &'a Tokens) -> Element<'a, Message> {
+    let (fg, bg) = status_dot::pill_colors(t.surface, t.method_color(tab.method.as_str()));
     let trigger = iced::widget::button(
         row![
-            text(tab.method.as_str()).font(MONO).size(TEXT_SM).color(t.method_color(tab.method.as_str())),
+            status_dot::badge(text(tab.method.as_str()).font(MONO).size(TEXT_SM).color(fg), bg, SPACE_MD - 2.0),
             Space::new().width(Length::Fill),
             icons::chevron_down().size(TEXT_SM).color(t.text_muted),
         ]
@@ -161,7 +184,7 @@ fn method_menu<'a>(tab: &'a RequestTabState, open: bool, t: &'a Tokens) -> Eleme
     .width(METHOD_WIDTH)
     .height(Length::Fill)
     .padding(Padding {
-        left: SPACE_LG,
+        left: SPACE_MD,
         right: SPACE_MD,
         ..Padding::ZERO
     })
@@ -180,7 +203,7 @@ fn method_trigger_style(t: &Tokens, status: iced::widget::button::Status, open: 
     iced::widget::button::Style {
         background: lit.then_some(Background::Color(t.surface_hover)),
         border: Border {
-            radius: iced::border::Radius::default().left(RADIUS_SM),
+            radius: iced::border::Radius::default().left(RADIUS_PILL),
             ..Default::default()
         },
         ..Default::default()
@@ -211,7 +234,15 @@ fn ws_badge(t: &Tokens) -> Element<'_, Message> {
 }
 
 fn send_or_cancel<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
-    let hero = |label, variant| crate::ui::components::button::fixed(t, label, variant, Size::Hero, Size::Hero.min_width());
+    let hero = |label, variant| {
+        crate::ui::components::button::fixed(t, label, variant, Size::Hero, Size::Hero.min_width()).style(
+            move |_, status| {
+                let mut style = crate::ui::components::button::style(t, variant, status);
+                style.border.radius = RADIUS_PILL.into();
+                style
+            },
+        )
+    };
     if tab.is_loading {
         return tooltip(
             t,
@@ -321,7 +352,7 @@ fn env_chip_style(t: &Tokens, status: iced::widget::button::Status, open: bool) 
         border: Border {
             color: t.border,
             width: 1.0,
-            radius: RADIUS_SM.into(),
+            radius: RADIUS_PILL.into(),
         },
         ..Default::default()
     }

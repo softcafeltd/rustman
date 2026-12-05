@@ -1,5 +1,7 @@
+pub mod animated_width;
 pub mod focus_nav;
 pub mod key_guard;
+pub mod motion;
 pub mod kv_table;
 pub mod overlay;
 pub mod panel_splitter;

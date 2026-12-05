@@ -7,15 +7,36 @@ use crate::services::http::TlsPin;
 const MIN_ZOOM: f64 = 0.5;
 const MAX_ZOOM: f64 = 2.0;
 
+fn apply_theme(state: &mut AppState, idx: usize) {
+    state.theme_idx = idx;
+    crate::ui::theme::Palette::set_theme_idx(idx);
+    for tab in &mut state.tabs.tabs {
+        tab.sync_editor_themes();
+    }
+}
+
+fn theme_for_mode(mode: iced::theme::Mode) -> usize {
+    match mode {
+        iced::theme::Mode::Dark => crate::ui::theme::APPLE_DARK,
+        iced::theme::Mode::Light | iced::theme::Mode::None => crate::ui::theme::APPLE_LIGHT,
+    }
+}
+
 pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
     match msg {
         SettingsMsg::PageSelected(page) => state.settings_page = Some(page),
         SettingsMsg::Closed => state.settings_page = None,
         SettingsMsg::ThemeChanged(idx) => {
-            state.theme_idx = idx;
-            crate::ui::theme::Palette::set_theme_idx(idx);
-            for tab in &mut state.tabs.tabs {
-                tab.sync_editor_themes();
+            state.appearance_auto = false;
+            apply_theme(state, idx);
+        }
+        SettingsMsg::AppearanceAutomatic => {
+            state.appearance_auto = true;
+            return iced::system::theme().map(|mode| Message::Settings(SettingsMsg::SystemThemeChanged(mode)));
+        }
+        SettingsMsg::SystemThemeChanged(mode) => {
+            if state.appearance_auto {
+                apply_theme(state, theme_for_mode(mode));
             }
         }
         SettingsMsg::LayoutDirectionToggled => state.horizontal_layout = !state.horizontal_layout,
@@ -103,6 +124,31 @@ mod tests {
 
     fn send(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         crate::app::update::update(state, Message::Settings(msg))
+    }
+
+    #[test]
+    fn automatic_appearance_follows_the_system_until_a_theme_is_picked() {
+        use crate::ui::theme::{APPLE_DARK, APPLE_LIGHT};
+        use iced::theme::Mode;
+        let (mut state, dir) = app();
+        assert!(state.appearance_auto, "a first launch follows the system");
+        let _ = send(&mut state, SettingsMsg::SystemThemeChanged(Mode::Dark));
+        assert_eq!(state.theme_idx, APPLE_DARK);
+        let _ = send(&mut state, SettingsMsg::SystemThemeChanged(Mode::None));
+        assert_eq!(state.theme_idx, APPLE_LIGHT, "no preference reads as light");
+
+        crate::app::session::persist_session(&mut state);
+        drop(state);
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        assert!(state.appearance_auto, "Automatic survives a restart");
+
+        let _ = send(&mut state, SettingsMsg::ThemeChanged(2));
+        assert!(!state.appearance_auto);
+        let _ = send(&mut state, SettingsMsg::SystemThemeChanged(Mode::Dark));
+        assert_eq!(state.theme_idx, 2, "a picked theme ignores the system");
+        let _ = send(&mut state, SettingsMsg::AppearanceAutomatic);
+        assert!(state.appearance_auto);
+        crate::ui::theme::Palette::set_theme_idx(crate::ui::theme::DEFAULT_THEME);
     }
 
     #[test]

@@ -78,7 +78,8 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
             crate::message::AppMsg::AutoSaveSession
                 | crate::message::AppMsg::WindowCloseRequested(_)
                 | crate::message::AppMsg::Noop
-                | crate::message::AppMsg::SpinnerTick
+                | crate::message::AppMsg::Frame(_)
+                | crate::message::AppMsg::SplashSkipped
                 | crate::message::AppMsg::MenuToggled(_)
                 | crate::message::AppMsg::MenuDismissed
                 | crate::message::AppMsg::TabStripScrolled { .. }

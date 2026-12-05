@@ -82,14 +82,10 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         .height(Length::Fill)
         .max_height(HEIGHT)
         .style(move |_| panel_style(t));
-    crate::ui::widgets::overlay::modal_layer(card, Message::Settings(SettingsMsg::Closed), move |card| {
+    crate::ui::widgets::overlay::modal_layer(card, Message::Settings(SettingsMsg::Closed), t.scrim, move |card| {
         container(card)
             .center(Length::Fill)
             .padding(SPACE_2XL)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(t.scrim)),
-                ..Default::default()
-            })
             .into()
     })
 }

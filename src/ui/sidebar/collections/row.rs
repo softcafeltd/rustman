@@ -13,7 +13,7 @@ use crate::ui::components::menu::{self, Align};
 use crate::ui::components::{button, field};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_SM, ICON_LG, ICON_SM, MONO, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR,
+    CONTROL_SM, ICON_LG, ICON_SM, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR,
     TEXT_CAPTION, TEXT_MD, Tokens,
 };
 use crate::ui::tree_label::{Face, Measured};
@@ -37,7 +37,7 @@ pub static METHOD_COLUMN: LazyLock<f32> = LazyLock::new(|| {
         .iter()
         .map(|m| Measured::new(m.as_str(), TEXT_CAPTION, Face::Mono).width())
         .fold(0.0, f32::max);
-    ((widest + SPACE_MD) / SPACE_XS).ceil() * SPACE_XS
+    ((widest + 2.0 * crate::ui::components::status_dot::BADGE_INLINE + SPACE_MD) / SPACE_XS).ceil() * SPACE_XS
 });
 
 /// What the rows of one frame share.
@@ -202,12 +202,9 @@ fn lead_width(row: &Row) -> f32 {
 
 fn body(t: &'static Tokens, line: &Line) -> Element<'static, Message> {
     let lead: Element<'static, Message> = match &line.row.kind {
-        RowKind::Request { method, .. } => text(method.as_str())
-            .size(TEXT_CAPTION)
-            .font(MONO)
-            .color(t.method_color(method.as_str()))
-            .width(*METHOD_COLUMN)
-            .into(),
+        RowKind::Request { method, .. } => {
+            crate::ui::components::status_dot::method_badge(t, method.as_str(), *METHOD_COLUMN)
+        }
         RowKind::Collection { expanded } | RowKind::Folder { expanded } => {
             let chevron = if *expanded { icons::chevron_down() } else { icons::chevron_right() };
             row![

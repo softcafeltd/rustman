@@ -100,7 +100,7 @@ pub struct AppState {
     /// The modified tab waiting on the discard confirmation, by id.
     pub close_confirm_tabs: Vec<String>,
     pub git_restore_confirm: Option<String>,
-    pub spinner_frame: u32,
+    pub splash: crate::ui::splash::Splash,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_selected: usize,
@@ -143,6 +143,7 @@ pub struct AppState {
     pub git_user_email: String,
     pub git_history_search: String,
     pub theme_idx: usize,
+    pub appearance_auto: bool,
     /// Split ratio: request panel FillPortion (1-99). Response = 100 - panel_split.
     pub panel_split: u16,
     /// Sidebar content width in px (issue #53: the sidebar used to be a fixed
@@ -195,6 +196,10 @@ impl AppState {
 
     /// A dialog, the palette or Settings covers the window and owns the
     /// keyboard.
+    pub(crate) fn is_animating(&self) -> bool {
+        self.splash.active() || self.tabs.tabs.iter().any(|t| t.is_loading)
+    }
+
     pub(crate) fn modal_open(&self) -> bool {
         self.palette_open
             || !self.close_confirm_tabs.is_empty()
@@ -423,7 +428,12 @@ fn app_theme(_state: &AppState) -> iced::Theme {
 }
 
 fn view(state: &AppState) -> Element<'_, Message> {
-    crate::ui::layout::view(state)
+    let workspace = crate::ui::layout::view(state);
+    if state.splash.active() {
+        iced::widget::stack![workspace, crate::ui::splash::view(state.splash, state.tokens())].into()
+    } else {
+        workspace
+    }
 }
 
 fn app_icon() -> Option<iced::window::Icon> {

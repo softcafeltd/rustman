@@ -340,9 +340,8 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             }
             state.status_message = Some(format!("Couldn't save the request: {error}"));
         }
-        AppMsg::SpinnerTick => {
-            state.spinner_frame = state.spinner_frame.wrapping_add(1);
-        }
+        AppMsg::Frame(now) => state.splash = state.splash.advance(now),
+        AppMsg::SplashSkipped => state.splash = crate::ui::splash::Splash::Done,
         AppMsg::DismissStatus(shown) => {
             if state.status_message.as_deref() == Some(shown.as_str()) {
                 state.status_message = None;

@@ -57,6 +57,7 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         sidebar_width: state.sidebar_width,
         sidebar_collapsed: state.sidebar.collapsed,
         theme_idx: state.theme_idx,
+        theme_manual: !state.appearance_auto,
         horizontal_layout: state.horizontal_layout,
         panel_split: state.panel_split,
         system_title_bar: state.window_prefs.system_title_bar,
@@ -81,9 +82,15 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
 /// active environment are restored by `boot`). Values are clamped to the
 /// ranges their controls allow, so a hand-edited or corrupt session can't
 /// boot into an unusable layout.
+pub(crate) fn boot_theme(sess: &AppSession) -> usize {
+    use crate::ui::theme::{APPLE_DARK, APPLE_LIGHT};
+    if sess.theme_manual || sess.theme_idx == APPLE_DARK { sess.theme_idx } else { APPLE_LIGHT }
+}
+
 pub(crate) fn restore_settings(state: &mut AppState, sess: &AppSession) {
-    state.theme_idx = sess.theme_idx;
-    crate::ui::theme::Palette::set_theme_idx(sess.theme_idx);
+    state.appearance_auto = !sess.theme_manual;
+    state.theme_idx = boot_theme(sess);
+    crate::ui::theme::Palette::set_theme_idx(state.theme_idx);
     state.sidebar.panel = parse_sidebar_panel(&sess.sidebar_panel);
     state.sidebar.collapsed = sess.sidebar_collapsed;
     state.sidebar_width = if sess.sidebar_width.is_finite() {
@@ -222,6 +229,7 @@ mod round_trip_tests {
         crate::ui::theme::Palette::set_theme_idx(0);
 
         assert_eq!(restored.theme_idx, 2);
+        assert!(!restored.appearance_auto, "picking a theme turns Automatic off");
         let fresh_layout = crate::app::WINDOW_SIZE.width >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH;
         assert_eq!(restored.horizontal_layout, !fresh_layout, "layout direction, toggled once");
         assert_eq!(restored.default_timeout_ms, 4500);

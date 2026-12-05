@@ -38,7 +38,11 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Changed
 
-- Light is the default theme on a fresh start.
+- Apple Dark and Apple Light themes in the macOS style, and an **Automatic** appearance (Settings, Appearance) that follows the system between them. A fresh start uses Automatic; a saved theme choice is kept.
+- Request and response tabs are a segmented control with a sliding pill; status and method labels are tinted pills; the URL field, method menu and Send are capsules, and the URL field shows a 1.5 px accent ring while focused. The sidebar has its own surface and slides when collapsed or expanded.
+- The Body tab shows its modes as a row of radio buttons (none, form-data, x-www-form-urlencoded, raw, binary, GraphQL), with the raw language (Text, JavaScript, JSON, HTML, XML) picked next to "raw" and Beautify on the right. The open-request tabs show the active one as a raised rounded card.
+- Code editors colour XML and HTML tags and attributes, JavaScript keywords and comments from the theme, not only JSON.
+- A short logo splash at launch (about half a second, click to skip), and the loading bar now runs under the URL row. Animations only draw while they run, so an idle window stays idle.
 - The second script editor is labelled **Post-response** instead of **Test**.
 - The `js-scripts` cargo feature gates the JavaScript engine; builds without it fail scripts with a clear message.
 - The Linux application id, the desktop entry and the macOS bundle identifier are now `com.softcafesolution.rustman`. On Linux, run `packaging/linux/install-desktop-entry.sh --uninstall` from the old release before installing the new one to remove the previous entry.

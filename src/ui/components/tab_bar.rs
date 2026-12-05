@@ -1,13 +1,16 @@
-//! The 32 px underline tab bar used by each pane: tabs on the left, an
-//! optional trailing area (status, actions, a body-type menu) on the right,
-//! a hairline along the bottom that the active tab's 2 px accent covers.
+//! The 32 px tab bar used by each pane: tabs on the left as a segmented
+//! control, an optional trailing area (status, actions, a body-type menu)
+//! on the right, a hairline along the bottom. A bar of captions only
+//! ("Response") keeps the plain label.
 
 use iced::widget::{Space, button, container, row, stack, text};
-use iced::{Alignment, Background, Color, Element, Length, Padding};
+use iced::{Alignment, Color, Element, Length, Padding};
 
-use crate::ui::components::{hairline, progress, status_dot};
+use crate::ui::components::segmented::{self, segmented};
+use crate::ui::components::{hairline, status_dot};
 use crate::ui::theme::{
-    SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT, TAB_INDICATOR, TEXT_CAPTION, TEXT_SM, Tokens,
+    CONTROL_SM, SEGMENT_INSET, SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT,
+    RADIUS_PILL, TEXT_CAPTION, TEXT_SM, Tokens,
 };
 
 pub struct Tab<'a, M> {
@@ -62,7 +65,6 @@ pub struct TabBar<'a, M> {
     tokens: &'a Tokens,
     tabs: Vec<Tab<'a, M>>,
     trailing: Option<Element<'a, M>>,
-    progress: Option<f32>,
 }
 
 impl<'a, M: Clone + 'a> TabBar<'a, M> {
@@ -71,7 +73,6 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
             tokens,
             tabs: Vec::new(),
             trailing: None,
-            progress: None,
         }
     }
 
@@ -82,12 +83,6 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
 
     pub fn trailing(mut self, content: impl Into<Element<'a, M>>) -> Self {
         self.trailing = Some(content.into());
-        self
-    }
-
-    /// Show the indeterminate loading bar along the bottom at `phase`.
-    pub fn progress(mut self, phase: Option<f32>) -> Self {
-        self.progress = phase;
         self
     }
 
@@ -102,8 +97,19 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
                 right: SPACE_MD,
                 ..Padding::ZERO
             });
-        for tab in self.tabs {
-            items = items.push(tab_view(t, tab));
+        if self.tabs.iter().any(|tab| tab.on_press.is_some()) {
+            let active = self.tabs.iter().position(|tab| tab.active);
+            let segments = self
+                .tabs
+                .into_iter()
+                .fold(row![].padding(SEGMENT_INSET).align_y(Alignment::Center), |segments, tab| {
+                    segments.push(segment_view(t, tab))
+                });
+            items = items.push(segmented(segments, active, segmented::Colors::from_tokens(t), RADIUS_PILL));
+        } else {
+            for tab in self.tabs {
+                items = items.push(caption_view(t, tab));
+            }
         }
         items = items.push(Space::new().width(Length::Fill));
         if let Some(trailing) = self.trailing {
@@ -115,11 +121,8 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
                 .width(Length::Fill)
                 .align_y(Alignment::End)
         };
-        let mut layers = stack![bottom(hairline(t)), items];
-        if let Some(phase) = self.progress {
-            layers = layers.push(bottom(progress::indeterminate(t, phase).into()));
-        }
-        layers.width(Length::Fill).into()
+        let layers = stack![bottom(hairline(t)), items];
+        container(layers.width(Length::Fill)).clip(true).into()
     }
 }
 
@@ -129,7 +132,7 @@ impl<'a, M: Clone + 'a> From<TabBar<'a, M>> for Element<'a, M> {
     }
 }
 
-fn tab_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a, M> {
+fn tab_label<'a, M: 'a>(t: &'a Tokens, tab: &Tab<'a, M>) -> iced::widget::Row<'a, M> {
     let mut label = row![].spacing(SPACE_MD - 2.0).align_y(Alignment::Center);
     if let Some(color) = tab.dot {
         label = label.push(status_dot::dot(color));
@@ -138,22 +141,34 @@ fn tab_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a, M>
     if let Some(n) = tab.count {
         label = label.push(text(crate::ui::format::count(n)).size(TEXT_CAPTION).color(t.text_muted));
     }
+    label
+}
+
+fn segment_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a, M> {
     let active = tab.active;
-    let indicator = container(Space::new().height(TAB_INDICATOR).width(Length::Fill)).style(move |_| {
-        container::Style {
-            background: active.then_some(Background::Color(t.accent)),
-            ..Default::default()
-        }
-    });
-    let content = stack![
-        container(label).height(Length::Fill).center_y(Length::Fill),
-        container(indicator).height(Length::Fill).align_y(Alignment::End),
-    ];
-    button(content)
-        .height(TAB_BAR_HEIGHT)
-        .padding(0)
+    let segment = button(container(tab_label(t, &tab)).center_y(Length::Fill))
+        .height(CONTROL_SM)
+        .padding([0.0, SPACE_LG])
         .on_press_maybe(tab.on_press)
-        .style(move |_, status| style(t, status, active))
+        .style(move |_, status| style(t, status, active));
+    crate::ui::components::hover_box::hover_box(segment, move |hovered| container::Style {
+        background: (hovered && !active).then_some(iced::Background::Color(segmented::Colors::from_tokens(t).hover)),
+        border: iced::Border {
+            radius: RADIUS_PILL.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+fn caption_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a, M> {
+    let label = tab_label(t, &tab);
+    container(label)
+        .center_y(TAB_BAR_HEIGHT)
+        .style(move |_| container::Style {
+            text_color: Some(t.text_muted),
+            ..Default::default()
+        })
         .into()
 }
 

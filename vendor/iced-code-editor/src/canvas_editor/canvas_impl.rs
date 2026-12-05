@@ -174,6 +174,12 @@ struct TokenScopes {
     number: Scope,
     literal: Scope,
     punctuation: Scope,
+    tag: Scope,
+    tag_delimiter: Scope,
+    attribute: Scope,
+    operator: Scope,
+    keyword: Vec<Scope>,
+    comment: Scope,
     delimiter: Scope,
     meta: Scope,
 }
@@ -201,6 +207,12 @@ impl TokenScopes {
             number: scope("constant.numeric")?,
             literal: scope("constant.language")?,
             punctuation: scope("punctuation")?,
+            tag: scope("entity.name.tag")?,
+            tag_delimiter: scope("punctuation.definition.tag")?,
+            attribute: scope("entity.other.attribute-name")?,
+            operator: scope("keyword.operator")?,
+            keyword: scopes(&["keyword", "storage"])?,
+            comment: scope("comment")?,
             delimiter: scope("punctuation.definition")?,
             meta: scope("meta")?,
         })
@@ -214,6 +226,12 @@ impl TokenScopes {
         if stack.iter().any(is_key) {
             return colors.key;
         }
+        if stack.iter().any(|scope| self.comment.is_prefix_of(*scope)) {
+            return colors.comment;
+        }
+        if stack.last().is_some_and(|scope| self.tag_delimiter.is_prefix_of(*scope)) {
+            return colors.tag;
+        }
         // The innermost scope naming a token decides: meta scopes only group,
         // and quotes and other delimiters take the color of what they enclose.
         let token = stack.iter().rev().find(|scope| {
@@ -225,8 +243,12 @@ impl TokenScopes {
             (self.number, colors.number),
             (self.literal, colors.literal),
             (self.punctuation, colors.punctuation),
+            (self.tag, colors.tag),
+            (self.attribute, colors.attribute),
+            (self.operator, colors.punctuation),
         ]
         .into_iter()
+        .chain(self.keyword.iter().map(|scope| (*scope, colors.keyword)))
         .find(|(prefix, _)| prefix.is_prefix_of(*token))
         .and_then(|(_, color)| color)
     }
@@ -4547,6 +4569,7 @@ mod tests {
             number: Some(NUMBER),
             literal: Some(LITERAL),
             punctuation: Some(PUNCTUATION),
+            ..TokenColors::default()
         }
     }
 
@@ -4612,6 +4635,37 @@ mod tests {
         // Quotes take the color of what they delimit: keys a, b, then "x".
         let quotes = colors_of(&tokens, "\"");
         assert_eq!(quotes[..6], [KEY, KEY, KEY, KEY, STRING, STRING]);
+    }
+
+    #[test]
+    fn test_token_colors_cover_markup_keywords_and_comments() {
+        const TAG: Color = Color::from_rgb(0.1, 0.2, 0.9);
+        const ATTRIBUTE: Color = Color::from_rgb(0.9, 0.4, 0.1);
+        const KEYWORD: Color = Color::from_rgb(0.6, 0.2, 0.9);
+        const COMMENT: Color = Color::from_rgb(0.4, 0.4, 0.4);
+        let colors = TokenColors {
+            tag: Some(TAG),
+            attribute: Some(ATTRIBUTE),
+            keyword: Some(KEYWORD),
+            comment: Some(COMMENT),
+            ..sample_token_colors()
+        };
+        let xml = highlighted_tokens(&editor_with_token_colors(
+            "<note lang=\"en\">hi</note>",
+            "xml",
+            Some(colors),
+        ));
+        assert!(colors_of(&xml, "note").iter().all(|c| *c == TAG));
+        assert_eq!(colors_of(&xml, "<"), [TAG]);
+        assert_eq!(colors_of(&xml, "lang"), [ATTRIBUTE]);
+        assert_eq!(colors_of(&xml, "en"), [STRING]);
+        let js = highlighted_tokens(&editor_with_token_colors(
+            "const a = 1; // note",
+            "js",
+            Some(colors),
+        ));
+        assert_eq!(colors_of(&js, "const"), [KEYWORD]);
+        assert_eq!(colors_of(&js, "//"), [COMMENT]);
     }
 
     #[test]

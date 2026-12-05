@@ -156,6 +156,8 @@ struct State {
     drag_reported: bool,
     /// Pointer over the row (for the hover background redraw).
     hovered: bool,
+    hover: crate::ui::animation::Fade,
+    now: Option<iced::time::Instant>,
     /// Last drop slot reported via `on_hover`, to send only changes.
     last_zone: Option<DropPosition>,
 }
@@ -248,11 +250,24 @@ where
             return;
         }
 
+        if self.hover_background.is_some() {
+            let now = match event {
+                Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
+                _ => iced::time::Instant::now(),
+            };
+            state.now = Some(now);
+            if state.hover.running(now) {
+                shell.request_redraw();
+            }
+        }
         if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event {
             let hovered = cursor.is_over(bounds);
             if hovered != state.hovered {
                 state.hovered = hovered;
-                if self.hover_background.is_some() {
+                if self.hover_background.is_some()
+                    && let Some(now) = state.now
+                {
+                    state.hover.set(hovered, now);
                     shell.request_redraw();
                 }
             }
@@ -372,8 +387,10 @@ where
             );
         } else if let Some(color) = self.hover_background
             && !self.dragging
-            && cursor.is_over(bounds)
+            && let level = tree.state.downcast_ref::<State>().now.map_or(0.0, |now| tree.state.downcast_ref::<State>().hover.level(now))
+            && level > 0.0
         {
+            let color = iced::Color { a: color.a * level, ..color };
             renderer.fill_quad(
                 renderer::Quad {
                     bounds,

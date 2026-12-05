@@ -140,14 +140,10 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         card = card.push(rule(t)).push(list(t, &results.hits, state.palette_selected));
     }
     let card = container(card).width(WIDTH).padding(HAIRLINE).style(move |_| panel_style(t));
-    crate::ui::widgets::overlay::modal_layer(card, Message::Palette(PaletteMsg::Close), move |card| {
+    crate::ui::widgets::overlay::modal_layer(card, Message::Palette(PaletteMsg::Close), t.scrim, move |card| {
         container(column![Space::new().height(TOP), row![Space::new().width(Length::Fill), card, Space::new().width(Length::Fill)]])
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(t.scrim)),
-                ..Default::default()
-            })
             .into()
     })
 }

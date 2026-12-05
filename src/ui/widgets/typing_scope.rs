@@ -27,7 +27,7 @@ pub fn is_shortcut_chord(modifiers: keyboard::Modifiers) -> bool {
 }
 
 /// Finds whether any focusable widget it visits has the focus.
-struct FocusProbe(bool);
+pub(crate) struct FocusProbe(pub(crate) bool);
 
 impl Operation for FocusProbe {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {

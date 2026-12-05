@@ -12,6 +12,13 @@ pub fn canvas_style(_theme: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+pub fn sidebar_style(_theme: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(Background::Color(Palette::tokens().sidebar)),
+        ..Default::default()
+    }
+}
+
 pub fn icon_btn_style(
     _theme: &iced::Theme,
     status: iced::widget::button::Status,

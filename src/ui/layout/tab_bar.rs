@@ -19,7 +19,7 @@ use crate::ui::components::{hairline, status_dot, tooltip};
 use crate::ui::icons;
 use crate::ui::sidebar::collections::METHOD_COLUMN;
 use crate::ui::theme::{
-    CONTROL_MD, HAIRLINE, ICON_LG, MONO, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS,
+    CONTROL_MD, HAIRLINE, ICON_LG, MONO, RADIUS_SM, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS,
     TAB_STRIP_HEIGHT, TEXT_CAPTION, TEXT_MD, TEXT_SM, Tokens,
 };
 use crate::ui::tree_label::{Face, Measured};
@@ -250,10 +250,15 @@ fn tab_view<'a>(tab: &'a RequestTabState, index: usize, active: bool, menu_open:
         Space::new().width(END_SLOT).into()
     };
     let body = hover(content(rest), content(close_button(&tab.id, t)));
-    let card = container(body)
+    let card = container(crate::ui::components::hover_box::hover_box(body, move |hovered| tab_style(t, active, hovered)))
         .width(label.width)
         .height(TAB_STRIP_HEIGHT)
-        .style(move |_| tab_style(t, active, index == 0));
+        .padding(Padding {
+            top: SPACE_XS,
+            bottom: SPACE_XS,
+            left: TAB_GAP,
+            right: TAB_GAP,
+        });
     let card: Element<'a, Message> = if label.cut || is_named(tab) {
         tooltip(t, card, tab_hover_text(tab), None)
     } else {
@@ -310,25 +315,36 @@ fn close_button<'a>(id: &str, t: &'a Tokens) -> Element<'a, Message> {
     tooltip(t, x, "Close", Some(shortcut("W")))
 }
 
-/// The active tab is a canvas-colored card with side borders whose bottom
-/// covers the strip's hairline, so it opens into the page.
-fn tab_style(t: &Tokens, active: bool, first: bool) -> container::Style {
+const TAB_GAP: f32 = 2.0;
+
+fn tab_style(t: &Tokens, active: bool, hovered: bool) -> container::Style {
+    let pill = crate::ui::components::segmented::Colors::from_tokens(t);
+    let background = if active {
+        Some(crate::ui::components::button::gloss(pill.pill, false))
+    } else if hovered {
+        Some(Background::Color(t.hover))
+    } else {
+        None
+    };
     container::Style {
-        background: active.then_some(Background::Color(t.canvas)),
+        background,
         text_color: Some(if active { t.text } else { t.text_muted }),
-        border: Border::default(),
-        shadow: iced::Shadow::default(),
+        border: Border {
+            color: if active { t.border } else { Color::TRANSPARENT },
+            width: if active { HAIRLINE } else { 0.0 },
+            radius: RADIUS_SM.into(),
+        },
+        shadow: if active {
+            iced::Shadow {
+                color: t.shadow,
+                offset: iced::Vector::new(0.0, 1.0),
+                blur_radius: 4.0,
+            }
+        } else {
+            iced::Shadow::default()
+        },
         snap: true,
     }
-    .border(if active && !first {
-        Border {
-            color: t.border,
-            width: HAIRLINE,
-            radius: 0.0.into(),
-        }
-    } else {
-        Border::default()
-    })
 }
 
 fn new_tab_button(t: &Tokens) -> Element<'_, Message> {

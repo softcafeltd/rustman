@@ -11,7 +11,7 @@ use crate::ui::components::button::{Size, Variant, button_with_icon, button_with
 use crate::ui::components::Surface;
 use crate::ui::components::kbd::{KeyCap, kbd};
 use crate::ui::components::tab_bar::{Tab, TabBar};
-use crate::ui::components::{card, hairline, progress, status_dot};
+use crate::ui::components::{card, hairline, status_dot};
 use crate::ui::{format, icons};
 use crate::ui::theme::{
     CONTROL_LG, LINE_MD, LINE_SM, MONO, line, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_LG,
@@ -32,8 +32,7 @@ pub fn loading<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Messa
     let elapsed = tab.sent.as_ref().map(|s| s.started.elapsed()).unwrap_or_default();
     let bar = TabBar::new(t)
         .tab(Tab::caption(CAPTION))
-        .trailing(text(format::seconds(elapsed.as_millis())).size(TEXT_SM).color(t.text_muted))
-        .progress(Some(progress::phase(elapsed)));
+        .trailing(text(format::seconds(elapsed.as_millis())).size(TEXT_SM).color(t.text_muted));
     let waiting = tab.sent.as_ref().map_or("Waiting for a response", |s| s.waiting.as_str());
     column![bar, centered(prompt(t, waiting, "Press", "Esc", "to cancel"))].into()
 }
@@ -54,7 +53,7 @@ const SEND_KEYS: &str = "Ctrl Enter";
 pub fn failed<'a>(tab: &'a RequestTabState, failure: &'a Failure, status: &'a str, t: &'a Tokens) -> Element<'a, Message> {
     let bar = TabBar::new(t).tab(Tab::caption(CAPTION)).trailing(
         row![
-            status_dot::status_text(status, t.status.error),
+            status_dot::status_text(t, status, t.status.error),
             text(failure.elapsed.as_str()).size(TEXT_SM).color(t.text_muted),
         ]
         .spacing(SPACE_MD)

@@ -30,7 +30,7 @@ pub fn trailing<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'
     let filterable = tab.filter_unavailable().is_none();
     Some(
         row![
-            status_dot::status_text(view.status.as_str(), t.status_color(resp.status)),
+            status_dot::status_text(t, view.status.as_str(), t.status_color(resp.status)),
             meta(view, t),
             vsep(t, INLINE_SEPARATOR),
             actions(resp, filterable, tab.previous_response.is_some(), t),

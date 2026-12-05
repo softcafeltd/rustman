@@ -24,14 +24,22 @@ use iced::{Element, Event, Length, Rectangle, Size, Vector, keyboard};
 pub fn modal_layer<'a, Message: Clone + 'a>(
     card: impl Into<Element<'a, Message>>,
     on_dismiss: Message,
+    scrim: iced::Color,
     layout_card: impl FnOnce(Element<'a, Message>) -> Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let card = opaque(card);
-    let scrim = mouse_area(
-        container(layout_card(card))
-            .width(Length::Fill)
-            .height(Length::Fill),
-    )
+    use crate::ui::widgets::motion::{Entrance, motion};
+    let card = opaque(motion(card, Entrance::POP, 0));
+    let fade_in = Entrance {
+        from_scale: 1.0,
+        from_offset: iced::Vector::ZERO,
+        ..Entrance::POP
+    }
+    .backdrop(scrim);
+    let scrim = mouse_area(motion(
+        container(layout_card(card)).width(Length::Fill).height(Length::Fill),
+        fade_in,
+        0,
+    ))
     .on_press(on_dismiss.clone());
     opaque(EscapeCatcher {
         content: scrim.into(),

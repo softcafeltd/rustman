@@ -23,7 +23,16 @@ mod title_bar;
 
 pub(crate) use tab_bar::{reveal_active_tab, sync_strip_labels};
 
-use style::{canvas_style, icon_btn_style};
+use style::{canvas_style, icon_btn_style, sidebar_style};
+use crate::ui::widgets::animated_width::animated_width;
+use crate::ui::widgets::motion::{Entrance, motion};
+
+fn variant_key<T>(value: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::mem::discriminant(value).hash(&mut hasher);
+    hasher.finish()
+}
 
 pub fn view(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
@@ -93,7 +102,8 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
     let rail = row![icon_rail(state), vhairline(t)];
     if state.sidebar.collapsed {
-        return container(rail).style(canvas_style).height(Length::Fill).into();
+        let panel = container(rail).style(sidebar_style).height(Length::Fill);
+        return row![animated_width(panel, RAIL_WIDTH, true)].height(Length::Fill).into();
     }
     let panel_content: Element<Message> = match state.sidebar.panel {
         SidebarPanel::Collections => sidebar::collections::view(state),
@@ -101,14 +111,15 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
         SidebarPanel::Environments => sidebar::environments::view(state),
         SidebarPanel::Git => sidebar::git::view(state),
     };
+    let panel_content = motion(panel_content, Entrance::reveal(t.sidebar), variant_key(&state.sidebar.panel));
     let content_width = state.sidebar_width.clamp(160.0, 600.0);
+    let panel = container(
+        row![rail, container(panel_content).width(content_width).height(Length::Fill)].height(Length::Fill),
+    )
+    .style(sidebar_style)
+    .height(Length::Fill);
     row![
-        container(
-            row![rail, container(panel_content).width(content_width).height(Length::Fill)]
-                .height(Length::Fill),
-        )
-        .style(canvas_style)
-        .height(Length::Fill),
+        animated_width(panel, RAIL_WIDTH + content_width, false),
         crate::ui::widgets::sidebar_splitter::sidebar_splitter(t, RAIL_WIDTH + content_width, |w| {
             Message::Layout(crate::message::LayoutMsg::SidebarWidthChanged(w - RAIL_WIDTH))
         }),
@@ -388,7 +399,12 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         RequestTab::Params => request::params::view(tab, vars(state, t), t),
         RequestTab::Settings => request::settings::view(tab, u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX), t),
         RequestTab::Headers => request::headers::view(tab, state.chrome.open_menu, vars(state, t), t),
-        RequestTab::Body => request::body::view(tab, &vars(state, t)),
+        RequestTab::Body => column![
+            request::tabs::body_toolbar(tab, t, state.chrome.open_menu),
+            request::body::view(tab, &vars(state, t)),
+        ]
+        .height(Length::Fill)
+        .into(),
         RequestTab::Auth => request::auth::view(tab, vars(state, t)),
         RequestTab::Scripts => request::scripts::view(tab),
         RequestTab::Checks => request::checks::view(tab),
@@ -399,7 +415,8 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
     if state.git.changed_upstream.contains(&tab.id) {
         pane = pane.push(request::upstream::view(&tab.id, t));
     }
-    pane.push(request::tabs::view(tab, t, state.chrome.open_menu))
+    let content = motion(content, Entrance::reveal(t.canvas), variant_key(&tab.active_request_tab));
+    pane.push(request::tabs::view(tab, t))
         .push(content)
         .height(Length::Fill)
         .into()

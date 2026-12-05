@@ -14,18 +14,53 @@ pub fn hover_box<'a, M: 'a>(
 ) -> Element<'a, M> {
     Element::new(HoverBox {
         content: content.into(),
+        style: Box::new(move |hovered, _| style(hovered)),
+        tracks_focus: false,
+    })
+}
+
+pub fn focus_box<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    style: impl Fn(bool, bool) -> container::Style + 'a,
+) -> Element<'a, M> {
+    Element::new(HoverBox {
+        content: content.into(),
         style: Box::new(style),
+        tracks_focus: true,
     })
 }
 
 struct HoverBox<'a, M> {
     content: Element<'a, M>,
-    style: Box<dyn Fn(bool) -> container::Style + 'a>,
+    style: Box<dyn Fn(bool, bool) -> container::Style + 'a>,
+    tracks_focus: bool,
 }
 
 #[derive(Default)]
 struct State {
-    hovered: bool,
+    hover: crate::ui::animation::Fade,
+    focused: bool,
+    now: Option<iced::time::Instant>,
+}
+
+fn color_of(background: Option<iced::Background>) -> iced::Color {
+    match background {
+        Some(iced::Background::Color(color)) => color,
+        _ => iced::Color::TRANSPARENT,
+    }
+}
+
+fn blend(rest: container::Style, hot: container::Style, t: f32) -> container::Style {
+    use crate::ui::animation::{lerp, mix};
+    container::Style {
+        background: Some(iced::Background::Color(mix(color_of(rest.background), color_of(hot.background), t))),
+        border: iced::Border {
+            color: mix(rest.border.color, hot.border.color, t),
+            width: lerp(rest.border.width, hot.border.width, t),
+            radius: hot.border.radius,
+        },
+        ..hot
+    }
 }
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for HoverBox<'_, M> {
@@ -72,8 +107,12 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HoverBox<'_, M> {
     ) {
         let hovered = cursor.is_over(layout.bounds());
         let state = tree.state.downcast_mut::<State>();
-        if hovered != state.hovered {
-            state.hovered = hovered;
+        let now = match event {
+            Event::Window(iced::window::Event::RedrawRequested(now)) => *now,
+            _ => iced::time::Instant::now(),
+        };
+        state.now = Some(now);
+        if state.hover.set(hovered, now) || state.hover.running(now) {
             shell.request_redraw();
         }
         self.content.as_widget_mut().update(
@@ -86,6 +125,18 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HoverBox<'_, M> {
             shell,
             viewport,
         );
+        if !self.tracks_focus {
+            return;
+        }
+        let mut probe = crate::ui::widgets::typing_scope::FocusProbe(false);
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, &mut probe);
+        let state = tree.state.downcast_mut::<State>();
+        if probe.0 != state.focused {
+            state.focused = probe.0;
+            shell.request_redraw();
+        }
     }
 
     fn mouse_interaction(
@@ -111,8 +162,16 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for HoverBox<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let hovered = tree.state.downcast_ref::<State>().hovered;
-        container::draw_background(renderer, &(self.style)(hovered), layout.bounds());
+        let state = tree.state.downcast_ref::<State>();
+        let level = state.now.map_or(0.0, |now| state.hover.level(now));
+        let fill = if level <= 0.0 {
+            (self.style)(false, state.focused)
+        } else if level >= 1.0 {
+            (self.style)(true, state.focused)
+        } else {
+            blend((self.style)(false, state.focused), (self.style)(true, state.focused), level)
+        };
+        container::draw_background(renderer, &fill, layout.bounds());
         self.content
             .as_widget()
             .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);

@@ -200,8 +200,22 @@ pub fn style_on(
         ),
     };
     let fade = |c: Color| if disabled { Color { a: c.a * 0.45, ..c } } else { c };
+    let glossy = variant == Variant::Primary && !disabled;
     iced::widget::button::Style {
-        background: background.map(|c| Background::Color(fade(c))),
+        background: if glossy {
+            background.map(|c| gloss(c, status == Status::Pressed))
+        } else {
+            background.map(|c| Background::Color(fade(c)))
+        },
+        shadow: if glossy && status != Status::Pressed {
+            iced::Shadow {
+                color: t.shadow,
+                offset: iced::Vector::new(0.0, 1.0),
+                blur_radius: 3.0,
+            }
+        } else {
+            iced::Shadow::default()
+        },
         text_color: if disabled && !matches!(variant, Variant::Primary | Variant::Danger) {
             t.text_subtle
         } else {
@@ -216,6 +230,18 @@ pub fn style_on(
     }
 }
 
+pub fn gloss(fill: Color, pressed: bool) -> Background {
+    let top = if pressed { fill } else { crate::ui::animation::mix(fill, Color::WHITE, GLOSS) };
+    let bottom = if pressed { crate::ui::animation::mix(fill, Color::BLACK, GLOSS / 2.0) } else { fill };
+    Background::Gradient(iced::Gradient::Linear(
+        iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+            .add_stop(0.0, top)
+            .add_stop(1.0, bottom),
+    ))
+}
+
+const GLOSS: f32 = 0.16;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,9 +251,9 @@ mod tests {
     fn primary_uses_the_deepened_fill_and_ghost_has_no_resting_fill() {
         let t = Tokens::for_theme(0);
         let primary = style(t, Variant::Primary, Status::Active);
-        assert_eq!(primary.background, Some(Background::Color(t.accent_fill)));
+        assert_eq!(primary.background, Some(gloss(t.accent_fill, false)));
         assert_eq!(primary.text_color, t.on_accent);
-        assert_eq!(primary.shadow, iced::Shadow::default(), "no glow");
+        assert_eq!(style(t, Variant::Primary, Status::Pressed).shadow, iced::Shadow::default(), "pressed sinks");
         assert!(style(t, Variant::Ghost, Status::Active).background.is_none());
         assert!(style(t, Variant::Ghost, Status::Hovered).background.is_some());
     }

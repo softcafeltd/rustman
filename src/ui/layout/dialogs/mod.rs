@@ -85,7 +85,7 @@ impl<'a> Dialog<'a> {
                 left: SPACE_2XL + HAIRLINE,
             })
             .style(move |_| panel_style(t));
-        crate::ui::widgets::overlay::modal_layer(card, self.dismiss, move |card| {
+        crate::ui::widgets::overlay::modal_layer(card, self.dismiss, t.scrim, move |card| {
             container(column![
                 Space::new().height(Length::FillPortion(ABOVE)),
                 row![Space::new().width(Length::Fill), card, Space::new().width(Length::Fill)],
@@ -93,10 +93,6 @@ impl<'a> Dialog<'a> {
             ])
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(t.scrim)),
-                ..Default::default()
-            })
             .into()
         })
     }

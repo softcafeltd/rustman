@@ -864,7 +864,8 @@ pub enum AppMsg {
     /// Window is closing — persist session before the process exits.
     WindowCloseRequested(iced::window::Id),
     AutoSaveSession,
-    SpinnerTick,
+    Frame(iced::time::Instant),
+    SplashSkipped,
     /// A status-bar toast timed out. Carries the text it was shown for, so a
     /// newer message that replaced it in the meantime is left alone.
     DismissStatus(String),
@@ -894,6 +895,8 @@ pub enum SettingsMsg {
     PageSelected(crate::ui::settings::Page),
     Closed,
     ThemeChanged(usize),
+    AppearanceAutomatic,
+    SystemThemeChanged(iced::theme::Mode),
     LayoutDirectionToggled,
     ZoomSelected(f64),
     DefaultTimeoutChanged(String),

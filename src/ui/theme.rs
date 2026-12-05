@@ -36,11 +36,17 @@ pub const ICON_MD: f32 = 14.0; // dialog chrome
 pub const ICON_LG: f32 = 16.0; // sidebar rail
 
 // ── Corner radii ────────────────────────────────────────────────────────────
-// Three radii. Nothing is pill-shaped: rounded tracks around rounded tabs
-// were the "pill-in-pill" look the redesign removes.
+// Three radii for boxes; controls that read as one capsule (segmented
+// controls, Send, the method picker, badges) use `RADIUS_PILL`, which the
+// renderers clamp to half the shorter side.
 pub const RADIUS_XS: f32 = 4.0; // chips, checkboxes, dots
 pub const RADIUS_SM: f32 = 6.0; // inputs and buttons
 pub const RADIUS_LG: f32 = 10.0; // dialogs, the palette, popovers
+
+pub const RADIUS_PILL: f32 = 999.0;
+pub const FOCUS_RING: f32 = 1.5;
+
+pub const SEGMENT_INSET: f32 = 2.0;
 
 // ── Spacing scale ───────────────────────────────────────────────────────────
 // A 4 px grid: 4, 8, 12, 16, 24.
@@ -108,7 +114,9 @@ pub const MOD_KEY: &str = if cfg!(target_os = "macos") {
     "Ctrl"
 };
 
-pub const DEFAULT_THEME: usize = 7;
+pub const APPLE_DARK: usize = 8;
+pub const APPLE_LIGHT: usize = 9;
+pub const DEFAULT_THEME: usize = APPLE_LIGHT;
 static THEME_IDX: AtomicUsize = AtomicUsize::new(DEFAULT_THEME);
 
 pub struct ThemeSpec {
@@ -127,6 +135,7 @@ pub struct ThemeSpec {
     pub accent: Color,
     pub hover: Color,
     pub chrome: Color,
+    pub sidebar: Option<Color>,
     /// Preferred syntect syntax highlighting theme name.
     /// If `None`, auto-selects based on background brightness.
     pub syntax_theme: Option<&'static str>,
@@ -225,6 +234,38 @@ const LIGHT_STATUS: StatusColors = StatusColors {
     error: Color::from_rgb(0.725, 0.110, 0.110),        // #b91c1c
 };
 
+const APPLE_DARK_METHODS: MethodColors = MethodColors {
+    get: Color::from_rgb(0.188, 0.820, 0.345), // #30d158
+    post: Color::from_rgb(0.039, 0.518, 1.000), // #0a84ff
+    put: Color::from_rgb(1.000, 0.624, 0.039), // #ff9f0a
+    patch: Color::from_rgb(0.749, 0.353, 0.949), // #bf5af2
+    delete: Color::from_rgb(1.000, 0.271, 0.227), // #ff453a
+    other: Color::from_rgb(0.596, 0.596, 0.616), // #98989d
+};
+
+const APPLE_DARK_STATUS: StatusColors = StatusColors {
+    success: Color::from_rgb(0.188, 0.820, 0.345), // #30d158
+    warning: Color::from_rgb(1.000, 0.839, 0.039), // #ffd60a
+    client_error: Color::from_rgb(1.000, 0.624, 0.039), // #ff9f0a
+    error: Color::from_rgb(1.000, 0.271, 0.227), // #ff453a
+};
+
+const APPLE_LIGHT_METHODS: MethodColors = MethodColors {
+    get: Color::from_rgb(0.122, 0.478, 0.204), // #1f7a34
+    post: Color::from_rgb(0.000, 0.384, 0.800), // #0062cc
+    put: Color::from_rgb(0.698, 0.314, 0.000), // #b25000
+    patch: Color::from_rgb(0.537, 0.267, 0.671), // #8944ab
+    delete: Color::from_rgb(0.843, 0.000, 0.082), // #d70015
+    other: Color::from_rgb(0.388, 0.388, 0.400), // #636366
+};
+
+const APPLE_LIGHT_STATUS: StatusColors = StatusColors {
+    success: Color::from_rgb(0.122, 0.478, 0.204), // #1f7a34
+    warning: Color::from_rgb(0.627, 0.353, 0.000), // #a05a00
+    client_error: Color::from_rgb(0.698, 0.314, 0.000), // #b25000
+    error: Color::from_rgb(0.843, 0.000, 0.082), // #d70015
+};
+
 pub const THEMES: &[ThemeSpec] = &[
     ThemeSpec {
         name: "Violet",
@@ -242,6 +283,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.541, 0.478, 1.000),
         hover: Color::from_rgb(0.102, 0.110, 0.161),
         chrome: Color::from_rgb(0.031, 0.035, 0.055),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -263,6 +305,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.988, 0.580, 0.110),
         hover: Color::from_rgb(0.145, 0.135, 0.125),
         chrome: Color::from_rgb(0.050, 0.047, 0.043),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -284,6 +327,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.557, 0.420, 0.965),
         hover: Color::from_rgb(0.125, 0.133, 0.160),
         chrome: Color::from_rgb(0.040, 0.043, 0.053),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -305,6 +349,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.533, 0.753, 0.816),
         hover: Color::from_rgb(0.200, 0.224, 0.263),
         chrome: Color::from_rgb(0.122, 0.137, 0.163),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -326,6 +371,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(1.000, 0.475, 0.776),
         hover: Color::from_rgb(0.220, 0.230, 0.290),
         chrome: Color::from_rgb(0.125, 0.133, 0.173),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -347,6 +393,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.494, 0.612, 0.847),
         hover: Color::from_rgb(0.133, 0.196, 0.286),
         chrome: Color::from_rgb(0.086, 0.086, 0.114),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -368,6 +415,7 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.149, 0.545, 0.824),
         hover: Color::from_rgb(0.055, 0.230, 0.275),
         chrome: Color::from_rgb(0.000, 0.130, 0.165),
+        sidebar: None,
         methods: DARK_METHODS,
         status: DARK_STATUS,
         accent_text: None,
@@ -389,9 +437,54 @@ pub const THEMES: &[ThemeSpec] = &[
         accent: Color::from_rgb(0.557, 0.420, 0.965),
         hover: Color::from_rgb(0.939, 0.950, 0.969),
         chrome: Color::from_rgb(0.925, 0.940, 0.963),
+        sidebar: None,
         methods: LIGHT_METHODS,
         status: LIGHT_STATUS,
         accent_text: Some(Color::from_rgb(0.427, 0.157, 0.851)), // #6d28d9
+        syntax_theme: Some("InspiredGitHub"),
+    },
+    ThemeSpec {
+        name: "Apple Dark",
+        dark: true,
+        background: Color::from_rgb(0.110, 0.110, 0.118), // #1c1c1e
+        surface: Color::from_rgb(0.110, 0.110, 0.118), // #1c1c1e
+        surface_high: Color::from_rgb(0.227, 0.227, 0.235), // #3a3a3c
+        surface_raised: Color::from_rgb(0.173, 0.173, 0.180), // #2c2c2e
+        row_odd: Color::from_rgb(0.137, 0.137, 0.145), // #232325
+        border: Color::from_rgb(0.282, 0.282, 0.290), // #48484a
+        border_subtle: Color::from_rgb(0.220, 0.220, 0.227), // #38383a
+        text: Color::from_rgb(0.961, 0.961, 0.969), // #f5f5f7
+        text_muted: Color::from_rgb(0.682, 0.682, 0.698), // #aeaeb2
+        text_subtle: Color::from_rgb(0.557, 0.557, 0.576), // #8e8e93
+        accent: Color::from_rgb(0.039, 0.518, 1.000), // #0a84ff
+        hover: Color::from_rgb(0.200, 0.200, 0.212), // #333336
+        chrome: Color::from_rgb(0.000, 0.000, 0.000), // #000000
+        sidebar: Some(Color::from_rgb(0.173, 0.173, 0.180)), // #2c2c2e
+        methods: APPLE_DARK_METHODS,
+        status: APPLE_DARK_STATUS,
+        accent_text: None,
+        syntax_theme: Some("base16-eighties.dark"),
+    },
+    ThemeSpec {
+        name: "Apple Light",
+        dark: false,
+        background: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
+        surface: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
+        surface_high: Color::from_rgb(0.898, 0.898, 0.918), // #e5e5ea
+        surface_raised: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
+        row_odd: Color::from_rgb(0.980, 0.980, 0.988), // #fafafc
+        border: Color::from_rgb(0.780, 0.780, 0.800), // #c7c7cc
+        border_subtle: Color::from_rgb(0.820, 0.820, 0.839), // #d1d1d6
+        text: Color::from_rgb(0.114, 0.114, 0.122), // #1d1d1f
+        text_muted: Color::from_rgb(0.388, 0.388, 0.400), // #636366
+        text_subtle: Color::from_rgb(0.557, 0.557, 0.576), // #8e8e93
+        accent: Color::from_rgb(0.000, 0.478, 1.000), // #007aff
+        hover: Color::from_rgb(0.910, 0.910, 0.929), // #e8e8ed
+        chrome: Color::from_rgb(0.949, 0.949, 0.969), // #f2f2f7
+        sidebar: Some(Color::from_rgb(0.949, 0.949, 0.969)), // #f2f2f7
+        methods: APPLE_LIGHT_METHODS,
+        status: APPLE_LIGHT_STATUS,
+        accent_text: Some(Color::from_rgb(0.000, 0.384, 0.800)), // #0062cc
         syntax_theme: Some("InspiredGitHub"),
     },
 ];
@@ -408,6 +501,7 @@ pub const THEMES: &[ThemeSpec] = &[
 pub struct Tokens {
     pub dark: bool,
     pub canvas: Color,
+    pub sidebar: Color,
     pub surface: Color,
     pub raised: Color,
     /// Fill under a hovered row or ghost button.
@@ -460,6 +554,10 @@ pub struct SyntaxColors {
     /// `true`, `false`, `null`.
     pub literal: Color,
     pub punctuation: Color,
+    pub tag: Color,
+    pub attribute: Color,
+    pub keyword: Color,
+    pub comment: Color,
 }
 
 /// The variants of the canvas colors that are used on a `raised` surface.
@@ -496,6 +594,7 @@ impl Tokens {
         Tokens {
             dark: spec.dark,
             canvas,
+            sidebar: spec.sidebar.unwrap_or(canvas),
             surface: spec.surface_high,
             raised,
             hover: spec.hover,
@@ -562,26 +661,32 @@ impl Tokens {
     }
 }
 
-const DARK_SYNTAX: [Color; 3] = [
+const DARK_SYNTAX: [Color; 4] = [
     Color::from_rgb(0.647, 0.839, 0.655), // #a5d6a7
     Color::from_rgb(0.961, 0.663, 0.498), // #f5a97f
     Color::from_rgb(0.490, 0.769, 0.894), // #7dc4e4
+    Color::from_rgb(0.784, 0.655, 0.961), // #c8a7f5
 ];
 
-const LIGHT_SYNTAX: [Color; 3] = [
+const LIGHT_SYNTAX: [Color; 4] = [
     Color::from_rgb(0.039, 0.420, 0.208), // #0a6b35
     Color::from_rgb(0.706, 0.255, 0.047), // #b4410c
     Color::from_rgb(0.114, 0.306, 0.847), // #1d4ed8
+    Color::from_rgb(0.486, 0.227, 0.929), // #7c3aed
 ];
 
 fn syntax_colors(spec: &ThemeSpec, accent_text: Color) -> SyntaxColors {
-    let [string, number, literal] = if spec.dark { DARK_SYNTAX } else { LIGHT_SYNTAX };
+    let [string, number, literal, keyword] = if spec.dark { DARK_SYNTAX } else { LIGHT_SYNTAX };
     SyntaxColors {
         key: accent_text,
         string,
         number,
         literal,
         punctuation: spec.text_muted,
+        tag: accent_text,
+        attribute: number,
+        keyword,
+        comment: spec.text_muted,
     }
 }
 
@@ -703,7 +808,7 @@ fn soft(color: Color, dark: bool) -> Color {
 /// small steps until it reaches `min` contrast against `bg`. Colors that
 /// already pass come back unchanged, so this only touches the few theme
 /// accents that are too close to their own background to be read as text.
-fn readable(fg: Color, bg: Color, min: f32) -> Color {
+pub fn readable(fg: Color, bg: Color, min: f32) -> Color {
     let target = if luminance(bg) < 0.5 {
         Color::WHITE
     } else {
@@ -881,6 +986,10 @@ impl Palette {
                 number: Some(syntax.number),
                 literal: Some(syntax.literal),
                 punctuation: Some(syntax.punctuation),
+                tag: Some(syntax.tag),
+                attribute: Some(syntax.attribute),
+                keyword: Some(syntax.keyword),
+                comment: Some(syntax.comment),
             }),
         }
     }
@@ -1048,7 +1157,7 @@ mod contrast_tests {
     fn syntax_colors_read_on_the_editor_background() {
         for (name, t) in tokens() {
             let s = t.syntax;
-            for (part, color) in [("key", s.key), ("string", s.string), ("number", s.number), ("literal", s.literal), ("punctuation", s.punctuation)] {
+            for (part, color) in [("key", s.key), ("string", s.string), ("number", s.number), ("literal", s.literal), ("punctuation", s.punctuation), ("keyword", s.keyword), ("comment", s.comment)] {
                 let ratio = contrast(color, t.canvas);
                 assert!(ratio >= 4.5, "{name}: syntax {part} {ratio:.2}:1");
             }
@@ -1122,6 +1231,7 @@ mod default_theme_tests {
 
     #[test]
     fn the_default_theme_is_light() {
-        assert_eq!(THEMES[DEFAULT_THEME].name, "Light");
+        assert_eq!(THEMES[DEFAULT_THEME].name, "Apple Light");
+        assert_eq!(THEMES[APPLE_DARK].name, "Apple Dark");
     }
 }

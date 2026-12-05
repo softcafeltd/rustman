@@ -78,10 +78,13 @@ pub(crate) fn subscription(state: &AppState) -> Subscription<Message> {
     if state.sidebar.drag.is_some() {
         all.push(event::listen_with(tree_drag_events));
     }
-    if state.tabs.tabs.iter().any(|t| t.is_loading) {
+    if state.is_animating() {
+        all.push(iced::window::frames().map(|now| Message::App(crate::message::AppMsg::Frame(now))));
+    }
+    if state.appearance_auto {
         all.push(
-            iced::time::every(std::time::Duration::from_millis(33))
-                .map(|_| Message::App(crate::message::AppMsg::SpinnerTick)),
+            iced::system::theme_changes()
+                .map(|mode| Message::Settings(crate::message::SettingsMsg::SystemThemeChanged(mode))),
         );
     }
     all.push(
@@ -325,6 +328,20 @@ mod tests {
     use iced::keyboard::{Key, Location, Modifiers, key};
 
     use super::*;
+
+    #[test]
+    fn frames_are_only_wanted_while_something_moves() {
+        let dir = crate::test_support::TempDir::new("frames");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        assert!(!state.is_animating(), "an idle window draws nothing");
+        state.splash = crate::ui::splash::Splash::Waiting;
+        assert!(state.is_animating());
+        let now = iced::time::Instant::now();
+        state.splash = state.splash.advance(now).advance(now + crate::ui::splash::TOTAL);
+        assert!(!state.is_animating(), "the splash lets go when it ends");
+        state.tabs.tabs[state.tabs.active].is_loading = true;
+        assert!(state.is_animating(), "a loading request animates its bar");
+    }
 
     fn press(c: &str, modifiers: Modifiers) -> Event {
         Event::Keyboard(keyboard::Event::KeyPressed {

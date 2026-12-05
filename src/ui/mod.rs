@@ -1,3 +1,4 @@
+pub mod animation;
 pub mod command_palette;
 pub mod components;
 pub mod format;
@@ -9,6 +10,7 @@ pub mod runner;
 pub mod settings;
 pub mod start;
 pub mod sidebar;
+pub mod splash;
 pub mod styles;
 pub mod theme;
 pub mod tree_label;

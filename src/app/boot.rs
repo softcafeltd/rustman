@@ -7,7 +7,7 @@ use rustman_store::SqliteStore;
 
 use crate::{
     domain::collection::SavedRequest,
-    message::Message,
+    message::{Message, SettingsMsg},
     services::storage,
     state::{session::AppSession, sidebar::SidebarState, tabs::{RequestTabState, TabManager}},
 };
@@ -23,19 +23,26 @@ pub(crate) fn init() -> (AppState, Task<Message>) {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("rustman");
 
-    let state = load(data_dir);
+    let mut state = load(data_dir);
+    state.splash = crate::ui::splash::Splash::Waiting;
 
     let boot_task = Task::batch([
         crate::app::update::git_branch_task(&state),
         crate::app::update::git_default_identity_task(),
     ]);
 
+    let appearance_task = if state.appearance_auto {
+        iced::system::theme().map(|mode| Message::Settings(SettingsMsg::SystemThemeChanged(mode)))
+    } else {
+        Task::none()
+    };
+
     let frame_task = if state.window_prefs.system_title_bar && !cfg!(target_os = "macos") {
         crate::app::update::window_decorations_toggle()
     } else {
         Task::none()
     };
-    (state, Task::batch([boot_task, frame_task]))
+    (state, Task::batch([boot_task, appearance_task, frame_task]))
 }
 
 /// Build the app state from everything persisted under `data_dir`: the
@@ -95,7 +102,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
     // The theme must be live before any editor is built below: editors take
     // their colors at construction. `restore_settings` applies the rest.
     if let Some(sess) = &session {
-        crate::ui::theme::Palette::set_theme_idx(sess.theme_idx);
+        crate::ui::theme::Palette::set_theme_idx(crate::app::session::boot_theme(sess));
     }
     let mut tabs = None;
     if let Some(sess) = session.as_mut() {
@@ -136,7 +143,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         storage_error,
         close_confirm_tabs: Vec::new(),
         git_restore_confirm: None,
-        spinner_frame: 0,
+        splash: crate::ui::splash::Splash::Done,
         palette_open: false,
         palette_query: String::new(),
         palette_selected: 0,
@@ -171,6 +178,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         // Defaults for a first launch; `restore_settings` below overwrites
         // every one of them from a saved session.
         theme_idx: crate::ui::theme::DEFAULT_THEME,
+        appearance_auto: true,
         panel_split: crate::state::session::default_panel_split(),
         sidebar_width: crate::state::session::default_sidebar_width(),
         horizontal_layout: crate::app::WINDOW_SIZE.width >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH,

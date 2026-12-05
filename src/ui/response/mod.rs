@@ -45,10 +45,25 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         ResponseTab::Diff => diff::view(tab),
         ResponseTab::Request => sent::view(tab, t),
     };
+    let content = crate::ui::widgets::motion::motion(
+        content,
+        crate::ui::widgets::motion::Entrance::reveal(t.canvas),
+        reveal_key(tab),
+    );
     match unresolved_notice(tab, t) {
         Some(notice) => column![bar, notice, content].into(),
         None => column![bar, content].into(),
     }
+}
+
+fn reveal_key(tab: &RequestTabState) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::mem::discriminant(&tab.active_response_tab).hash(&mut hasher);
+    if let Some(resp) = &tab.response {
+        (resp.status, resp.duration_ms, resp.body_size).hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The way from one response's cookies to every cookie the app keeps.

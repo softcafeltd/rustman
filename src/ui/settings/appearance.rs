@@ -8,7 +8,7 @@ use crate::ui::components::menu::{self, Align, Item};
 use crate::ui::icons;
 use crate::ui::theme::{
     CONTROL_LG, CONTROL_MD, HAIRLINE, ICON_SM, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD,
-    SPACE_XL, SPACE_XS, TEXT_SM, THEMES, Tokens,
+    SPACE_XL, SPACE_XS, TEXT_SM, APPLE_DARK, APPLE_LIGHT, THEMES, Tokens,
 };
 
 use super::{rule, section, setting_row};
@@ -29,11 +29,15 @@ pub const ZOOM_LEVELS: [f64; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 const ZOOM_MENU_WIDTH: f32 = 120.0;
 
 pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
+    let manual = !state.appearance_auto;
     let themes = grid(
-        THEMES
-            .iter()
-            .enumerate()
-            .map(|(i, spec)| theme_card(t, i, spec.name, i == state.theme_idx))
+        std::iter::once(automatic_card(t, state.appearance_auto))
+            .chain(
+                THEMES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, spec)| theme_card(t, i, spec.name, manual && i == state.theme_idx)),
+            )
             .collect(),
     );
     let layouts = grid(vec![
@@ -41,7 +45,7 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         layout_card(t, "Top / Bottom", false, !state.horizontal_layout),
     ]);
     column![
-        section(t, "Theme", "Each theme is a full token set, so method and status colors stay readable in all eight.", themes),
+        section(t, "Theme", "Automatic follows the system between Apple Light and Apple Dark. Every theme keeps method and status colors readable.", themes),
         Space::new().height(SPACE_2XL),
         section(t, "Layout", "Where the response goes. Side by side is the default from 1280 px wide.", layouts),
         Space::new().height(SPACE_2XL),
@@ -141,6 +145,18 @@ fn preview_frame<'a>(fill: Color, line: Color, content: impl Into<Element<'a, Me
 }
 
 fn theme_card<'a>(t: &'static Tokens, index: usize, name: &'static str, on: bool) -> Element<'a, Message> {
+    card(t, theme_preview(t, index), name, on, Message::Settings(SettingsMsg::ThemeChanged(index)))
+}
+
+fn automatic_card<'a>(t: &'static Tokens, on: bool) -> Element<'a, Message> {
+    let halves = row![
+        container(theme_preview(t, APPLE_LIGHT)).width(Length::Fill).clip(true),
+        container(theme_preview(t, APPLE_DARK)).width(Length::Fill).clip(true),
+    ];
+    card(t, halves.into(), "Automatic", on, Message::Settings(SettingsMsg::AppearanceAutomatic))
+}
+
+fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
     let p = Tokens::for_theme(index);
     let bar = |width: f32, color: Color| -> Element<'a, Message> {
         container(Space::new().width(width).height(BAR))
@@ -198,7 +214,7 @@ fn theme_card<'a>(t: &'static Tokens, index: usize, name: &'static str, on: bool
         ),
         hline(t.on_raised.border),
     ];
-    card(t, preview.into(), name, on, Message::Settings(SettingsMsg::ThemeChanged(index)))
+    preview.into()
 }
 
 fn layout_card<'a>(t: &'static Tokens, name: &'static str, horizontal: bool, on: bool) -> Element<'a, Message> {

@@ -104,11 +104,14 @@ pub fn panel<'a, M: Clone + 'a>(t: &'a Tokens, entries: Vec<Entry<'a, M>>, width
         Entry::Separator => container(raised_hairline(t)).padding([SPACE_XS, 0.0]).into(),
     });
     // iced draws the border inside the padding; CSS draws it outside.
-    container(column(rows).width(Length::Fill))
-        .padding(SPACE_XS + crate::ui::theme::HAIRLINE)
-        .width(width)
-        .style(move |_| panel_style(t))
-        .into()
+    crate::ui::widgets::motion::motion(
+        container(column(rows).width(Length::Fill))
+            .padding(SPACE_XS + crate::ui::theme::HAIRLINE)
+            .width(width)
+            .style(move |_| panel_style(t)),
+        crate::ui::widgets::motion::Entrance::DROP,
+        0,
+    )
 }
 
 fn item_view<'a, M: Clone + 'a>(t: &'a Tokens, item: Item<'a, M>) -> Element<'a, M> {

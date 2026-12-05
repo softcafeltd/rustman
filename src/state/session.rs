@@ -30,6 +30,8 @@ pub struct AppSession {
     pub sidebar_collapsed: bool,
     #[serde(default)]
     pub theme_idx: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub theme_manual: bool,
     /// Request/response arrangement: false = stacked, true = side by side
     /// (Settings → Layout). Not persisted before issue #68.
     #[serde(default)]

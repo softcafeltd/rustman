@@ -1,19 +1,16 @@
-//! The request pane's tab bar. On the Body tab its end holds the Format
-//! action and the body-type menu, so the body starts right under the bar.
+//! The request pane's tab bar, and the body-mode toolbar shown under it on
+//! the Body tab.
 
-use iced::widget::{row, text};
-use iced::{Alignment, Element};
+use iced::widget::{Space, container, radio, row, text};
+use iced::{Alignment, Background, Element, Length};
 
 use crate::domain::request::BodyType;
 use crate::message::{AppMsg, MenuId, Message, RequestMsg, RequestTab};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::button::{Size, Variant, button};
-use crate::ui::components::icon_button::IconSize;
 use crate::ui::components::menu::{self, Align, Entry, Item};
 use crate::ui::components::tab_bar::{Tab, TabBar};
-use crate::ui::components::{icon_button, tooltip};
-use crate::ui::icons;
-use crate::ui::theme::{SPACE_XS, TEXT_SM, Tokens};
+use crate::ui::theme::{SPACE_LG, SPACE_MD, SPACE_XS, TEXT_SM, Tokens};
 
 const TABS: [(RequestTab, &str); 8] = [
     (RequestTab::Params, "Params"),
@@ -26,23 +23,60 @@ const TABS: [(RequestTab, &str); 8] = [
     (RequestTab::Settings, "Settings"),
 ];
 
-const BODY_TYPES: [(BodyType, &str); 10] = [
-    (BodyType::None, "None"),
-    (BodyType::Json, "JSON"),
-    (BodyType::Text, "Text"),
-    (BodyType::Xml, "XML"),
-    (BodyType::Html, "HTML"),
-    (BodyType::JavaScript, "JavaScript"),
-    (BodyType::UrlEncoded, "Form URL-encoded"),
-    (BodyType::Multipart, "Form data"),
-    (BodyType::Binary, "Binary"),
-    (BodyType::GraphQL, "GraphQL"),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    None,
+    FormData,
+    UrlEncoded,
+    Raw,
+    Binary,
+    GraphQl,
+}
+
+const MODES: [(Mode, &str); 6] = [
+    (Mode::None, "none"),
+    (Mode::FormData, "form-data"),
+    (Mode::UrlEncoded, "x-www-form-urlencoded"),
+    (Mode::Raw, "raw"),
+    (Mode::Binary, "binary"),
+    (Mode::GraphQl, "GraphQL"),
 ];
 
-/// Width of the body-type menu panel.
-const BODY_MENU_WIDTH: f32 = 200.0;
+const RAW_LANGUAGES: [(BodyType, &str); 5] = [
+    (BodyType::Text, "Text"),
+    (BodyType::JavaScript, "JavaScript"),
+    (BodyType::Json, "JSON"),
+    (BodyType::Html, "HTML"),
+    (BodyType::Xml, "XML"),
+];
 
-pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens, open_menu: Option<MenuId>) -> Element<'a, Message> {
+const RADIO_SIZE: f32 = 14.0;
+const LANGUAGE_MENU_WIDTH: f32 = 180.0;
+
+fn mode_of(kind: &BodyType) -> Mode {
+    match kind {
+        BodyType::None => Mode::None,
+        BodyType::Multipart | BodyType::FormData => Mode::FormData,
+        BodyType::UrlEncoded => Mode::UrlEncoded,
+        BodyType::Binary => Mode::Binary,
+        BodyType::GraphQL => Mode::GraphQl,
+        BodyType::Json | BodyType::Text | BodyType::Xml | BodyType::Html | BodyType::JavaScript => Mode::Raw,
+    }
+}
+
+fn body_type_for(mode: Mode, current: &BodyType) -> BodyType {
+    match mode {
+        Mode::None => BodyType::None,
+        Mode::FormData => BodyType::Multipart,
+        Mode::UrlEncoded => BodyType::UrlEncoded,
+        Mode::Binary => BodyType::Binary,
+        Mode::GraphQl => BodyType::GraphQL,
+        Mode::Raw if mode_of(current) == Mode::Raw => current.clone(),
+        Mode::Raw => BodyType::Json,
+    }
+}
+
+pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
     let bar = TABS.iter().fold(TabBar::new(t), |bar, (kind, label)| {
         bar.tab(
             Tab::new(label, Message::Request(RequestMsg::TabSelected(kind.clone())))
@@ -51,7 +85,6 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens, open_menu: Option<MenuI
         )
     });
     match tab.active_request_tab {
-        RequestTab::Body => bar.trailing(body_controls(tab, t, open_menu == Some(MenuId::BodyType))),
         RequestTab::Params => bar.trailing(bulk_toggle(t, tab.params_bulk.is_some(), RequestMsg::ParamsBulkToggle)),
         RequestTab::Headers => bar.trailing(bulk_toggle(t, tab.headers_bulk.is_some(), RequestMsg::HeadersBulkToggle)),
         _ => bar,
@@ -81,34 +114,68 @@ fn bulk_toggle(t: &Tokens, bulk: bool, msg: RequestMsg) -> Element<'_, Message> 
         .into()
 }
 
-fn body_controls<'a>(tab: &'a RequestTabState, t: &'a Tokens, menu_open: bool) -> Element<'a, Message> {
-    let mut controls = row![].spacing(SPACE_XS).align_y(Alignment::Center);
-    if tab.body_type == BodyType::Json {
-        controls = controls.push(tooltip(
-            t,
-            icon_button(t, icons::braces(), IconSize::Small)
-                .on_press(Message::Request(RequestMsg::FormatBody)),
-            "Format JSON",
-            None,
-        ));
+pub fn body_toolbar<'a>(tab: &'a RequestTabState, t: &'a Tokens, open_menu: Option<MenuId>) -> Element<'a, Message> {
+    let selected = mode_of(&tab.body_type);
+    let current = tab.body_type.clone();
+    let mut modes = row![].spacing(SPACE_LG).align_y(Alignment::Center);
+    for (mode, label) in MODES {
+        let current = current.clone();
+        modes = modes.push(
+            radio(label, mode, Some(selected), move |m| {
+                Message::Request(RequestMsg::BodyTypeChanged(body_type_for(m, &current)))
+            })
+            .size(RADIO_SIZE)
+            .text_size(TEXT_SM)
+            .spacing(SPACE_MD)
+            .style(move |_, status| radio_style(t, status)),
+        );
     }
-    controls.push(body_type_menu(tab, t, menu_open)).into()
+    if selected == Mode::Raw {
+        modes = modes.push(language_menu(tab, t, open_menu == Some(MenuId::BodyType)));
+    }
+    let mut bar = row![modes, Space::new().width(Length::Fill)]
+        .spacing(SPACE_MD)
+        .align_y(Alignment::Center);
+    if tab.body_type == BodyType::Json {
+        bar = bar.push(
+            button(t, "Beautify", Variant::Ghost, Size::Compact).on_press(Message::Request(RequestMsg::FormatBody)),
+        );
+    }
+    container(bar)
+        .padding([SPACE_XS, SPACE_MD])
+        .width(Length::Fill)
+        .into()
 }
 
-fn body_type_menu<'a>(tab: &'a RequestTabState, t: &'a Tokens, open: bool) -> Element<'a, Message> {
-    let trigger = menu::trigger(t, text(body_type_label(&tab.body_type)).size(TEXT_SM), open)
+fn radio_style(t: &Tokens, status: radio::Status) -> radio::Style {
+    let (selected, hovered) = match status {
+        radio::Status::Active { is_selected } => (is_selected, false),
+        radio::Status::Hovered { is_selected } => (is_selected, true),
+    };
+    radio::Style {
+        background: Background::Color(if hovered { t.hover } else { t.canvas }),
+        dot_color: t.accent,
+        border_width: if selected { 1.5 } else { 1.0 },
+        border_color: if selected {
+            t.accent
+        } else if hovered {
+            t.text_muted
+        } else {
+            t.border_strong
+        },
+        text_color: Some(if selected { t.text } else { t.text_muted }),
+    }
+}
+
+fn language_menu<'a>(tab: &'a RequestTabState, t: &'a Tokens, open: bool) -> Element<'a, Message> {
+    let trigger = menu::trigger(t, text(raw_language_label(&tab.body_type)).size(TEXT_SM).color(t.accent_text), open)
         .on_press(Message::App(AppMsg::MenuToggled(MenuId::BodyType)));
-    let panel = open.then(|| menu::panel(t, body_type_entries(tab), BODY_MENU_WIDTH));
-    tooltip(
-        t,
-        menu::popover(trigger, panel, Align::End, Message::App(AppMsg::MenuDismissed)),
-        "Body type",
-        None,
-    )
+    let panel = open.then(|| menu::panel(t, language_entries(tab), LANGUAGE_MENU_WIDTH));
+    menu::popover(trigger, panel, Align::Start, Message::App(AppMsg::MenuDismissed))
 }
 
-fn body_type_entries<'a>(tab: &RequestTabState) -> Vec<Entry<'a, Message>> {
-    let mut entries: Vec<Entry<'a, Message>> = BODY_TYPES
+fn language_entries<'a>(tab: &RequestTabState) -> Vec<Entry<'a, Message>> {
+    let mut entries: Vec<Entry<'a, Message>> = RAW_LANGUAGES
         .iter()
         .map(|(kind, label)| {
             Item::new(*label, Message::Request(RequestMsg::BodyTypeChanged(kind.clone())))
@@ -127,12 +194,11 @@ fn body_type_entries<'a>(tab: &RequestTabState) -> Vec<Entry<'a, Message>> {
     entries
 }
 
-pub fn body_type_label(kind: &BodyType) -> &'static str {
-    let kind = if *kind == BodyType::FormData { &BodyType::Multipart } else { kind };
-    BODY_TYPES
+fn raw_language_label(kind: &BodyType) -> &'static str {
+    RAW_LANGUAGES
         .iter()
         .find(|(k, _)| k == kind)
-        .map_or("None", |(_, label)| label)
+        .map_or("Text", |(_, label)| label)
 }
 
 #[cfg(test)]
@@ -155,15 +221,23 @@ mod tests {
     }
 
     #[test]
-    fn every_body_type_has_a_label_and_the_indent_toggle_only_for_text_bodies() {
+    fn the_indent_toggle_is_offered_only_for_text_bodies() {
         let mut tab = RequestTabState::new();
-        for (kind, label) in BODY_TYPES {
-            assert_eq!(body_type_label(&kind), label);
-        }
-        assert_eq!(body_type_label(&BodyType::FormData), "Form data");
-        tab.body_type = BodyType::Multipart;
-        assert_eq!(body_type_entries(&tab).len(), BODY_TYPES.len());
+        tab.body_type = BodyType::Xml;
+        assert_eq!(language_entries(&tab).len(), RAW_LANGUAGES.len());
         tab.body_type = BodyType::Json;
-        assert_eq!(body_type_entries(&tab).len(), BODY_TYPES.len() + 2);
+        assert_eq!(language_entries(&tab).len(), RAW_LANGUAGES.len() + 2);
+        assert_eq!(raw_language_label(&BodyType::Html), "HTML");
+    }
+
+    #[test]
+    fn raw_keeps_its_language_and_starts_as_json() {
+        assert_eq!(body_type_for(Mode::Raw, &BodyType::Xml), BodyType::Xml);
+        assert_eq!(body_type_for(Mode::Raw, &BodyType::None), BodyType::Json);
+        assert_eq!(body_type_for(Mode::Raw, &BodyType::Multipart), BodyType::Json);
+        assert_eq!(mode_of(&BodyType::FormData), Mode::FormData);
+        for (mode, _) in MODES {
+            assert_eq!(mode_of(&body_type_for(mode, &BodyType::Html)), mode);
+        }
     }
 }
