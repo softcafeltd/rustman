@@ -780,3 +780,54 @@ fn output_without_data_has_no_iteration_lines_or_fields() {
     let json = cli(&["run", &file, "--json"]);
     assert!(!stdout(&json).contains("iteration"));
 }
+
+#[cfg(feature = "js-scripts")]
+fn flow_file(dir: &TempDir, scripts: [(&str, &str); 3]) -> String {
+    let (collection, _) = collection();
+    let requests = scripts
+        .iter()
+        .enumerate()
+        .map(|(order, (name, script))| {
+            let mut saved = request(&collection, name, &format!("/{name}"), order as i64);
+            saved.headers.clear();
+            saved.pre_request_script = (*script).into();
+            saved
+        })
+        .collect();
+    let path = dir.path().join("flow.json");
+    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+#[cfg(feature = "js-scripts")]
+fn set_next_request_jumps_and_null_stops_and_skip_sends_nothing() {
+    let dir = TempDir::new("cli-flow");
+    let (base, server) = serve();
+    let var = format!("base={base}");
+
+    let jump = flow_file(&dir, [("A", "pm.execution.setNextRequest('C')"), ("B", ""), ("C", "")]);
+    let output = cli(&["run", &jump, "--var", &var]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let sent: Vec<String> = heads(&server).iter().map(|h| h.lines().next().unwrap().to_owned()).collect();
+    assert!(sent[0].starts_with("GET /A ") && sent[1].starts_with("GET /C "), "{sent:?}");
+    assert_eq!(sent.len(), 2);
+
+    let stop = flow_file(&dir, [("A", "pm.execution.setNextRequest(null)"), ("B", ""), ("C", "")]);
+    let output = cli(&["run", &stop, "--var", &var]);
+    assert!(stdout(&output).ends_with("1 request, 0 failed
+"), "{}", stdout(&output));
+
+    let skip = flow_file(&dir, [("A", "pm.execution.skipRequest()"), ("B", ""), ("C", "")]);
+    heads(&server);
+    let output = cli(&["run", &skip, "--var", &var]);
+    let printed = stdout(&output);
+    assert!(printed.contains("SKIP"), "{printed}");
+    assert_eq!(heads(&server).len(), 2, "A was not sent, B and C were");
+
+    let again = flow_file(&dir, [("A", "pm.execution.setNextRequest('A')"), ("B", ""), ("C", "")]);
+    let output = cli(&["run", &again, "--var", &var]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("stopped after 30 requests"), "{}", stderr(&output));
+}

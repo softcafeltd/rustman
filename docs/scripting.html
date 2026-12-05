@@ -331,11 +331,20 @@
       <li>No file access and no network access. Nothing a script does can reach a host.</li>
     </ul>
 
+    <h2 id="flow">Flow control</h2>
+    <p>
+      In a collection run (the app's runner or <code>rustman-cli run</code>), <code>pm.execution.setNextRequest("Name")</code>
+      or <code>postman.setNextRequest("Name")</code> continues at the first request with that name, or that id;
+      <code>null</code> ends the run. <code>pm.execution.skipRequest()</code> in a pre-request script sends nothing and the run
+      reports the request as skipped. A jump stays inside its data row, and a run stops with an error after ten times its
+      request count, so a script that jumps back to itself ends. Outside a run, <code>setNextRequest</code> is ignored
+      with a console note.
+    </p>
+
     <h2 id="unsupported">What's not here</h2>
     <p>
       Not available: <code>pm.sendRequest</code> (it warns and calls back with an error, because a script that sends requests would
-      break the app's promise to contact only the URLs you enter), <code>pm.execution.setNextRequest</code> and
-      <code>skipRequest</code>, <code>pm.response.to.have.jsonSchema</code>, <code>pm.iterationData</code>,
+      break the app's promise to contact only the URLs you enter), <code>pm.response.to.have.jsonSchema</code>, <code>pm.iterationData</code>,
       <code>pm.vault</code>, <code>pm.visualizer</code>, cookie writes, <code>setTimeout</code>, <code>Buffer</code>,
       <code>TextEncoder</code>, <code>URL</code>, <code>URLSearchParams</code>, <code>Intl</code>,
       <code>structuredClone</code>, and the libraries Postman bundles other than the two above (lodash <code>_</code>,

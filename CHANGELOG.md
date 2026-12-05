@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Flow control in scripts: `pm.execution.setNextRequest`, `postman.setNextRequest` and `pm.execution.skipRequest` work in the collection runner and `rustman-cli run`. A jump goes to the first request with that name or id, `null` ends the run, and a run stops with an error after ten times its request count. A skipped request is listed as skipped and nothing is sent.
 - The code generation dialog colours the generated code for the picked language, with the same theme and line numbers as the body editor. The code can be selected and scrolled but not edited.
 - Cookies dialog (Settings, Network: **Manage cookies…**; the response's Cookies tab; "Manage Cookies" in the command palette): every cookie the app holds, by domain, with its value, path and expiry. Add, edit or delete one cookie, delete a domain's cookies, or clear them all; changes apply to the next request. Cookies stay in memory and survive network setting changes until the app closes. It replaces the **Clear cookies** button. `rustman-cli` is unchanged.
 - A filter field at the top of the Collections panel: requests whose name or URL contains the text show under their folders and collections, opened; the rest are hidden. Esc or the clear button brings the tree back exactly as it was. Rows can't be dragged while the filter is on.

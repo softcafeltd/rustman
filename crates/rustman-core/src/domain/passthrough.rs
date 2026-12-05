@@ -68,14 +68,21 @@ mod tests {
     #[test]
     fn an_empty_passthrough_writes_nothing() {
         assert!(Passthrough::default().is_empty());
-        assert_eq!(serde_json::to_string(&Passthrough::default()).unwrap(), "{}");
+        assert_eq!(
+            serde_json::to_string(&Passthrough::default()).unwrap(),
+            "{}"
+        );
     }
 
     #[test]
     fn entries_follow_their_ids_to_new_ones() {
         let mut passthrough = Passthrough::default();
-        passthrough.items.insert("old".into(), entry(json!({"event": []})));
-        passthrough.items.insert("kept".into(), entry(json!({"description": "d"})));
+        passthrough
+            .items
+            .insert("old".into(), entry(json!({"event": []})));
+        passthrough
+            .items
+            .insert("kept".into(), entry(json!({"description": "d"})));
         passthrough.rekey(&HashMap::from([("old".to_owned(), "new".to_owned())]));
         assert!(passthrough.item("old").is_none());
         assert!(passthrough.item("new").is_some());
@@ -85,8 +92,13 @@ mod tests {
     #[test]
     fn copied_entries_leave_the_originals_in_place() {
         let mut passthrough = Passthrough::default();
-        passthrough.items.insert("old".into(), entry(json!({"event": []})));
-        passthrough.copy_entries(&HashMap::from([("old".to_owned(), "new".to_owned()), ("gone".to_owned(), "x".to_owned())]));
+        passthrough
+            .items
+            .insert("old".into(), entry(json!({"event": []})));
+        passthrough.copy_entries(&HashMap::from([
+            ("old".to_owned(), "new".to_owned()),
+            ("gone".to_owned(), "x".to_owned()),
+        ]));
         assert_eq!(passthrough.item("old"), passthrough.item("new"));
         assert!(passthrough.item("old").is_some() && passthrough.item("x").is_none());
     }
@@ -94,9 +106,14 @@ mod tests {
     #[test]
     fn it_round_trips_through_json() {
         let mut passthrough = Passthrough::default();
-        passthrough.root.insert("event".into(), json!([{"listen": "test"}]));
-        passthrough.items.insert("r".into(), entry(json!({"request": {"description": "x"}})));
-        let back: Passthrough = serde_json::from_str(&serde_json::to_string(&passthrough).unwrap()).unwrap();
+        passthrough
+            .root
+            .insert("event".into(), json!([{"listen": "test"}]));
+        passthrough
+            .items
+            .insert("r".into(), entry(json!({"request": {"description": "x"}})));
+        let back: Passthrough =
+            serde_json::from_str(&serde_json::to_string(&passthrough).unwrap()).unwrap();
         assert_eq!(back, passthrough);
     }
 }

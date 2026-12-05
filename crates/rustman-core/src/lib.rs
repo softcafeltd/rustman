@@ -5,8 +5,8 @@
 
 pub mod batch;
 pub mod checks;
-pub mod domain;
 pub mod diff;
+pub mod domain;
 pub mod dynamic;
 pub mod example;
 pub mod iteration;

@@ -129,7 +129,10 @@ mod tests {
             .collect();
         assert_eq!(
             seen,
-            [("keep", "initial", Some("now")), ("fresh", "", Some("made"))]
+            [
+                ("keep", "initial", Some("now")),
+                ("fresh", "", Some("made"))
+            ]
         );
     }
 
@@ -152,7 +155,12 @@ mod tests {
     #[test]
     fn a_plain_variable_with_no_current_value_serializes_like_a_row() {
         let json = serde_json::to_value(variable("v", None)).unwrap();
-        let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort_unstable();
         assert_eq!(keys, ["enabled", "id", "key", "value"]);
     }

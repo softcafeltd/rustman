@@ -5,9 +5,17 @@ use sha1::{Digest, Sha1};
 use sha2::{Sha224, Sha256, Sha384, Sha512};
 
 pub(crate) fn register(context: &mut Context) -> JsResult<()> {
-    context.register_global_callable(js_string!("__digest"), 2, NativeFunction::from_fn_ptr(digest))?;
+    context.register_global_callable(
+        js_string!("__digest"),
+        2,
+        NativeFunction::from_fn_ptr(digest),
+    )?;
     context.register_global_callable(js_string!("__hmac"), 3, NativeFunction::from_fn_ptr(hmac))?;
-    context.register_global_callable(js_string!("__uuid4"), 0, NativeFunction::from_fn_ptr(uuid4))?;
+    context.register_global_callable(
+        js_string!("__uuid4"),
+        0,
+        NativeFunction::from_fn_ptr(uuid4),
+    )?;
     Ok(())
 }
 
@@ -27,7 +35,9 @@ fn hmac(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValu
 }
 
 fn uuid4(_: &JsValue, _: &[JsValue], _: &mut Context) -> JsResult<JsValue> {
-    Ok(JsValue::from(JsString::from(uuid::Uuid::new_v4().to_string())))
+    Ok(JsValue::from(JsString::from(
+        uuid::Uuid::new_v4().to_string(),
+    )))
 }
 
 pub(crate) fn hash(algorithm: &str, message: &[u8]) -> Option<Vec<u8>> {
@@ -70,7 +80,12 @@ fn text_arg(args: &[JsValue], index: usize, context: &mut Context) -> JsResult<S
     Ok(value.to_string(context)?.to_std_string_escaped())
 }
 
-fn bytes_arg(args: &[JsValue], index: usize, context: &mut Context, what: &str) -> JsResult<Vec<u8>> {
+fn bytes_arg(
+    args: &[JsValue],
+    index: usize,
+    context: &mut Context,
+    what: &str,
+) -> JsResult<Vec<u8>> {
     let hex = text_arg(args, index, context)?;
     decode_hex(&hex).ok_or_else(|| {
         boa_engine::JsNativeError::typ()
@@ -107,8 +122,14 @@ mod tests {
         let cases = [
             ("MD5", "900150983cd24fb0d6963f7d28e17f72"),
             ("SHA1", "a9993e364706816aba3e25717850c26c9cd0d89d"),
-            ("SHA224", "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7"),
-            ("SHA256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            (
+                "SHA224",
+                "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7",
+            ),
+            (
+                "SHA256",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
             (
                 "SHA384",
                 "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
@@ -119,7 +140,11 @@ mod tests {
             ),
         ];
         for (algorithm, expected) in cases {
-            assert_eq!(hex(&hash(algorithm, b"abc").unwrap()), expected, "{algorithm}");
+            assert_eq!(
+                hex(&hash(algorithm, b"abc").unwrap()),
+                expected,
+                "{algorithm}"
+            );
         }
     }
 

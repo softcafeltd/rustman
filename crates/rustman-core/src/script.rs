@@ -45,19 +45,45 @@ pub struct ScriptResponse {
 /// Something a script asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    SetEnv { name: String, value: String },
-    SetHeader { name: String, value: String },
+    SetEnv {
+        name: String,
+        value: String,
+    },
+    SetHeader {
+        name: String,
+        value: String,
+    },
     SetBody(String),
-    Test { name: String, passed: bool },
+    Test {
+        name: String,
+        passed: bool,
+    },
     Log(String),
     UnsetEnv(String),
-    SetCollectionVar { name: String, value: String },
+    SetCollectionVar {
+        name: String,
+        value: String,
+    },
     UnsetCollectionVar(String),
-    SetGlobal { name: String, value: String },
+    SetGlobal {
+        name: String,
+        value: String,
+    },
     UnsetGlobal(String),
     SetUrl(String),
     SetMethod(String),
     RemoveHeader(String),
+    /// `Some(name)` jumps to that request in a run, `None` ends the run.
+    NextRequest(Option<String>),
+    SkipRequest,
+}
+
+/// Where a run goes after the request whose script chose it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// The request with this name, or failing that this id.
+    Jump(String),
+    Stop,
 }
 
 /// Why a script didn't run to the end, worded for the user.
@@ -157,6 +183,10 @@ pub struct ScriptsOutcome {
     pub method: Option<HttpMethod>,
     /// Headers to take off the outgoing request, in order.
     pub removed_headers: Vec<String>,
+    /// Where the run goes next, as the last script that chose set it.
+    pub next: Option<Next>,
+    /// A pre-request script asked not to send the request.
+    pub skipped: bool,
     /// `"<script> error: <why>"` for the script that failed. The scripts
     /// after it didn't run, and its own effects were dropped.
     pub error: Option<String>,
@@ -409,6 +439,10 @@ fn run_scripts(
                     Err(e) => outcome.logs.push(format!("pm.request.method: {e}")),
                 },
                 Effect::RemoveHeader(name) => outcome.removed_headers.push(name),
+                Effect::NextRequest(name) => {
+                    outcome.next = Some(name.map_or(Next::Stop, Next::Jump));
+                }
+                Effect::SkipRequest => outcome.skipped = true,
             }
         }
     }

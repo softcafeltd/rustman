@@ -7,7 +7,9 @@ use rustman_core::text::human_size;
 /// `STATUS  TIME  SIZE  METHOD NAME`, the error after it if any, then a line
 /// per failed test.
 pub(crate) fn line(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
-    let (status, time, size) = if outcome.status == 0 {
+    let (status, time, size) = if outcome.skipped {
+        ("SKIP".to_owned(), "-".to_owned(), "-".to_owned())
+    } else if outcome.status == 0 {
         ("ERR".to_owned(), "-".to_owned(), "-".to_owned())
     } else {
         (

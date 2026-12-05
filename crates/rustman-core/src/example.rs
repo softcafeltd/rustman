@@ -122,7 +122,10 @@ pub fn push_example(
 }
 
 fn scrub_header(key: &str, value: &str) -> Option<(String, String)> {
-    if DROPPED_HEADERS.iter().any(|name| key.eq_ignore_ascii_case(name)) {
+    if DROPPED_HEADERS
+        .iter()
+        .any(|name| key.eq_ignore_ascii_case(name))
+    {
         return None;
     }
     let credential = CREDENTIAL_HEADERS
@@ -167,9 +170,9 @@ fn blank_secret_fields(value: &mut Value) -> bool {
             }
             changed
         }
-        Value::Array(items) => items.iter_mut().fold(false, |changed, item| {
-            blank_secret_fields(item) | changed
-        }),
+        Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |changed, item| blank_secret_fields(item) | changed),
         _ => false,
     }
 }
@@ -292,19 +295,30 @@ mod tests {
         let live = response("x", &[]);
         let mut examples = Vec::new();
         for _ in 0..MAX_EXAMPLES_PER_REQUEST {
-            push_example(&mut examples, SavedExample::from_response(&live, "e", 0).unwrap())
-                .unwrap();
+            push_example(
+                &mut examples,
+                SavedExample::from_response(&live, "e", 0).unwrap(),
+            )
+            .unwrap();
         }
         let extra = SavedExample::from_response(&live, "e", 0).unwrap();
-        assert_eq!(push_example(&mut examples, extra), Err(ExampleError::TooMany));
+        assert_eq!(
+            push_example(&mut examples, extra),
+            Err(ExampleError::TooMany)
+        );
     }
 
     #[test]
     fn an_example_opens_as_a_response() {
         let live = response("{}", &[("Content-Type", "application/json")]);
-        let back = SavedExample::from_response(&live, "e", 0).unwrap().into_response();
+        let back = SavedExample::from_response(&live, "e", 0)
+            .unwrap()
+            .into_response();
         assert_eq!(back.status, 200);
         assert_eq!(back.body, "{}");
-        assert_eq!(back.headers.get("Content-Type").map(String::as_str), Some("application/json"));
+        assert_eq!(
+            back.headers.get("Content-Type").map(String::as_str),
+            Some("application/json")
+        );
     }
 }

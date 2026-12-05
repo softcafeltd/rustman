@@ -150,9 +150,19 @@ fn effects(text: &str) -> Result<Vec<Effect>, ScriptError> {
                 "body" => Effect::SetBody(field(effect, "value")),
                 "test" => Effect::Test {
                     name: field(effect, "name"),
-                    passed: effect.get("passed").and_then(Value::as_bool).unwrap_or(false),
+                    passed: effect
+                        .get("passed")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 },
                 "log" => Effect::Log(field(effect, "text")),
+                "next" => Effect::NextRequest(
+                    effect
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                ),
+                "skip" => Effect::SkipRequest,
                 _ => return None,
             })
         })

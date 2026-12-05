@@ -97,7 +97,8 @@ fn canonical(value: Value) -> Value {
 
 fn whole_float_as_integer(number: Number) -> Number {
     match number.as_f64() {
-        Some(float) if number.is_f64() && float.fract() == 0.0 && float.abs() < 1e15 => {
+        Some(float) if number.is_f64() && float.fract() == 0.0 && float.abs() < 1e15 =>
+        {
             #[allow(clippy::cast_possible_truncation)]
             Number::from(float as i64)
         }
@@ -110,7 +111,10 @@ mod tests {
     use super::*;
 
     fn changes(diff: &Diff) -> Vec<(Change, &str)> {
-        diff.lines.iter().map(|l| (l.change, l.text.as_str())).collect()
+        diff.lines
+            .iter()
+            .map(|l| (l.change, l.text.as_str()))
+            .collect()
     }
 
     #[test]
@@ -139,9 +143,17 @@ mod tests {
                 (Change::Insert, "d"),
             ]
         );
-        let removed = diff.lines.iter().find(|l| l.change == Change::Delete).unwrap();
+        let removed = diff
+            .lines
+            .iter()
+            .find(|l| l.change == Change::Delete)
+            .unwrap();
         assert_eq!((removed.left, removed.right), (Some(2), None));
-        let added = diff.lines.iter().find(|l| l.change == Change::Insert).unwrap();
+        let added = diff
+            .lines
+            .iter()
+            .find(|l| l.change == Change::Insert)
+            .unwrap();
         assert_eq!((added.left, added.right), (None, Some(3)));
     }
 
@@ -174,7 +186,13 @@ mod tests {
     fn many_lines_diff_within_the_budget() {
         let left: String = (0..20_000).map(|i| format!("line {i}\n")).collect();
         let right: String = (0..20_000)
-            .map(|i| if i % 1000 == 0 { format!("changed {i}\n") } else { format!("line {i}\n") })
+            .map(|i| {
+                if i % 1000 == 0 {
+                    format!("changed {i}\n")
+                } else {
+                    format!("line {i}\n")
+                }
+            })
             .collect();
         let diff = diff_lines(&left, &right).unwrap();
         assert_eq!((diff.added, diff.removed), (20, 20));

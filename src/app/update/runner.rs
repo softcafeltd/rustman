@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use iced::Task;
 use iced::futures::SinkExt;
-use rustman_core::batch::{Batch, Report};
+use rustman_core::batch::{Batch, Plan, Report};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{Group, ImportedGroup};
@@ -33,6 +33,7 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             }
         }
         RunnerMsg::Started => {
+            edit_runner(state, RunnerState::relist);
             let indices = state.runner.as_ref().map(RunnerState::shown).unwrap_or_default();
             return start(state, indices);
         }
@@ -51,6 +52,14 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 for item in &mut runner.items {
                     item.running = false;
                 }
+            }
+        }
+        RunnerMsg::Repeated { generation, index } => {
+            if let Some(runner) = current(state, generation)
+                && let Some(item) = runner.items.get(index)
+            {
+                let again = RunItem { running: false, result: None, ..item.clone() };
+                runner.items.push(again);
             }
         }
         RunnerMsg::StepStarted { generation, index } => {
@@ -271,6 +280,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
         phase: RunPhase::Ready,
         generation: 0,
         cancel: None,
+        note: None,
     });
 }
 
@@ -286,6 +296,10 @@ struct Job {
     runner: Runner<ReqwestTransport>,
     delay: Duration,
     stop_on_failure: bool,
+    note: Option<String>,
+    /// How many rows the list had when the run began; rows for repeated
+    /// requests are appended after them.
+    listed: usize,
 }
 
 fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
@@ -342,6 +356,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
     }
     runner_state.generation += 1;
     runner_state.phase = RunPhase::Running;
+    runner_state.note = None;
     let cancel = CancellationToken::new();
     runner_state.cancel = Some(cancel.clone());
     for (index, _, _) in &requests {
@@ -363,6 +378,8 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         runner: Runner::new(ReqwestTransport::new(client), SendOptions { timeout, ..SendOptions::default() }),
         delay: Duration::from_millis(runner_state.options.delay_ms()),
         stop_on_failure: runner_state.options.stop_on_failure,
+        listed: runner_state.items.len(),
+        note: None,
     };
     let stream = iced::stream::channel(16, async move |mut out: iced::futures::channel::mpsc::Sender<RunnerMsg>| {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -390,11 +407,20 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
         }
     };
     let host = crate::app::scripting::Engine;
-    let count = job.requests.len();
-    for (position, (index, iteration, saved)) in job.requests.iter().enumerate() {
-        if job.cancel.is_cancelled() {
-            break;
-        }
+    let mut note = None;
+    let mut appended = 0;
+    let mut start = 0;
+    'passes: while start < job.requests.len() {
+        let iteration = job.requests[start].1;
+        let end = job.requests[start..]
+            .iter()
+            .position(|(_, other, _)| *other != iteration)
+            .map_or(job.requests.len(), |len| start + len);
+        let pass: Vec<(usize, SavedRequest)> =
+            job.requests[start..end].iter().map(|(index, _, saved)| (*index, saved.clone())).collect();
+        start = end;
+        let mut plan = Plan::new(pass.iter().map(|(_, saved)| (saved.id.clone(), saved.name.clone())).collect());
+        let mut ran = vec![false; pass.len()];
         job.batch.iteration = iteration.and_then(|row| {
             Some(rustman_core::iteration::Iteration {
                 index: row,
@@ -402,31 +428,62 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
                 data: job.rows.get(row)?.clone(),
             })
         });
-        let _ = out.send(RunnerMsg::StepStarted { generation, index: *index });
-        let step = runtime.block_on(async {
-            tokio::select! {
-                biased;
-                () = job.cancel.cancelled() => None,
-                step = job.batch.run_step(&job.runner, &host, &job.collection, &job.groups, saved) => Some(step),
+        loop {
+            if job.cancel.is_cancelled() {
+                break 'passes;
             }
-        });
-        let Some(step) = step else {
-            break;
-        };
-        let passed = step.outcome.passed;
-        let _ = out.send(RunnerMsg::StepDone { generation, index: *index, result: Box::new(result_of(step)) });
-        if job.stop_on_failure && !passed {
-            break;
-        }
-        if position + 1 < count && !job.delay.is_zero() {
-            runtime.block_on(async {
+            let position = match plan.advance() {
+                Ok(Some(position)) => position,
+                Ok(None) => break,
+                Err(e) => {
+                    note = Some(e);
+                    break 'passes;
+                }
+            };
+            let (item, saved) = &pass[position];
+            let index = if std::mem::replace(&mut ran[position], true) {
+                let index = job.listed + appended;
+                appended += 1;
+                let _ = out.send(RunnerMsg::Repeated { generation, index: *item });
+                index
+            } else {
+                *item
+            };
+            let _ = out.send(RunnerMsg::StepStarted { generation, index });
+            let step = runtime.block_on(async {
                 tokio::select! {
-                    () = job.cancel.cancelled() => {}
-                    () = tokio::time::sleep(job.delay) => {}
+                    biased;
+                    () = job.cancel.cancelled() => None,
+                    step = job.batch.run_step(&job.runner, &host, &job.collection, &job.groups, saved) => Some(step),
                 }
             });
+            let Some(step) = step else {
+                break 'passes;
+            };
+            let passed = step.outcome.passed;
+            let next = step.run.next().cloned();
+            let _ = out.send(RunnerMsg::StepDone { generation, index, result: Box::new(result_of(step)) });
+            if job.stop_on_failure && !passed {
+                break 'passes;
+            }
+            if let Err(e) = plan.follow(next.as_ref()) {
+                note = Some(e);
+                break 'passes;
+            }
+            if !job.delay.is_zero() {
+                runtime.block_on(async {
+                    tokio::select! {
+                        () = job.cancel.cancelled() => {}
+                        () = tokio::time::sleep(job.delay) => {}
+                    }
+                });
+            }
+        }
+        if plan.stopped_by_script() {
+            note = Some("Stopped by script".to_owned());
         }
     }
+    job.note = note;
     let _ = out.send(RunnerMsg::Finished { generation, changes: Box::new(changes(&job)) });
 }
 
@@ -435,6 +492,7 @@ fn changes(job: &Job) -> RunChanges {
         env: job.batch.env.clone(),
         globals: job.batch.globals.clone(),
         collection_vars: job.batch.collection_vars.get(&job.collection.id).cloned(),
+        note: job.note.clone(),
     }
 }
 
@@ -457,6 +515,7 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
         return;
     };
     runner.cancel = None;
+    runner.note = changes.note.clone();
     for item in &mut runner.items {
         item.running = false;
     }

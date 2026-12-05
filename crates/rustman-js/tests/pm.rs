@@ -18,9 +18,7 @@ fn pre_request(source: &str) -> Result<Vec<Effect>, String> {
         cookies: pairs(&[("sid", "abc")]),
         ..ScriptInput::default()
     };
-    JsHost
-        .run(source, input)
-        .map_err(|e| e.to_string())
+    JsHost.run(source, input).map_err(|e| e.to_string())
 }
 
 fn test(source: &str) -> Result<Vec<Effect>, String> {
@@ -38,9 +36,7 @@ fn test(source: &str) -> Result<Vec<Effect>, String> {
         }),
         ..ScriptInput::default()
     };
-    JsHost
-        .run(source, input)
-        .map_err(|e| e.to_string())
+    JsHost.run(source, input).map_err(|e| e.to_string())
 }
 
 fn passed(effects: &[Effect]) -> Vec<(String, bool)> {
@@ -79,10 +75,19 @@ fn environment_and_collection_variables_read_and_write() {
     assert_eq!(
         effects,
         [
-            Effect::SetEnv { name: "token".into(), value: "t0k!".into() },
-            Effect::SetEnv { name: "n".into(), value: "5".into() },
+            Effect::SetEnv {
+                name: "token".into(),
+                value: "t0k!".into()
+            },
+            Effect::SetEnv {
+                name: "n".into(),
+                value: "5".into()
+            },
             Effect::UnsetEnv("host".into()),
-            Effect::SetCollectionVar { name: "region".into(), value: "us".into() },
+            Effect::SetCollectionVar {
+                name: "region".into(),
+                value: "us".into()
+            },
             Effect::Log("true us false".into()),
         ]
     );
@@ -102,7 +107,10 @@ fn variables_resolve_local_then_environment_then_collection_and_replace_in_text(
         "#,
     )
     .unwrap();
-    assert_eq!(logs(&effects), ["local eu undefined https://api.test/eu/{{nope}}"]);
+    assert_eq!(
+        logs(&effects),
+        ["local eu undefined https://api.test/eu/{{nope}}"]
+    );
 }
 
 #[test]
@@ -121,7 +129,10 @@ fn a_pre_request_script_edits_the_request() {
     assert_eq!(
         effects,
         [
-            Effect::SetHeader { name: "X-Trace".into(), value: "1".into() },
+            Effect::SetHeader {
+                name: "X-Trace".into(),
+                value: "1".into()
+            },
             Effect::RemoveHeader("Accept".into()),
             Effect::SetMethod("POST".into()),
             Effect::SetUrl("https://other.test/x".into()),
@@ -164,7 +175,10 @@ fn tests_pass_and_fail_with_their_message_logged() {
             ("name".to_owned(), true)
         ]
     );
-    assert_eq!(logs(&effects), ["Test \"wrong\" failed: expected 2 to equal 3"]);
+    assert_eq!(
+        logs(&effects),
+        ["Test \"wrong\" failed: expected 2 to equal 3"]
+    );
 }
 
 #[test]
@@ -239,7 +253,12 @@ fn chai_style_assertions_cover_the_common_forms() {
         .filter(|(_, ok)| !ok)
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(failed, ["fails", "not include fails"], "{results:?}\n{:?}", logs(&effects));
+    assert_eq!(
+        failed,
+        ["fails", "not include fails"],
+        "{results:?}\n{:?}",
+        logs(&effects)
+    );
 }
 
 #[test]
@@ -254,7 +273,10 @@ fn legacy_postman_globals_still_work() {
         "#,
     )
     .unwrap();
-    assert!(effects.contains(&Effect::SetEnv { name: "seen".into(), value: "201".into() }));
+    assert!(effects.contains(&Effect::SetEnv {
+        name: "seen".into(),
+        value: "201".into()
+    }));
     assert_eq!(
         passed(&effects),
         [
@@ -270,21 +292,50 @@ fn unsupported_apis_warn_and_the_script_goes_on() {
     let effects = pre_request(
         r#"
         pm.sendRequest("https://x.test", function (err, res) { console.log("callback", err.message); });
-        pm.execution.setNextRequest("other");
-        postman.setNextRequest(null);
         console.log("after");
         "#,
     )
     .unwrap();
     let logs = logs(&effects);
-    assert!(logs.iter().any(|l| l == "pm.sendRequest is not supported and was ignored"), "{logs:?}");
-    assert!(logs.iter().any(|l| l.starts_with("callback pm.sendRequest is not available")), "{logs:?}");
+    assert!(
+        logs.iter()
+            .any(|l| l == "pm.sendRequest is not supported and was ignored"),
+        "{logs:?}"
+    );
+    assert!(
+        logs.iter()
+            .any(|l| l.starts_with("callback pm.sendRequest is not available")),
+        "{logs:?}"
+    );
     assert_eq!(logs.last().unwrap(), "after");
 }
 
 #[test]
+fn flow_control_calls_become_effects() {
+    let effects = pre_request(
+        r#"
+        pm.execution.setNextRequest("other");
+        postman.setNextRequest(null);
+        pm.execution.setNextRequest(7);
+        pm.execution.skipRequest();
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        effects,
+        [
+            Effect::NextRequest(Some("other".into())),
+            Effect::NextRequest(None),
+            Effect::NextRequest(Some("7".into())),
+            Effect::SkipRequest,
+        ]
+    );
+}
+
+#[test]
 fn console_formats_values() {
-    let effects = pre_request(r#"console.info("a", 1, {x: [1, 2]}, null, undefined, true);"#).unwrap();
+    let effects =
+        pre_request(r#"console.info("a", 1, {x: [1, 2]}, null, undefined, true);"#).unwrap();
     assert_eq!(logs(&effects), ["a 1 {\"x\":[1,2]} null undefined true"]);
 }
 
@@ -305,7 +356,11 @@ fn a_runaway_loop_is_stopped_by_the_limit() {
     let started = std::time::Instant::now();
     let error = pre_request("while (true) {}").unwrap_err();
     assert!(!error.is_empty());
-    assert!(started.elapsed() < std::time::Duration::from_secs(25), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(25),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -325,7 +380,11 @@ fn a_typical_script_runs_well_inside_the_time_budget() {
     let started = std::time::Instant::now();
     let effects = test(source).unwrap();
     assert_eq!(passed(&effects), [("sum".to_owned(), true)]);
-    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
@@ -362,20 +421,43 @@ fn crypto_js_hashes_and_encodes_like_the_library() {
         "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
     );
     assert_eq!(
-        computed("require('crypto-js').HmacSHA256('The quick brown fox jumps over the lazy dog', 'key')"),
+        computed(
+            "require('crypto-js').HmacSHA256('The quick brown fox jumps over the lazy dog', 'key')"
+        ),
         "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
     );
-    assert_eq!(computed("CryptoJS.MD5('h\u{e9}llo \u{20ac}\u{1f600}')"), "4e2a2b927c97e95b189b57bcf55c3803");
-    assert_eq!(computed("CryptoJS.SHA1('abc')"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(
+        computed("CryptoJS.MD5('h\u{e9}llo \u{20ac}\u{1f600}')"),
+        "4e2a2b927c97e95b189b57bcf55c3803"
+    );
+    assert_eq!(
+        computed("CryptoJS.SHA1('abc')"),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
 }
 
 #[test]
 fn crypto_js_encoders_round_trip() {
-    assert_eq!(computed("CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse('Man'))"), "TWFu");
-    assert_eq!(computed("CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse('TWFu'))"), "Man");
-    assert_eq!(computed("CryptoJS.enc.Hex.parse('fbfffe').toString(CryptoJS.enc.Base64url)"), "-__-");
-    assert_eq!(computed("CryptoJS.enc.Hex.parse('0b0b').concat(CryptoJS.enc.Hex.parse('0c'))"), "0b0b0c");
-    assert_eq!(computed("CryptoJS.enc.Utf8.parse('abcd').words[0]"), "1633837924");
+    assert_eq!(
+        computed("CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse('Man'))"),
+        "TWFu"
+    );
+    assert_eq!(
+        computed("CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse('TWFu'))"),
+        "Man"
+    );
+    assert_eq!(
+        computed("CryptoJS.enc.Hex.parse('fbfffe').toString(CryptoJS.enc.Base64url)"),
+        "-__-"
+    );
+    assert_eq!(
+        computed("CryptoJS.enc.Hex.parse('0b0b').concat(CryptoJS.enc.Hex.parse('0c'))"),
+        "0b0b0c"
+    );
+    assert_eq!(
+        computed("CryptoJS.enc.Utf8.parse('abcd').words[0]"),
+        "1633837924"
+    );
     assert_eq!(computed("CryptoJS.enc.Hex.parse('0b0b').sigBytes"), "2");
 }
 
@@ -389,20 +471,32 @@ fn crypto_js_features_without_a_port_say_so() {
 
 #[test]
 fn uuid_v4_makes_valid_distinct_ids() {
-    assert_eq!(computed("require('uuid').validate(require('uuid').v4())"), "true");
-    assert_eq!(computed("require('uuid').v4() === require('uuid').v4()"), "false");
+    assert_eq!(
+        computed("require('uuid').validate(require('uuid').v4())"),
+        "true"
+    );
+    assert_eq!(
+        computed("require('uuid').v4() === require('uuid').v4()"),
+        "false"
+    );
     assert_eq!(computed("require('uuid').validate('nope')"), "false");
 }
 
 #[test]
 fn require_names_what_it_does_support() {
     let error = pre_request("require('lodash');").unwrap_err();
-    assert!(error.contains("crypto-js") && error.contains("uuid"), "{error}");
+    assert!(
+        error.contains("crypto-js") && error.contains("uuid"),
+        "{error}"
+    );
 }
 
 #[test]
 fn native_helpers_are_not_visible_to_scripts() {
-    assert_eq!(computed("typeof __digest + typeof __hmac + typeof __uuid4"), "undefinedundefinedundefined");
+    assert_eq!(
+        computed("typeof __digest + typeof __hmac + typeof __uuid4"),
+        "undefinedundefinedundefined"
+    );
 }
 
 #[test]
@@ -426,9 +520,15 @@ fn globals_read_the_input_and_report_their_changes() {
         effects,
         [
             Effect::Log("acme acme acme".into()),
-            Effect::SetGlobal { name: "region".into(), value: "eu".into() },
+            Effect::SetGlobal {
+                name: "region".into(),
+                value: "eu".into()
+            },
             Effect::UnsetGlobal("gone".into()),
-            Effect::SetGlobal { name: "legacy".into(), value: "1".into() },
+            Effect::SetGlobal {
+                name: "legacy".into(),
+                value: "1".into()
+            },
         ]
     );
 }

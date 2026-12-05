@@ -191,7 +191,7 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         mut env: Option<&mut AppEnvironment>,
     ) -> Run {
         let pre_request = prepare(host, pre, &mut request, env.as_deref_mut());
-        if pre_request.error.is_some() {
+        if pre_request.error.is_some() || pre_request.skipped {
             return Run {
                 request,
                 pre_request,
@@ -219,6 +219,18 @@ pub struct Run {
     /// `None` when a pre-request script failed, so nothing was sent.
     pub response: Option<HttpResponse>,
     pub tests: ScriptsOutcome,
+}
+
+impl Run {
+    /// A pre-request script ended the request before it was sent.
+    pub fn skipped(&self) -> bool {
+        self.pre_request.skipped && self.pre_request.error.is_none()
+    }
+
+    /// Where the scripts sent the run, the test scripts having the last word.
+    pub fn next(&self) -> Option<&crate::script::Next> {
+        self.tests.next.as_ref().or(self.pre_request.next.as_ref())
+    }
 }
 
 impl From<Execution> for HttpResponse {

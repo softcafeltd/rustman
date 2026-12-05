@@ -8,7 +8,7 @@ mod source;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use rustman_core::batch::Batch;
+use rustman_core::batch::{Batch, Plan};
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::iteration::{self, Iteration, Row};
@@ -179,15 +179,21 @@ fn run(options: &RunOptions) -> Result<usize, String> {
                 writeln!(out, "Iteration {} of {count}", index + 1).map_err(output_error)?;
             }
         }
-        for &(saved, ic) in &requests {
+        let mut plan = Plan::new(
+            requests.iter().map(|(saved, _)| (saved.id.clone(), saved.name.clone())).collect(),
+        );
+        while let Some(position) = plan.advance()? {
+            let (saved, ic) = requests[position];
             let groups: Vec<Group> = ic.all_groups().into_iter().map(Group::from).collect();
             let step =
                 runtime.block_on(batch.run_step(&runner, &host, &ic.collection, &groups, saved));
+            let next = step.run.next().cloned();
             let outcome = if options.strict { step.outcome.strict() } else { step.outcome };
             if !options.json {
                 report::line(&mut out, &outcome).map_err(output_error)?;
             }
             outcomes.push(outcome);
+            plan.follow(next.as_ref())?;
         }
     }
     if options.json {

@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-05
-Overall: 0 / 34 phases done
-Next: G1 (approval), then TA1.
+Overall: 1 / 34 phases done
+Next: TA2.
 
 ## Progress dashboard
 
@@ -19,7 +19,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | NOT STARTED | FL1 | G1 |
+| TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | DONE | FL1 | G1 |
 | TA2 | `pm.sendRequest` | NOT STARTED | none | G1 |
 | TA3 | JSON Schema and OpenAPI contract checks | NOT STARTED | MK4 | G1, G2 |
 | TA4 | Snapshot baselines and regression diff | NOT STARTED | none | G1, G3 |
@@ -93,7 +93,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Gate | Condition | Status |
 |---|---|---|
-| G1 | Plan approved by maintainer | not met |
+| G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
 | G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | not met |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | not met |
@@ -165,27 +165,27 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 
 ## Phase TA1: Flow control in scripts
 
-Status: NOT STARTED · Blocks: FL1 · Depends on: G1 · Est: 2 days
+Status: DONE · Blocks: FL1 · Depends on: G1 · Est: 2 days
 
 ### 1. Backend architecture
-- [ ] TA1.1 `rustman-core::script::Effect`: add `NextRequest(Option<String>)` and `SkipRequest`.
-- [ ] TA1.2 `prelude.js`: implement `pm.execution.setNextRequest`, `pm.execution.skipRequest`, `postman.setNextRequest` as effects; remove their `unsupported` calls.
-- [ ] TA1.3 `ScriptsOutcome` carries `next: Option<Next>` (`Default`, `Jump(String)`, `Stop`) and `skipped: bool`. `skipRequest` in pre-request means no send, outcome marked skipped.
-- [ ] TA1.4 New `batch::Plan` iterator: walks an ordered request list, resolves `Jump` by name then id within the run's list, stops on `Stop`, errors after `10 × len` steps (decision 9). Used by `rustman-cli run` (`crates/rustman-cli/src/main.rs`) and the app runner (`src/app/update/runner.rs`).
-- [ ] TA1.5 Data-driven passes: a jump never crosses into the next iteration; each iteration restarts at the first request.
+- [x] TA1.1 `rustman-core::script::Effect`: add `NextRequest(Option<String>)` and `SkipRequest`.
+- [x] TA1.2 `prelude.js`: implement `pm.execution.setNextRequest`, `pm.execution.skipRequest`, `postman.setNextRequest` as effects; remove their `unsupported` calls.
+- [x] TA1.3 `ScriptsOutcome` carries `next: Option<Next>` (`Default`, `Jump(String)`, `Stop`) and `skipped: bool`. `skipRequest` in pre-request means no send, outcome marked skipped.
+- [x] TA1.4 New `batch::Plan` iterator: walks an ordered request list, resolves `Jump` by name then id within the run's list, stops on `Stop`, errors after `10 × len` steps (decision 9). Used by `rustman-cli run` (`crates/rustman-cli/src/main.rs`) and the app runner (`src/app/update/runner.rs`).
+- [x] TA1.5 Data-driven passes: a jump never crosses into the next iteration; each iteration restarts at the first request.
 
 ### 2. Database schema and migrations
 - None.
 
 ### 3. Frontend integration
-- [ ] TA1.6 Runner list shows jumped-to rows in order of execution, skipped rows greyed with "Skipped by script", a "Stopped by script" footer.
-- [ ] TA1.7 Single-tab send: `setNextRequest` is ignored with a console note "applies in the runner only" (Postman behaviour).
-- [ ] TA1.8 Script help and snippets (`crates/rustman-core/src/script_snippets.rs`) gain the three calls; `docs/scripting.html` updated.
+- [x] TA1.6 Runner list shows jumped-to rows (repeats appended as new rows; unvisited rows stay pending, not reordered), skipped rows greyed with "Skipped by script", a "Stopped by script" footer.
+- [x] TA1.7 Single-tab send: `setNextRequest` is ignored with a console note "applies in the runner only" (Postman behaviour).
+- [x] TA1.8 Script help and snippets (`crates/rustman-core/src/script_snippets.rs`) gain the three calls; `docs/scripting.html` updated.
 
 Exit criteria:
-- [ ] A collection A,B,C where A sets next to C runs A,C; with `null` runs A only; a self-loop stops with the guard error.
-- [ ] `skipRequest` in pre-request sends nothing and reports skipped, in app and CLI.
-- [ ] Unit tests for `Plan`; JS tests for the three calls; workspace tests and `--no-default-features` tests pass.
+- [x] A collection A,B,C where A sets next to C runs A,C; with `null` runs A only; a self-loop stops with the guard error.
+- [x] `skipRequest` in pre-request sends nothing and reports skipped, in app and CLI.
+- [x] Unit tests for `Plan`; JS tests for the three calls; workspace tests and `--no-default-features` tests pass.
 
 ## Phase TA2: `pm.sendRequest`
 

@@ -151,7 +151,8 @@ fn summary(runner: &RunnerState) -> String {
         RunPhase::Stopped => "Stopped",
         RunPhase::Finished => "Done",
     };
-    format!("{state}: {sent} sent, {failed} failed")
+    let note = runner.note.as_ref().map_or_else(String::new, |note| format!(" · {note}"));
+    format!("{state}: {sent} sent, {failed} failed{note}")
 }
 
 fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message> {
@@ -185,6 +186,7 @@ fn status_color(t: &Tokens, result: Option<&RunResult>, running: bool) -> iced::
     match result {
         _ if running => t.accent_text,
         None => t.text_subtle,
+        Some(r) if r.outcome.skipped => t.text_subtle,
         Some(r) if r.outcome.passed => t.status.success,
         Some(r) if r.outcome.status >= 400 && r.outcome.status < 500 => t.status.client_error,
         Some(_) => t.status.error,
@@ -202,6 +204,7 @@ fn status_label(item: &RunItem) -> String {
     match &item.result {
         _ if item.running => "…".to_owned(),
         None => "–".to_owned(),
+        Some(r) if r.outcome.skipped => "Skipped by script".to_owned(),
         Some(r) if r.outcome.status == 0 => "ERR".to_owned(),
         Some(r) => r.outcome.status.to_string(),
     }

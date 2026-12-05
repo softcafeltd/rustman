@@ -159,10 +159,18 @@ pub fn apply_path_variables(url: &str, variables: &[(String, String)]) -> String
         .map(|segment| {
             path_variable_name(segment)
                 .and_then(|name| variables.iter().find(|(key, _)| key == name))
-                .map_or_else(|| segment.to_owned(), |(_, value)| encode_path_segment(value))
+                .map_or_else(
+                    || segment.to_owned(),
+                    |(_, value)| encode_path_segment(value),
+                )
         })
         .collect();
-    format!("{}{}{}", &url[..range.start], path.join("/"), &url[range.end..])
+    format!(
+        "{}{}{}",
+        &url[..range.start],
+        path.join("/"),
+        &url[range.end..]
+    )
 }
 
 /// `url` split before its `#fragment`; the second part keeps the `#`.
@@ -191,7 +199,10 @@ mod tests {
 
     #[test]
     fn path_variable_names_come_from_the_path_only() {
-        assert_eq!(path_variable_names("https://h.test:8080/a/:id/b/:name?x=:q#:f"), ["id", "name"]);
+        assert_eq!(
+            path_variable_names("https://h.test:8080/a/:id/b/:name?x=:q#:f"),
+            ["id", "name"]
+        );
         assert_eq!(path_variable_names("localhost:3000/users/:id/:id"), ["id"]);
         assert_eq!(path_variable_names("{{base}}/users/:id"), ["id"]);
         assert_eq!(path_variable_names("/users/:id"), ["id"]);
@@ -201,13 +212,22 @@ mod tests {
 
     #[test]
     fn path_variables_replace_whole_segments_and_leave_the_rest() {
-        let vars = vec![("id".to_owned(), "42".to_owned()), ("name".to_owned(), "a b/c".to_owned())];
+        let vars = vec![
+            ("id".to_owned(), "42".to_owned()),
+            ("name".to_owned(), "a b/c".to_owned()),
+        ];
         assert_eq!(
             apply_path_variables("https://h.test:8080/u/:id/n/:name/:none?id=:id#:id", &vars),
             "https://h.test:8080/u/42/n/a%20b%2Fc/:none?id=:id#:id"
         );
-        assert_eq!(apply_path_variables("https://h.test:8080", &vars), "https://h.test:8080");
-        assert_eq!(apply_path_variables("https://h.test/:id", &[]), "https://h.test/:id");
+        assert_eq!(
+            apply_path_variables("https://h.test:8080", &vars),
+            "https://h.test:8080"
+        );
+        assert_eq!(
+            apply_path_variables("https://h.test/:id", &[]),
+            "https://h.test/:id"
+        );
     }
 
     #[test]

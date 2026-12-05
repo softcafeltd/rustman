@@ -141,6 +141,17 @@ pub(crate) fn finish_pre_request(
         fail_before_sending(tab, error, timeout_ms);
         return Task::none();
     }
+    if scripts.next.is_some() {
+        scripts.logs.push("setNextRequest applies in the runner only and was ignored".to_owned());
+    }
+    if scripts.skipped {
+        scripts.logs.push("Skipped by script: pm.execution.skipRequest()".to_owned());
+        if let Some(tab) = state.tabs.get_mut(tab_id) {
+            tab.set_script_logs(scripts.logs);
+            fail_before_sending(tab, "Skipped by script: nothing was sent".to_owned(), timeout_ms);
+        }
+        return Task::none();
+    }
     let client = match state.http() {
         Ok(client) => client.clone(),
         Err(e) => {

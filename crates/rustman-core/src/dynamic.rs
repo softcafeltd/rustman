@@ -9,7 +9,13 @@ pub fn resolve(name: &str) -> Option<String> {
 }
 
 /// The built-in `{{$name}}` variables, as offered for completion.
-pub const DYNAMIC_NAMES: &[&str] = &["$guid", "$randomUUID", "$timestamp", "$isoTimestamp", "$randomInt"];
+pub const DYNAMIC_NAMES: &[&str] = &[
+    "$guid",
+    "$randomUUID",
+    "$timestamp",
+    "$isoTimestamp",
+    "$randomInt",
+];
 
 pub fn is_dynamic(name: &str) -> bool {
     resolve_with(name, 0, uuid::Uuid::nil()).is_some()
@@ -70,7 +76,10 @@ mod tests {
 
     #[test]
     fn timestamp_is_whole_seconds() {
-        assert_eq!(resolve_with("$timestamp", 1_700_000_000_999, uuid::Uuid::nil()).unwrap(), "1700000000");
+        assert_eq!(
+            resolve_with("$timestamp", 1_700_000_000_999, uuid::Uuid::nil()).unwrap(),
+            "1700000000"
+        );
     }
 
     #[test]

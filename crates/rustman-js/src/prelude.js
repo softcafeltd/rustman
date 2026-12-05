@@ -687,6 +687,10 @@
     emit({ t: "log", text: `${feature} is not supported and was ignored` });
   }
 
+  function setNextRequest(name) {
+    emit({ t: "next", name: name === null || name === undefined ? null : String(name) });
+  }
+
   const pm = {
     info: {
       eventName: input.phase,
@@ -712,8 +716,8 @@
       }
     },
     execution: {
-      setNextRequest: () => unsupported("pm.execution.setNextRequest"),
-      skipRequest: () => unsupported("pm.execution.skipRequest"),
+      setNextRequest: setNextRequest,
+      skipRequest: () => emit({ t: "skip" }),
     },
   };
   pm.test.skip = (name) => emit({ t: "log", text: `Test "${name}" skipped` });
@@ -727,7 +731,7 @@
     clearEnvironmentVariable: (name) => environment.unset(name),
     setGlobalVariable: (name, value) => globals.set(name, value),
     getGlobalVariable: (name) => globals.get(name),
-    setNextRequest: () => unsupported("postman.setNextRequest"),
+    setNextRequest: setNextRequest,
   };
 
   const consoleObject = {};

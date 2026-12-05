@@ -15,7 +15,7 @@ use crate::domain::model::{Request, Scripts};
 use crate::domain::variable::{Variable, apply_script_changes};
 use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
-use crate::script::ScriptHost;
+use crate::script::{Next, ScriptHost};
 use crate::script_chain::{Listen, build_chain, variable_pairs};
 
 /// The shortest timeout a request may set for itself; shorter ones use the
@@ -128,6 +128,77 @@ impl Batch {
     }
 }
 
+/// The order a run takes through its requests: one after another, unless a
+/// script jumps or stops it.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    keys: Vec<(String, String)>,
+    cursor: usize,
+    steps: usize,
+    stopped: bool,
+}
+
+impl Plan {
+    /// Each request's `(id, name)`, in listed order.
+    pub fn new(keys: Vec<(String, String)>) -> Self {
+        Self {
+            keys,
+            cursor: 0,
+            steps: 0,
+            stopped: false,
+        }
+    }
+
+    /// The most requests a run sends, so a script that jumps back to itself
+    /// ends.
+    fn limit(&self) -> usize {
+        self.keys.len().saturating_mul(10)
+    }
+
+    /// The index of the request to send now, `None` when the run is over.
+    pub fn advance(&mut self) -> Result<Option<usize>, String> {
+        if self.cursor >= self.keys.len() {
+            return Ok(None);
+        }
+        if self.steps >= self.limit() {
+            return Err(format!(
+                "stopped after {} requests: a script keeps jumping around (limit is 10 times the request count)",
+                self.steps
+            ));
+        }
+        self.steps += 1;
+        self.cursor += 1;
+        Ok(Some(self.cursor - 1))
+    }
+
+    /// Follows what the request just sent chose.
+    pub fn follow(&mut self, next: Option<&Next>) -> Result<(), String> {
+        match next {
+            None => Ok(()),
+            Some(Next::Stop) => {
+                self.cursor = self.keys.len();
+                self.stopped = true;
+                Ok(())
+            }
+            Some(Next::Jump(target)) => {
+                let found = self
+                    .keys
+                    .iter()
+                    .position(|(_, name)| name == target)
+                    .or_else(|| self.keys.iter().position(|(id, _)| id == target))
+                    .ok_or_else(|| format!("setNextRequest: no request is called '{target}'"))?;
+                self.cursor = found;
+                Ok(())
+            }
+        }
+    }
+
+    /// A script ended the run early.
+    pub fn stopped_by_script(&self) -> bool {
+        self.stopped
+    }
+}
+
 /// How one request went.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outcome {
@@ -147,6 +218,9 @@ pub struct Outcome {
     /// The one-based pass of a data-driven run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iteration: Option<usize>,
+    /// A pre-request script ended the request before it was sent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skipped: bool,
     pub passed: bool,
 }
 
@@ -181,7 +255,9 @@ impl Outcome {
             status: response.status,
             duration_ms: response.duration_ms,
             size: response.body_size,
-            passed: error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed),
+            skipped: run.skipped(),
+            passed: run.skipped()
+                || (error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed)),
             error,
             tests,
             unresolved: Vec::new(),
@@ -355,6 +431,55 @@ mod tests {
         assert_eq!(batch.env.variables["code"], "401");
         assert!(!third.outcome.passed);
         assert_eq!(third.outcome.tests[0].name, "status equals 500 (got 200)");
+    }
+
+    fn plan(names: &[&str]) -> Plan {
+        Plan::new(
+            names
+                .iter()
+                .map(|n| (format!("id-{n}"), (*n).to_owned()))
+                .collect(),
+        )
+    }
+
+    fn order(plan: &mut Plan, choices: &[(&str, Next)]) -> Result<Vec<usize>, String> {
+        let mut seen = Vec::new();
+        while let Some(index) = plan.advance()? {
+            seen.push(index);
+            let name = ["A", "B", "C"][index];
+            let choice = choices
+                .iter()
+                .find(|(from, _)| *from == name)
+                .map(|(_, n)| n);
+            plan.follow(choice)?;
+        }
+        Ok(seen)
+    }
+
+    #[test]
+    fn a_plan_runs_in_order_and_jumps_by_name_or_id_and_stops() {
+        assert_eq!(order(&mut plan(&["A", "B", "C"]), &[]), Ok(vec![0, 1, 2]));
+        let jump = [("A", Next::Jump("C".into()))];
+        assert_eq!(order(&mut plan(&["A", "B", "C"]), &jump), Ok(vec![0, 2]));
+        let by_id = [("A", Next::Jump("id-C".into()))];
+        assert_eq!(order(&mut plan(&["A", "B", "C"]), &by_id), Ok(vec![0, 2]));
+        let stop = [("A", Next::Stop)];
+        let mut stopped = plan(&["A", "B", "C"]);
+        assert_eq!(order(&mut stopped, &stop), Ok(vec![0]));
+        assert!(stopped.stopped_by_script());
+        let missing = [("A", Next::Jump("nope".into()))];
+        assert!(
+            order(&mut plan(&["A", "B", "C"]), &missing)
+                .unwrap_err()
+                .contains("nope")
+        );
+    }
+
+    #[test]
+    fn a_self_loop_ends_with_the_guard_error() {
+        let again = [("A", Next::Jump("A".into()))];
+        let error = order(&mut plan(&["A", "B", "C"]), &again).unwrap_err();
+        assert!(error.contains("stopped after 30 requests"), "{error}");
     }
 
     #[test]

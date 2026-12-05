@@ -65,9 +65,11 @@ impl AppEnvironment {
 
     /// Every stored name and value, enabled first when a name is in both.
     pub fn all_values(&self) -> impl Iterator<Item = (&String, &String)> {
-        self.variables
-            .iter()
-            .chain(self.disabled.iter().filter(|(k, _)| !self.variables.contains_key(*k)))
+        self.variables.iter().chain(
+            self.disabled
+                .iter()
+                .filter(|(k, _)| !self.variables.contains_key(*k)),
+        )
     }
 }
 
@@ -149,7 +151,12 @@ pub fn lookup(
     let enabled = |rows: &[Variable]| {
         rows.iter()
             .find(|row| row.enabled && row.key.trim() == name)
-            .map(|row| (row.effective_value().to_owned(), row.kind == VariableKind::Secret))
+            .map(|row| {
+                (
+                    row.effective_value().to_owned(),
+                    row.kind == VariableKind::Secret,
+                )
+            })
     };
     if let Some((value, secret)) = enabled(collection_variables) {
         return Lookup {
@@ -183,7 +190,12 @@ pub fn set_current_value(variables: &mut Vec<Variable>, name: &str, value: &str)
     set_current_value_as(variables, name, value, VariableKind::Default);
 }
 
-pub fn set_current_value_as(variables: &mut Vec<Variable>, name: &str, value: &str, new_kind: VariableKind) {
+pub fn set_current_value_as(
+    variables: &mut Vec<Variable>,
+    name: &str,
+    value: &str,
+    new_kind: VariableKind,
+) {
     match variables.iter_mut().find(|row| row.key.trim() == name) {
         Some(row) => {
             row.current = Some(value.to_owned());
@@ -244,12 +256,19 @@ mod tests {
 
     #[test]
     fn lookup_reports_a_secret_row_and_a_new_row_takes_the_given_kind() {
-        let mut globals = vec![Variable { kind: VariableKind::Secret, ..row("key", "v", true) }];
+        let mut globals = vec![Variable {
+            kind: VariableKind::Secret,
+            ..row("key", "v", true)
+        }];
         assert!(lookup(&globals, &[], None, "key").secret);
         set_current_value_as(&mut globals, "fresh", "1", VariableKind::Secret);
         set_current_value_as(&mut globals, "key", "2", VariableKind::Default);
         assert_eq!(globals[1].kind, VariableKind::Secret);
-        assert_eq!(globals[0].kind, VariableKind::Secret, "an existing row keeps its kind");
+        assert_eq!(
+            globals[0].kind,
+            VariableKind::Secret,
+            "an existing row keeps its kind"
+        );
     }
 
     #[test]
@@ -308,14 +327,26 @@ mod tests {
         env.secret.insert("base".into());
         env.set_enabled("token", false);
         let collection = [row("token", "col", true)];
-        assert_eq!(lookup(&[], &collection, Some(&env), "token").scope, Scope::Collection);
-        assert_eq!(layered(&collection, Some(&env)).unwrap().variables["token"], "col");
-        assert_eq!(lookup(&[], &[], Some(&env), "token").scope, Scope::Undefined);
+        assert_eq!(
+            lookup(&[], &collection, Some(&env), "token").scope,
+            Scope::Collection
+        );
+        assert_eq!(
+            layered(&collection, Some(&env)).unwrap().variables["token"],
+            "col"
+        );
+        assert_eq!(
+            lookup(&[], &[], Some(&env), "token").scope,
+            Scope::Undefined
+        );
         assert!(lookup(&[], &[], Some(&env), "base").secret);
         assert_eq!(env.value_of("token").map(String::as_str), Some("env"));
         assert!(!env.is_enabled("token"));
         env.put("token", "new".into());
-        assert!(!env.is_enabled("token"), "editing a value keeps it switched off");
+        assert!(
+            !env.is_enabled("token"),
+            "editing a value keeps it switched off"
+        );
         env.set_enabled("token", true);
         assert_eq!(env.variables["token"], "new");
         assert!(env.disabled.is_empty());

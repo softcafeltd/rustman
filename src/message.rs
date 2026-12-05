@@ -62,6 +62,8 @@ pub struct RunChanges {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// The run's collection's variables, when a request of it ran.
     pub collection_vars: Option<Vec<crate::domain::variable::Variable>>,
+    /// Why the run ended early on a script's word, or the guard's.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +86,9 @@ pub enum RunnerMsg {
     Started,
     FailedRerun,
     Stopped,
+    /// A script jumped back to the request at `index`: it runs again on a
+    /// row of its own, appended to the list.
+    Repeated { generation: u64, index: usize },
     StepStarted { generation: u64, index: usize },
     StepDone { generation: u64, index: usize, result: Box<crate::state::runner::RunResult> },
     Finished { generation: u64, changes: Box<RunChanges> },
