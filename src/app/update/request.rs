@@ -773,6 +773,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             }
         }
         RequestMsg::SaveRequest => return super::save_dialog::save(state),
+        RequestMsg::SaveRequestAs => return super::save_dialog::save_as(state),
         RequestMsg::FormatBody => {
             let text = tab.body_editor.content();
             return format_body(tab, text, FormatTarget::RequestBody);

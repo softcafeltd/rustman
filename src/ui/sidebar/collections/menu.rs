@@ -35,6 +35,18 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 RenameTarget::Group { id: id.clone() }
             };
             entries.push(rename(target));
+            entries.push(
+                Item::new(
+                    "Duplicate",
+                    side(if parent_is_collection {
+                        SidebarMsg::DuplicateCollection(id.clone())
+                    } else {
+                        SidebarMsg::DuplicateFolder(id.clone())
+                    }),
+                )
+                .icon(icons::copy())
+                .into(),
+            );
             let auth_target = if parent_is_collection {
                 AuthTarget::Collection(id.clone())
             } else {

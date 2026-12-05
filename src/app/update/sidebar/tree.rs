@@ -29,6 +29,8 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
             parent_is_collection,
         } => new_group(state, &parent_id, parent_is_collection, NEW_FOLDER),
         SidebarMsg::CloneRequest { id, collection_id } => return clone_request(state, &id, &collection_id),
+        SidebarMsg::DuplicateCollection(id) => return duplicate_collection(state, &id),
+        SidebarMsg::DuplicateFolder(id) => return duplicate_folder(state, &id),
         SidebarMsg::RenameStarted(target) => return start_rename(state, target),
         SidebarMsg::RenameEdited(name) => {
             if let Some(target) = state.sidebar.renaming.as_ref().map(|r| r.target.clone()) {
@@ -238,6 +240,70 @@ fn clone_request(state: &mut AppState, id: &str, collection_id: &str) -> Task<Me
         collection_id: copy.collection_id.clone(),
     };
     state.requests.entry(collection_id.to_owned()).or_default().push(copy);
+    start_rename(state, target)
+}
+
+/// Copies a collection with everything in it under fresh ids, after the
+/// others, and opens its rename field.
+fn duplicate_collection(state: &mut AppState, id: &str) -> Task<Message> {
+    state.sidebar.context_menu = None;
+    let Some(original) = state.collections.iter().find(|c| c.id == id) else {
+        return Task::none();
+    };
+    let names: Vec<&str> = state.collections.iter().map(|c| c.name.as_str()).collect();
+    let name = clone_name(&original.name, &names);
+    let mut copy = workspace::with_fresh_ids(workspace::collection_from_state(state, original));
+    copy.collection.name = name;
+    copy.collection.created_at = chrono::Utc::now().timestamp_millis();
+    let target = RenameTarget::Collection { id: copy.collection.id.clone() };
+    workspace::insert_collection(state, copy);
+    start_rename(state, target)
+}
+
+/// Copies a folder with everything in it under fresh ids, as the last
+/// folder of its parent, and opens its rename field.
+fn duplicate_folder(state: &mut AppState, id: &str) -> Task<Message> {
+    state.sidebar.context_menu = None;
+    let Some(collection_id) = workspace::root_collection_of(&state.groups, id) else {
+        return Task::none();
+    };
+    let Some(collection) = state.collections.iter().find(|c| c.id == collection_id) else {
+        return Task::none();
+    };
+    let mut tree = workspace::collection_from_state(state, collection);
+    let Some(mut copy) = tree.all_groups().into_iter().find(|g| g.id == id).cloned() else {
+        return Task::none();
+    };
+    let (parent_id, parent_is_collection) = (copy.parent_id.clone(), copy.parent_is_collection);
+    let names: Vec<&str> = state
+        .groups
+        .iter()
+        .filter(|g| g.parent_id == parent_id && g.parent_is_collection == parent_is_collection)
+        .map(|g| g.name.as_str())
+        .collect();
+    copy.name = clone_name(&copy.name, &names);
+    copy.sort_order = workspace::next_group_order(&state.groups, &parent_id, parent_is_collection);
+    let mut renames = HashMap::new();
+    workspace::remint_group(&mut copy, &parent_id, parent_is_collection, &collection_id, &mut renames);
+    let target = RenameTarget::Group { id: copy.id.clone() };
+    tree.requests.clear();
+    tree.groups = vec![copy];
+    let groups: Vec<Group> = tree.all_groups().into_iter().map(Group::from).collect();
+    let requests: Vec<SavedRequest> = tree.all_requests().into_iter().cloned().collect();
+    let mut changes: Vec<Change> = groups.iter().cloned().map(Change::AddGroup).collect();
+    changes.extend(requests.iter().map(|r| Change::PutRequest(Box::new(r.clone()))));
+    let collection = &mut tree.collection;
+    if renames.keys().any(|old| collection.passthrough.item(old).is_some()) {
+        collection.passthrough.copy_entries(&renames);
+        changes.push(Change::PutCollection(collection.clone()));
+        if let Some(live) = state.collections.iter_mut().find(|c| c.id == collection_id) {
+            live.passthrough.clone_from(&collection.passthrough);
+        }
+    }
+    state.write(changes);
+    state.groups.extend(groups);
+    state.requests.entry(collection_id).or_default().extend(requests);
+    expand_to(state, &parent_id, parent_is_collection);
     start_rename(state, target)
 }
 

@@ -404,3 +404,84 @@ fn bench_tree_view() {
         std::hint::black_box(crate::ui::sidebar::collections::view(&state));
     });
 }
+
+fn deep_folder(state: &mut AppState) -> String {
+    let folder = crate::domain::group::Group::new("a".into(), true, "Users".into(), 0);
+    let inner = crate::domain::group::Group::new(folder.id.clone(), false, "Admin".into(), 0);
+    for group in [&folder, &inner] {
+        storage::create_group(&state.db(), group).unwrap();
+    }
+    let request = state.requests.get_mut("a").unwrap().iter_mut().find(|r| r.id == "r2").unwrap();
+    request.group_id = Some(inner.id.clone());
+    request.examples.push(rustman_core::example::SavedExample {
+        id: "ex1".into(),
+        name: "ok".into(),
+        status: 200,
+        status_text: "OK".into(),
+        headers: Vec::new(),
+        body: "{}".into(),
+        saved_at: 0,
+    });
+    let request = request.clone();
+    storage::create_request(&state.db(), &request).unwrap();
+    let id = folder.id.clone();
+    state.groups.extend([folder, inner]);
+    id
+}
+
+fn all_ids(state: &AppState) -> Vec<String> {
+    let mut ids: Vec<String> = state.groups.iter().map(|g| g.id.clone()).collect();
+    for request in state.requests.values().flatten() {
+        ids.push(request.id.clone());
+        ids.extend(request.examples.iter().map(|e| e.id.clone()));
+    }
+    ids
+}
+
+#[test]
+fn a_duplicated_folder_shares_no_id_and_editing_it_leaves_the_original() {
+    let (mut state, dir) = app();
+    let folder = deep_folder(&mut state);
+    send(&mut state, side(SidebarMsg::DuplicateFolder(folder.clone())));
+    let ids = all_ids(&state);
+    let unique: std::collections::HashSet<&String> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "no id is shared");
+    let copy = state.groups.iter().find(|g| g.name == "Users copy" && g.parent_id == "a").expect("the copy").id.clone();
+    assert_eq!(state.groups.len(), 4);
+    let copied = state.requests["a"].iter().find(|r| r.name == "r2" && r.id != "r2").unwrap().clone();
+    let inner_copy = state.groups.iter().find(|g| g.parent_id == copy).unwrap();
+    assert_eq!(copied.group_id.as_deref(), Some(inner_copy.id.as_str()));
+    assert_eq!(copied.examples.len(), 1);
+    assert!(matches!(&state.sidebar.renaming, Some(r) if r.target.id() == copy), "the copy opens for renaming");
+    send(&mut state, side(SidebarMsg::RenameEdited("Users 2".into())));
+    send(&mut state, side(SidebarMsg::RenameFinished));
+
+    drop(state);
+    let reloaded = crate::app::boot::load(dir.path().to_path_buf());
+    let names: Vec<&str> = reloaded.groups.iter().map(|g| g.name.as_str()).collect();
+    assert!(names.contains(&"Users") && names.contains(&"Users 2"), "{names:?}");
+    assert_eq!(reloaded.requests["a"].iter().filter(|r| r.name == "r2").count(), 2);
+}
+
+#[test]
+fn a_duplicated_collection_is_a_new_collection_with_fresh_ids_and_its_own_git_file() {
+    let (mut state, _dir) = app();
+    deep_folder(&mut state);
+    send(&mut state, side(SidebarMsg::DuplicateCollection("a".into())));
+    let copy = state.collections.iter().find(|c| c.name == "a copy").expect("the copy").clone();
+    assert!(crate::domain::collection::is_valid_collection_id(&copy.id));
+    let ids = all_ids(&state);
+    let unique: std::collections::HashSet<&String> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "no id is shared");
+    assert_eq!(state.requests[&copy.id].len(), 2);
+
+    state.requests.get_mut(&copy.id).unwrap()[0].url = "https://changed.test".into();
+    assert!(state.requests["a"].iter().all(|r| r.url.is_empty()), "the original is untouched");
+
+    let repo = TempDir::new("duplicate-git");
+    crate::services::vcs::init(repo.path()).unwrap();
+    let trees: Vec<_> = state.collections.iter().map(|c| crate::app::tree::collection_from_state(&state, c)).collect();
+    crate::services::vcs::write_working_tree(repo.path(), &trees, "", "").unwrap();
+    assert!(repo.path().join(format!("{}.json", copy.id)).exists());
+    assert!(repo.path().join("a.json").exists());
+}

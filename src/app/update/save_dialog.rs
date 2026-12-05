@@ -28,6 +28,23 @@ pub(super) fn save(state: &mut AppState) -> Task<Message> {
     Task::none()
 }
 
+/// "Save as…": always asks, starting from where the tab is saved now, and
+/// saves a new request that the tab then points at.
+pub(super) fn save_as(state: &mut AppState) -> Task<Message> {
+    state.chrome.open_menu = None;
+    let tab = state.tabs.active_tab();
+    let tab_id = tab.id.clone();
+    let parent = current_placement(state, &tab_id).map(|(_, p)| p.group_id.unwrap_or(p.collection_id));
+    let name = if tab.url.is_empty() || tab.saved_as.is_some() { tab.title.clone() } else { tab.url.clone() };
+    state.save_dialog = Some(SaveDialog {
+        tab_id,
+        name,
+        new_collection: (parent.is_none() && state.collections.is_empty()).then(String::new),
+        parent,
+    });
+    Task::none()
+}
+
 pub(super) fn handle(state: &mut AppState, msg: SaveDialogMsg) -> Task<Message> {
     if let SaveDialogMsg::Confirm = msg {
         return confirm(state);

@@ -7,8 +7,8 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 6 / 9 phases done (Track E1 complete; Track E2 in progress)
-Next: E7.
+Overall: 7 / 9 phases done (Track E1 complete; Track E2 in progress)
+Next: E8.
 
 ## Progress dashboard
 
@@ -29,7 +29,7 @@ All Track E1 commits are on `dev`, not yet merged to `master`.
 | Phase | Name | Status | Blocks other work | Depends on | Commit |
 |---|---|---|---|---|---|
 | E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | |
-| E7 | Duplicate folder and collection, "Save as" | NOT STARTED | none | G1 | |
+| E7 | Duplicate folder and collection, "Save as" | DONE | none | G1 | |
 | E8 | Filter box over the collections tree | NOT STARTED | none | G1 | |
 | E9 | Cookie manager | NOT STARTED | none | G1, G3 | |
 
@@ -185,16 +185,16 @@ Exit criteria:
 
 ## Phase E7: Duplicate folder and collection, "Save as"
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 1 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 1 day
 
-- [ ] E7.1 Deep copy with new ids for folders, requests, examples, scripts, auth and variables (`<name> copy`, numbered); reuse `SavedRequest::duplicate_in`.
-- [ ] E7.2 "Duplicate" in the folder and collection menus.
-- [ ] E7.3 "Save as…" in the request tab: opens `SaveDialog` and saves a copy; the tab then points at the copy.
-- [ ] E7.4 Tests: copied tree has no shared ids; git store writes the new collection as its own file.
-- [ ] E7.5 `CHANGELOG.md`.
+- [x] E7.1 Deep copy with new ids for folders, requests, examples, scripts, auth and variables (`<name> copy`, numbered); reuse `SavedRequest::duplicate_in`. Landed as `app::tree::with_fresh_ids` / `remint_group`, lifted from the import-as-copy path (`import/clash.rs`), which now uses them too; passthrough entries are copied for a folder copy (`Passthrough::copy_entries`) and moved for a collection copy.
+- [x] E7.2 "Duplicate" in the folder and collection menus.
+- [x] E7.3 "Save as…" in the request tab: opens `SaveDialog` and saves a copy; the tab then points at the copy.
+- [x] E7.4 Tests: copied tree has no shared ids; git store writes the new collection as its own file.
+- [x] E7.5 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] Editing the copy never changes the original.
+- [x] Editing the copy never changes the original.
 
 ## Phase E8: Collections filter
 
@@ -238,6 +238,8 @@ Recorded so they are not mistaken for gaps later.
 | E6 | `disabled: BTreeSet<String>` (E6.1) | `disabled: HashMap<String, String>` beside `variables` | `variables` keeps meaning "what resolves", so every resolution path, `pm.environment` and the undefined warnings skip a disabled variable with no change of their own |
 | E6 | Secret values follow the "Include secrets" switch (E6.5) | Environment menu has **Export…** (secret values blanked, placeholders kept) and **Export with secrets…** | Environment export has no dialog to host the switch |
 | E6 | Not planned | Postman environment import no longer warns about disabled or secret variables | Both are now kept |
+| E7 | Copy sits next to the original (implied by E7.1) | A folder copy is the last folder of its parent; a collection copy is the last collection | Same ordering rule as a new folder or collection |
+| E7 | Not planned | Save as starts from the tab's current folder or collection, and keeps the name | The Save dialog otherwise guesses nothing; for a copy, the current place is the likely target |
 | E5 | Esc clears the filter (E5.2) | Esc clears through the global Escape handler while the History panel is shown | The text input has no Esc hook of its own |
 
 ## Verification
@@ -252,7 +254,7 @@ Recorded so they are not mistaken for gaps later.
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | passed |
 | History delete and save work | Tests E5.5 | passed |
 | Disabled env variables never sent | `a_switched_off_variable_never_resolves_and_keeps_its_flags_through_a_rename_and_restart`, `a_disabled_variable_resolves_as_absent_and_keeps_its_value` | passed |
-| Duplicates share no ids | Test E7.4 | not checked |
+| Duplicates share no ids | `a_duplicated_folder_shares_no_id_and_editing_it_leaves_the_original`, `a_duplicated_collection_is_a_new_collection_with_fresh_ids_and_its_own_git_file`, `save_as_writes_a_copy_and_the_tab_moves_to_it` | passed |
 | Cookie edits apply | Test E9.5 | not checked |
 
 Known environment failures (fail on `dev` before and after Track E1, unrelated to this plan):

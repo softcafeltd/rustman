@@ -168,6 +168,8 @@ pub enum SidebarMsg {
         id: String,
         collection_id: String,
     },
+    DuplicateCollection(String),
+    DuplicateFolder(String),
     RenameStarted(crate::state::sidebar::RenameTarget),
     /// The open rename field's text changed; applied immediately.
     RenameEdited(String),
@@ -387,6 +389,8 @@ pub enum RequestMsg {
     Undo,
     Redo,
     SaveRequest,
+    /// Save the tab as a new request, picked in the Save dialog.
+    SaveRequestAs,
     ImportCurl(String),
     ImportHttpie(String),
     /// A command parsed off the UI thread (clipboard/file import, or a large

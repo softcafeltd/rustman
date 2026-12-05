@@ -249,6 +249,9 @@ fn actions_menu(open: bool, t: &Tokens) -> Element<'_, Message> {
         menu::panel(
             t,
             vec![
+                Item::new("Save as…", Message::Request(RequestMsg::SaveRequestAs))
+                    .icon(icons::copy())
+                    .into(),
                 Item::new("Import cURL / HTTPie…", Message::Request(RequestMsg::OpenImportDialog))
                     .icon(icons::import())
                     .shortcut(shortcut("I"))

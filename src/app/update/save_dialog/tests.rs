@@ -122,3 +122,30 @@ fn a_saved_tab_saves_in_place_keeping_its_folder_and_order() {
     assert_eq!(saved[0].url, "https://api.example.com/users?page=2");
     assert!(state.sidebar.expanded.contains(&folder_id));
 }
+
+#[test]
+fn save_as_writes_a_copy_and_the_tab_moves_to_it() {
+    let (mut state, _dir) = app();
+    new_tab_with_url(&mut state, "https://api.example.com/users");
+    send(&mut state, Message::Request(RequestMsg::SaveRequest));
+    dialog(&mut state, SaveDialogMsg::NameChanged("Users".into()));
+    dialog(&mut state, SaveDialogMsg::ParentSelected("api".into()));
+    dialog(&mut state, SaveDialogMsg::Confirm);
+    let original = state.tabs.active_tab().saved_as.clone().unwrap().1;
+
+    send(&mut state, Message::Request(RequestMsg::SaveRequestAs));
+    let opened = state.save_dialog.clone().expect("save as always asks");
+    assert_eq!((opened.name.as_str(), opened.parent.as_deref()), ("Users", Some("api")), "starts from where the tab is saved");
+    dialog(&mut state, SaveDialogMsg::NameChanged("Users v2".into()));
+    dialog(&mut state, SaveDialogMsg::ParentSelected("other".into()));
+    dialog(&mut state, SaveDialogMsg::Confirm);
+    let (collection, copy) = state.tabs.active_tab().saved_as.clone().unwrap();
+    assert_eq!(collection, "other");
+    assert_ne!(copy, original);
+
+    send(&mut state, Message::Request(RequestMsg::UrlChanged("https://api.example.com/v2/users".into())));
+    send(&mut state, Message::Request(RequestMsg::SaveRequest));
+    let stored = storage::get_requests(&state.db(), "api").unwrap();
+    assert_eq!((stored.len(), stored[0].url.as_str()), (1, "https://api.example.com/users"), "the original never changes");
+    assert_eq!(saved_in(&state, "other"), [("Users v2".to_owned(), None)]);
+}

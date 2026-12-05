@@ -3,11 +3,9 @@
 //! collections only ever come in as a copy, so nothing here is overwritten
 //! unasked.
 
-use std::collections::HashMap;
-
 use crate::app::AppState;
-use crate::app::tree::{insert_collection, root_collection_of};
-use crate::domain::group::{ImportedCollection, ImportedGroup};
+use crate::app::tree::{insert_collection, root_collection_of, with_fresh_ids};
+use crate::domain::group::ImportedCollection;
 use crate::message::ClashChoice;
 use crate::state::sidebar::{Clash, ImportClash};
 
@@ -76,48 +74,12 @@ fn clash(state: &AppState, imported: &ImportedCollection) -> Option<Clash> {
 
 /// `imported` with fresh ids throughout, links between them kept, and
 /// " copy" after its name when that name is taken.
-fn as_copy(state: &AppState, mut imported: ImportedCollection) -> ImportedCollection {
-    let id = fresh();
-    if state.collections.iter().any(|c| c.name == imported.collection.name) {
-        imported.collection.name.push_str(" copy");
+fn as_copy(state: &AppState, imported: ImportedCollection) -> ImportedCollection {
+    let mut copy = with_fresh_ids(imported);
+    if state.collections.iter().any(|c| c.name == copy.collection.name) {
+        copy.collection.name.push_str(" copy");
     }
-    imported.collection.id.clone_from(&id);
-    let mut renames = HashMap::new();
-    for request in &mut imported.requests {
-        renames.insert(std::mem::replace(&mut request.id, fresh()), request.id.clone());
-        request.collection_id.clone_from(&id);
-        request.group_id = None;
-    }
-    for group in &mut imported.groups {
-        remint(group, &id, true, &id, &mut renames);
-    }
-    imported.collection.passthrough.rekey(&renames);
-    imported
-}
-
-fn remint(
-    group: &mut ImportedGroup,
-    parent_id: &str,
-    parent_is_collection: bool,
-    collection_id: &str,
-    renames: &mut HashMap<String, String>,
-) {
-    renames.insert(std::mem::replace(&mut group.id, fresh()), group.id.clone());
-    parent_id.clone_into(&mut group.parent_id);
-    group.parent_is_collection = parent_is_collection;
-    for request in &mut group.requests {
-        renames.insert(std::mem::replace(&mut request.id, fresh()), request.id.clone());
-        collection_id.clone_into(&mut request.collection_id);
-        request.group_id = Some(group.id.clone());
-    }
-    let id = group.id.clone();
-    for child in &mut group.groups {
-        remint(child, &id, false, collection_id, renames);
-    }
-}
-
-fn fresh() -> String {
-    uuid::Uuid::new_v4().to_string()
+    copy
 }
 
 #[cfg(test)]

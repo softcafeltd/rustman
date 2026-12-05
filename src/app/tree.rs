@@ -9,7 +9,7 @@ use rustman_core::store::Change;
 
 use crate::app::AppState;
 use crate::domain::collection::{Collection, SavedRequest};
-use crate::domain::group::{Group, ImportedCollection};
+use crate::domain::group::{Group, ImportedCollection, ImportedGroup};
 
 /// The root collection owning `group_id`, walking parent links until a group
 /// with `parent_is_collection` is found.
@@ -101,6 +101,66 @@ pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
     state.groups.retain(|g| !old_group_ids.contains(&g.id));
     state.groups.extend(groups);
     state.requests.insert(col.id.clone(), requests);
+}
+
+/// `imported` under a fresh id, with fresh ids for every folder, request,
+/// example and variable in it, the links between them kept and passthrough
+/// entries following their items.
+pub fn with_fresh_ids(mut imported: ImportedCollection) -> ImportedCollection {
+    let id = fresh_id();
+    imported.collection.id.clone_from(&id);
+    for variable in &mut imported.collection.variables {
+        variable.id = fresh_id();
+    }
+    let mut renames = HashMap::new();
+    for request in &mut imported.requests {
+        remint_request(request, &id, None, &mut renames);
+    }
+    for group in &mut imported.groups {
+        remint_group(group, &id, true, &id, &mut renames);
+    }
+    imported.collection.passthrough.rekey(&renames);
+    imported
+}
+
+/// Gives `group` and everything under it fresh ids, places it under
+/// `parent_id` in `collection_id`, and records each original id against
+/// its new one in `renames`.
+pub fn remint_group(
+    group: &mut ImportedGroup,
+    parent_id: &str,
+    parent_is_collection: bool,
+    collection_id: &str,
+    renames: &mut HashMap<String, String>,
+) {
+    renames.insert(std::mem::replace(&mut group.id, fresh_id()), group.id.clone());
+    parent_id.clone_into(&mut group.parent_id);
+    group.parent_is_collection = parent_is_collection;
+    for request in &mut group.requests {
+        remint_request(request, collection_id, Some(group.id.clone()), renames);
+    }
+    let id = group.id.clone();
+    for child in &mut group.groups {
+        remint_group(child, &id, false, collection_id, renames);
+    }
+}
+
+fn remint_request(
+    request: &mut SavedRequest,
+    collection_id: &str,
+    group_id: Option<String>,
+    renames: &mut HashMap<String, String>,
+) {
+    renames.insert(std::mem::replace(&mut request.id, fresh_id()), request.id.clone());
+    collection_id.clone_into(&mut request.collection_id);
+    request.group_id = group_id;
+    for example in &mut request.examples {
+        example.id = fresh_id();
+    }
+}
+
+fn fresh_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// All ids of groups that live anywhere under `collection_id` (for cascade

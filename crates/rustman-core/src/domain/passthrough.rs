@@ -31,6 +31,16 @@ impl Passthrough {
         self.items.get(id)
     }
 
+    /// Gives each copy in `renames` (original id to copy id) its own entry,
+    /// leaving the originals'. For a copy that stays beside its original.
+    pub fn copy_entries(&mut self, renames: &HashMap<String, String>) {
+        for (old, new) in renames {
+            if let Some(entry) = self.items.get(old).cloned() {
+                self.items.insert(new.clone(), entry);
+            }
+        }
+    }
+
     /// Moves entries to new ids after a copy gave its requests and folders
     /// fresh ones. Entries for ids not in `renames` stay as they are.
     pub fn rekey(&mut self, renames: &HashMap<String, String>) {
@@ -70,6 +80,15 @@ mod tests {
         assert!(passthrough.item("old").is_none());
         assert!(passthrough.item("new").is_some());
         assert!(passthrough.item("kept").is_some());
+    }
+
+    #[test]
+    fn copied_entries_leave_the_originals_in_place() {
+        let mut passthrough = Passthrough::default();
+        passthrough.items.insert("old".into(), entry(json!({"event": []})));
+        passthrough.copy_entries(&HashMap::from([("old".to_owned(), "new".to_owned()), ("gone".to_owned(), "x".to_owned())]));
+        assert_eq!(passthrough.item("old"), passthrough.item("new"));
+        assert!(passthrough.item("old").is_some() && passthrough.item("x").is_none());
     }
 
     #[test]
