@@ -1,0 +1,724 @@
+# Plan: Rustman for advanced users
+
+> Living document. Update the status of each phase as work lands. Legal status values: `NOT STARTED` / `IN PROGRESS` / `BLOCKED` / `IN REVIEW` / `DONE`.
+> A phase cannot be marked `DONE` until every exit-criteria box in it is ticked.
+> Task IDs are stable once published; do not renumber. Cite them in commits (`TA2.4`, `MK1.3`).
+> To resume: read the dashboard, take the next unblocked phase in the order below.
+
+Location: `docs/plan/advanced-users.md`.
+
+Last updated: 2026-12-05
+Overall: 0 / 34 phases done
+Next: G1 (approval), then TA1.
+
+## Progress dashboard
+
+Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. Each phase lands as its own commit on `dev`.
+
+### Track TA: Test automation (first)
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | NOT STARTED | FL1 | G1 |
+| TA2 | `pm.sendRequest` | NOT STARTED | none | G1 |
+| TA3 | JSON Schema and OpenAPI contract checks | NOT STARTED | MK4 | G1, G2 |
+| TA4 | Snapshot baselines and regression diff | NOT STARTED | none | G1, G3 |
+| TA5 | Reports: JUnit, HTML, JSON to file | NOT STARTED | PF4, FL3 | G1 |
+| TA6 | Runner robustness: retries, rerun failed, saved run results | NOT STARTED | none | G1, G3 |
+
+### Track PF: Performance
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| PF1 | Timing waterfall (DNS, connect, TLS, TTFB, download) | NOT STARTED | PF2 | G1 |
+| PF2 | Load engine in `rustman-core` | NOT STARTED | PF3, PF4 | PF1 |
+| PF3 | Load panel in the app with live charts | NOT STARTED | none | PF2 |
+| PF4 | `rustman-cli load` with thresholds | NOT STARTED | none | PF2, TA5 |
+
+### Track SV: Secrets vault and safety
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| SV1 | Secrets encrypted at rest, key in OS keyring | NOT STARTED | CP2 | G1, G2, G3, G4 |
+| SV2 | Protected environments | NOT STARTED | none | G1 |
+| SV3 | Secret hygiene: redaction and leak warnings | NOT STARTED | none | SV1 |
+
+### Track MK: Local mock server
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| MK1 | `rustman-serve` crate and mock engine | NOT STARTED | MK2-MK4, CP1 | G1, G2 |
+| MK2 | Dynamic responses: templates and request echo | NOT STARTED | none | MK1 |
+| MK3 | Mocks panel in the app, `rustman-cli mock` | NOT STARTED | none | MK1 |
+| MK4 | Mock from OpenAPI schemas | NOT STARTED | none | MK1, TA3 |
+
+### Track CP: Traffic capture proxy
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | NOT STARTED | CP2, CP3 | MK1 |
+| CP2 | HTTPS interception with a local root CA | NOT STARTED | CP4 | CP1, SV1, G4 |
+| CP3 | Capture inspector: replay, edit, save, HAR | NOT STARTED | CP4 | CP1, PE4 |
+| CP4 | Breakpoints and rewrite rules | NOT STARTED | none | CP3 |
+
+### Track FL: Request flows (new concept)
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| FL1 | Flow model, storage and engine | NOT STARTED | FL2, FL3 | TA1, G3 |
+| FL2 | Flow canvas editor with live run | NOT STARTED | none | FL1 |
+| FL3 | `rustman-cli flow` | NOT STARTED | none | FL1, TA5 |
+
+### Track PE: Power editing
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| PE1 | Workspace find and replace | NOT STARTED | none | G1 |
+| PE2 | Multi-select and bulk actions in the tree | NOT STARTED | none | G1 |
+| PE3 | Compare across environments; variable matrix | NOT STARTED | none | G1 |
+| PE4 | HAR import and export | NOT STARTED | CP3 | G1 |
+
+### Track PR: Protocols
+
+| Phase | Name | Status | Blocks | Depends on |
+|---|---|---|---|---|
+| PR0 | Explicit request protocol field | NOT STARTED | PR1-PR5 | G1, G3 |
+| PR1 | Server-Sent Events stream view | NOT STARTED | none | PR0 |
+| PR2 | Socket.IO | NOT STARTED | none | PR0 |
+| PR3 | MQTT | NOT STARTED | none | PR0, G2 |
+| PR4 | gRPC unary (proto files and reflection) | NOT STARTED | PR5 | PR0, G2 |
+| PR5 | gRPC streaming (server, client, bidi) | NOT STARTED | none | PR4 |
+
+### Gates
+
+| Gate | Condition | Status |
+|---|---|---|
+| G1 | Plan approved by maintainer | not met |
+| G2 | `cargo deny check` passes after each new dependency (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | not met |
+| G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | not met |
+| G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
+
+### Cross-track dependencies
+
+| From | To | Why |
+|---|---|---|
+| TA1 | FL1 | Flow engine reuses next-request semantics and loop guard |
+| TA3 | MK4 | Schema handling (OpenAPI `$ref` resolution) shared |
+| TA5 | PF4, FL3 | One report writer for runs, load and flows |
+| PF1 | PF2 | Load metrics read per-request timings |
+| MK1 | CP1 | Shared listener, request log and shutdown in `rustman-serve` |
+| SV1 | CP2 | CA private key encrypted with the vault key |
+| PE4 | CP3 | HAR export of captures uses `rustman-formats::har` |
+
+## Context
+
+Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done) and the deep Postman features (`docs/plan/offline-postman.md`). Advanced users (backend developers, QA automation, SRE/perf, security testers) still leave the app for: scripted flow control, contract testing, CI reports, load testing, mocking a backend, inspecting real traffic, chaining requests visually, bulk edits, and non-HTTP protocols. The goal is a single offline-first tool that covers the whole API lifecycle: design check, mock, debug, capture, test, load, automate in CI. Constraints stay: no outside hosts, no telemetry, listeners on localhost only, `--no-default-features` must compile, parsers never panic (`panic = "abort"`).
+
+### Audit findings
+
+- Flow control is stubbed: `pm.execution.setNextRequest`, `skipRequest`, `postman.setNextRequest` call `unsupported` (`crates/rustman-js/src/prelude.js:715-716`, `:730`). `Batch::run_step` runs requests strictly in order (`crates/rustman-core/src/batch.rs:59-130`).
+- `pm.sendRequest` fails with "not available offline" (`crates/rustman-js/src/prelude.js:708-711`). `ScriptHost::run` is synchronous with no fetch port (`crates/rustman-core/src/script.rs:115-117`).
+- `pm.response.to.have.jsonSchema` fails (`crates/rustman-js/src/prelude.js:610-611`). No-code checks have 8 ops, none for schemas (`crates/rustman-core/src/checks.rs:81-103`).
+- CLI output is table or `--json` to stdout only (`crates/rustman-cli/src/report.rs:9-53`, flags `crates/rustman-cli/src/args.rs:14-31`): no JUnit for CI, no file output.
+- No retries, no persisted run results: `RunnerState` lives in memory (`src/state/runner.rs:10-23`).
+- Timing is one number: `Execution.duration` (`crates/rustman-core/src/run.rs:128-131`), `HttpResponse.duration_ms`. No DNS/connect/TLS/TTFB split.
+- No load testing anywhere. `Runner` is already `Clone` over a shared reqwest `Client` (`crates/rustman-core/src/run.rs:135`, `crates/rustman-http/src/transport.rs:19`), so concurrency is cheap.
+- Secrets are plaintext in SQLite by decision D10 (`docs/plan/offline-postman.md:87`), file mode 0600 on Unix only (`crates/rustman-store/src/schema.rs:27-49`); on Windows nothing restricts them. `rustman_core::secrets` already knows which fields are secrets (`crates/rustman-core/src/secrets.rs:12-99`).
+- No environment safety: nothing stops a runner pass against production.
+- Saved examples exist (`crates/rustman-core/src/example.rs:22-30`) but nothing serves them.
+- `hyper` 1.9 is already in the lockfile through reqwest (`Cargo.lock:2298`): a server needs its `server` feature, not a new HTTP stack.
+- `tests/offline_guard.rs:4-13` allows `127.0.0.1` and `localhost`, so local listeners pass the guard.
+- WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
+- `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
+- No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`.
+
+## Decisions log
+
+| # | Decision | Rationale | Status |
+|---|---|---|---|
+| 1 | All 8 areas in scope; order TA, PF1, SV, MK, CP, PF2-4, FL, PE, PR | Maintainer choice: test automation first | AGREED (2026-12-05) |
+| 2 | Listeners (mock, proxy) bind `127.0.0.1` only, off by default, started by the user | Maintainer choice; keeps offline policy | AGREED (2026-12-05) |
+| 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
+| 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
+| 5 | Load testing in app and CLI, engine shared in `rustman-core` | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05) |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | PROPOSED |
+| 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
+| 8 | `pm.sendRequest` uses a synchronous `ScriptFetch` port passed to `ScriptHost::run`; the app implements it with `Handle::block_on` over the shared `ReqwestTransport`; max 20 calls per script, inside the 15 s deadline | Scripts run on blocking threads already; no async inside boa | PROPOSED |
+| 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | PROPOSED |
+| 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | PROPOSED |
+| 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | PROPOSED |
+| 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect/TLS as `None` | No fork of reqwest; honest about pooling | PROPOSED |
+| 13 | Load engine uses a fixed log-bucket histogram in core (no dep), 1 % relative error | Small, deterministic, testable | PROPOSED |
+| 14 | Keyring unavailable (headless Linux without Secret Service): secrets stay plaintext, a persistent warning shows, setting "Require vault" refuses to start instead | Never lose data; user chooses strictness | PROPOSED |
+| 15 | Vault migration copies `rustman.db` to `rustman.db.pre-vault` before encrypting in one savepoint | Recoverable if the keyring entry is lost mid-migration | PROPOSED |
+| 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
+| 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | PROPOSED |
+| 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
+| 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | PROPOSED |
+| 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | PROPOSED |
+| 21 | Socket.IO implemented over the existing tokio-tungstenite client (Engine.IO v4 framing in `rustman-http`), no new crate | Protocol is small; avoids a dependency | PROPOSED |
+| 22 | `.proto` parsing with `protox` (pure Rust), no `protoc` binary needed | Build and runtime stay self-contained | PROPOSED |
+
+---
+
+## Phase TA1: Flow control in scripts
+
+Status: NOT STARTED · Blocks: FL1 · Depends on: G1 · Est: 2 days
+
+### 1. Backend architecture
+- [ ] TA1.1 `rustman-core::script::Effect`: add `NextRequest(Option<String>)` and `SkipRequest`.
+- [ ] TA1.2 `prelude.js`: implement `pm.execution.setNextRequest`, `pm.execution.skipRequest`, `postman.setNextRequest` as effects; remove their `unsupported` calls.
+- [ ] TA1.3 `ScriptsOutcome` carries `next: Option<Next>` (`Default`, `Jump(String)`, `Stop`) and `skipped: bool`. `skipRequest` in pre-request means no send, outcome marked skipped.
+- [ ] TA1.4 New `batch::Plan` iterator: walks an ordered request list, resolves `Jump` by name then id within the run's list, stops on `Stop`, errors after `10 × len` steps (decision 9). Used by `rustman-cli run` (`crates/rustman-cli/src/main.rs`) and the app runner (`src/app/update/runner.rs`).
+- [ ] TA1.5 Data-driven passes: a jump never crosses into the next iteration; each iteration restarts at the first request.
+
+### 2. Database schema and migrations
+- None.
+
+### 3. Frontend integration
+- [ ] TA1.6 Runner list shows jumped-to rows in order of execution, skipped rows greyed with "Skipped by script", a "Stopped by script" footer.
+- [ ] TA1.7 Single-tab send: `setNextRequest` is ignored with a console note "applies in the runner only" (Postman behaviour).
+- [ ] TA1.8 Script help and snippets (`crates/rustman-core/src/script_snippets.rs`) gain the three calls; `docs/scripting.html` updated.
+
+Exit criteria:
+- [ ] A collection A,B,C where A sets next to C runs A,C; with `null` runs A only; a self-loop stops with the guard error.
+- [ ] `skipRequest` in pre-request sends nothing and reports skipped, in app and CLI.
+- [ ] Unit tests for `Plan`; JS tests for the three calls; workspace tests and `--no-default-features` tests pass.
+
+## Phase TA2: `pm.sendRequest`
+
+Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 3 days
+
+### 1. Backend architecture
+- [ ] TA2.1 Core port `ScriptFetch { fn fetch(&self, request: FetchRequest) -> Result<ScriptResponse, String> }`; `FetchRequest` from a URL string or `{url, method, header, body}` (Postman shapes: raw, urlencoded, formdata text).
+- [ ] TA2.2 `ScriptHost::run` gains `fetch: &dyn ScriptFetch`; `DisabledHost` and tests pass a `NoFetch` that errors.
+- [ ] TA2.3 `rustman-js`: native `__fetch` bound per run; `pm.sendRequest(req, cb)` calls it synchronously and invokes `cb(err, res)` with a response object that supports `.json()`, `.text()`, `.code`, `.status`, `.headers`, `.responseTime`; counter limits 20 calls (decision 8); counts against the 15 s deadline.
+- [ ] TA2.4 App fetch: `TransportFetch { runner, handle }` uses `tokio::runtime::Handle::block_on` from the blocking script thread, same client, TLS, proxy and cookie jar as normal sends; body capped by `SendOptions::body_limit`.
+- [ ] TA2.5 CLI wires the same `TransportFetch`.
+- [ ] TA2.6 Sub-requests are listed in the parent's console as `→ GET url 200 (35 ms)`; not written to history.
+
+### 2. Database schema and migrations
+- None.
+
+### 3. Frontend integration
+- [ ] TA2.7 Console view shows sub-requests; script help gets a `pm.sendRequest` token-refresh example.
+
+Exit criteria:
+- [ ] A pre-request script fetches a token from a local test server and the main request sends it (integration test with the one-shot server in `crates/rustman-http/tests/wire.rs` style).
+- [ ] The 21st call fails with a clear error; a fetch that would pass the deadline is cut off.
+- [ ] Without `js-scripts` everything compiles and tests pass.
+
+## Phase TA3: JSON Schema and OpenAPI contract checks
+
+Status: NOT STARTED · Blocks: MK4 · Depends on: G1, G2 · Est: 4 days
+
+### 1. Backend architecture
+- [ ] TA3.1 Add `jsonschema` (default features off, decision 10) to `rustman-core`; G2.
+- [ ] TA3.2 `core::schema::validate(schema: &Value, instance: &Value) -> Vec<SchemaError { path, message }>`; local `$ref` and `$defs` only; remote ref is one error, never a fetch; never panics on any input (fuzz test seeded like `crates/rustman-core/tests/fuzz_template.rs`).
+- [ ] TA3.3 `pm.response.to.have.jsonSchema(schema)` and `tv4.validate`/`ajv`-compatible minimal shim: `pm.expect(...).to.have.jsonSchema`.
+- [ ] TA3.4 No-code check op `MatchesSchema` with the schema text as expected value (`crates/rustman-core/src/checks.rs`).
+- [ ] TA3.5 Contract link: a collection may reference an imported OpenAPI document (stored as text in a new `api_specs` table). `core::contract::check(spec, method, path, response)` finds the operation by path template, validates status is declared, `Content-Type` matches, body matches the schema (OpenAPI 3.0 schema converted to JSON Schema: `nullable`, `example`, `discriminator` ignored).
+- [ ] TA3.6 Contract results become test results named `contract: <reason>`, in app, runner and CLI (`--contract` flag defaults on when a spec is linked).
+
+### 2. Database schema and migrations
+- [ ] TA3.7 Migration 9 `api_specs`: `id TEXT PK, collection_id TEXT REFERENCES collections(id) ON DELETE CASCADE, name TEXT, format TEXT CHECK(format IN ('openapi3','swagger2')), source TEXT NOT NULL, imported_at INTEGER`; index on `collection_id`.
+- [ ] TA3.8 Git store writes `specs/<id>.yaml|json` beside the collection file; same id validation as collections.
+
+### 3. Frontend integration
+- [ ] TA3.9 Collection menu "API spec…": attach (file picker), replace, detach; OpenAPI import offers "keep spec for contract checks" (default on).
+- [ ] TA3.10 Tests view groups contract failures with the JSON pointer of the failing field.
+
+Exit criteria:
+- [ ] Schema validation fuzz test passes; draft 2020-12 test suite subset passes.
+- [ ] A response missing a required field fails the contract check in app, runner and CLI.
+- [ ] Remote `$ref` gives an error, no network call (wire test with no listener).
+- [ ] G2 met for `jsonschema`.
+
+## Phase TA4: Snapshot baselines and regression diff
+
+Status: NOT STARTED · Blocks: none · Depends on: G1, G3 · Est: 3 days
+
+### 1. Backend architecture
+- [ ] TA4.1 `core::baseline`: `Snapshot { request_id, status, headers: kept subset, body_normalized, content_type }`; normalization: JSON pretty with sorted keys, values at ignore JSONPaths replaced by `"<ignored>"` (reuse `crates/rustman-core/src/json_path.rs`).
+- [ ] TA4.2 `Collection.baseline_rules { ignore_paths: Vec<String>, ignore_headers: Vec<String>, compare_headers: bool }` (`skip_serializing_if` default, G3).
+- [ ] TA4.3 `compare(snapshot, response, rules) -> BaselineResult { status_changed, header_diffs, body_diff }` reusing `crates/rustman-core/src/diff.rs`; a mismatch is a failed test `baseline`.
+- [ ] TA4.4 CLI: `--baseline record|check` (record overwrites; check fails on mismatch); `--baseline-env` keys baselines by environment.
+
+### 2. Database schema and migrations
+- [ ] TA4.5 Migration 10 `baselines`: `request_id TEXT, env_id TEXT NOT NULL DEFAULT '', recorded_at INTEGER, snapshot_json TEXT, PRIMARY KEY(request_id, env_id)`, FK to requests ON DELETE CASCADE. Never in git (decision 11).
+
+### 3. Frontend integration
+- [ ] TA4.6 Runner toolbar: "Record baseline" / "Compare with baseline"; row badge `=` or `≠`; detail pane shows the diff with the existing diff view (`src/ui/response/diff.rs`); "Accept new" per row updates the baseline.
+- [ ] TA4.7 Collection settings: ignore paths and headers editor.
+
+Exit criteria:
+- [ ] Record then check with an unchanged server passes; a changed field fails; an ignored field changing passes.
+- [ ] Golden fixture for a collection with `baseline_rules` reviewed (G3).
+
+## Phase TA5: Reports
+
+Status: NOT STARTED · Blocks: PF4, FL3 · Depends on: G1 · Est: 2 days
+
+### 1. Backend architecture
+- [ ] TA5.1 `rustman-formats::report`: `junit(outcomes) -> String` (one `testsuite` per collection, `testcase` per request, failures per test name, `system-out` with URL and status), `html(outcomes) -> String` self-contained (inline CSS, no outside host, escapes every value), JSON reuses `batch::Report`.
+- [ ] TA5.2 CLI `--reporter table|json|junit|html` (repeatable) and `--out <FILE>` per reporter (`--reporter junit --out results.xml`); table stays on stdout.
+- [ ] TA5.3 Secrets in reports: header values in `CREDENTIAL_HEADERS` masked.
+
+### 2. Database schema and migrations
+- None.
+
+### 3. Frontend integration
+- [ ] TA5.4 Runner "Export report" menu: JUnit, HTML, JSON via save dialog.
+- [ ] TA5.5 `docs/github-action.md` example using `--reporter junit`.
+
+Exit criteria:
+- [ ] JUnit validates against the common Jenkins/GitHub schema (fixture test); HTML escapes a `<script>` in a response name.
+- [ ] Offline guard passes (no CDN in HTML).
+
+## Phase TA6: Runner robustness
+
+Status: NOT STARTED · Blocks: none · Depends on: G1, G3 · Est: 3 days
+
+### 1. Backend architecture
+- [ ] TA6.1 `SavedRequest.retry: Option<Retry { count: u8 (max 10), delay_ms, backoff: Fixed|Exponential, on: { network, status_5xx, status_429 } }>`; honours `Retry-After` up to 60 s; scripts run once per final attempt.
+- [ ] TA6.2 Run results persisted: `runs` and `run_items` tables; keep last 50 runs per collection.
+- [ ] TA6.3 "Rerun failed": builds a run from the failed items of a stored run, same environment and data row.
+
+### 2. Database schema and migrations
+- [ ] TA6.4 Migration 11 `runs(id TEXT PK, collection_id TEXT, env_id TEXT, started_at INTEGER, finished_at INTEGER, summary_json TEXT)`, `run_items(run_id TEXT REFERENCES runs ON DELETE CASCADE, seq INTEGER, request_id TEXT, iteration INTEGER, outcome_json TEXT, PRIMARY KEY(run_id, seq))`, index `runs(collection_id, started_at DESC)`; trim to 50 in the same savepoint.
+
+### 3. Frontend integration
+- [ ] TA6.5 Request Settings: Retry section. Runner: "Past runs" list, open one, "Rerun failed", attempts shown per row (`2/3`).
+
+Exit criteria:
+- [ ] Wire test: 503, 503, 200 with retry 3 passes in 3 attempts; `Retry-After: 1` waits 1 s.
+- [ ] Past runs survive a restart; trimming keeps 50.
+- [ ] Goldens with `retry` reviewed (G3).
+
+---
+
+## Phase PF1: Timing waterfall
+
+Status: NOT STARTED · Blocks: PF2 · Depends on: G1 · Est: 3 days
+
+### 1. Backend architecture
+- [ ] PF1.1 `run::Timings { dns, connect, tls, ttfb, download, total: Duration; dns/connect/tls: Option }` on `Response` and `HttpResponse` (`#[serde(default, skip_serializing_if)]`).
+- [ ] PF1.2 `rustman-http`: timing resolver wrapping the default resolver via `ClientBuilder::dns_resolver`; `connector_layer` measuring TCP connect and TLS handshake; values passed per request through a request extension keyed by a per-send id (decision 12).
+- [ ] PF1.3 TTFB = send start to response headers; download = headers to last body byte; redirects: timings of the final hop plus sum of hops.
+
+### 2. Database schema and migrations
+- None (history keeps `duration_ms`; timings are not persisted).
+
+### 3. Frontend integration
+- [ ] PF1.4 Response status bar time chip opens a waterfall popover (bars per phase, "connection reused" note).
+- [ ] PF1.5 `pm.response.timings` exposed to scripts (read only).
+
+Exit criteria:
+- [ ] Wire test: first request has connect timings, second on the same connection reports reused.
+- [ ] TLS timing present against a local rustls test server.
+
+## Phase PF2: Load engine
+
+Status: NOT STARTED · Blocks: PF3, PF4 · Depends on: PF1 · Est: 5 days
+
+### 1. Backend architecture
+- [ ] PF2.1 `core::load`: `LoadPlan { requests: Vec<SavedRequest> (request, folder or collection), profile, think_time, scripts: bool, env }`; `Profile::Constant { vus, duration } | Ramp { stages: Vec<(vus, duration)> } | Rate { rps, duration, max_vus }`.
+- [ ] PF2.2 Executor generic over `HttpTransport + Clone`: one task per VU, each with its own `Batch` (so scripts and variables stay per user), cancellation token, graceful stop with in-flight drain (max 5 s).
+- [ ] PF2.3 Metrics: log-bucket histogram (decision 13) per request and total; per-second series: RPS, p50/p90/p95/p99, errors by kind (timeout, connect, TLS, status ≥ 400, failed test), bytes in/out; `LoadSummary` serializable.
+- [ ] PF2.4 Thresholds: parser for `p95<500ms`, `error_rate<1%`, `rps>100`, `checks>99%`; evaluated at end; never panics (fuzz test).
+- [ ] PF2.5 Client tuning for load: pool size = VUs, configurable connection reuse on/off.
+- [ ] PF2.6 Guard: protected environment (SV2) needs explicit confirmation; hard cap 2 000 VUs.
+
+### 2. Database schema and migrations
+- [ ] PF2.7 Migration 12 `load_runs(id TEXT PK, collection_id TEXT, started_at INTEGER, plan_json TEXT, summary_json TEXT, series_json TEXT)`; keep last 20.
+
+### 3. Frontend integration
+- [ ] PF2.8 Contract for PF3/PF4: `LoadEvent::{Tick(SecondStats), Done(LoadSummary), Failed(String)}` over a channel.
+
+Exit criteria:
+- [ ] Deterministic tests with a fake transport and fake clock: constant, ramp, rate profiles hit expected request counts ±1 %.
+- [ ] Histogram percentiles within 1 % on a known distribution.
+- [ ] Threshold parser fuzz test passes.
+
+## Phase PF3: Load panel in the app
+
+Status: NOT STARTED · Blocks: none · Depends on: PF2 · Est: 4 days
+
+### 3. Frontend integration (app only)
+- [ ] PF3.1 Entry points: collection/folder/request menu "Load test…", command palette.
+- [ ] PF3.2 Config form: profile, VUs/stages/RPS, duration, think time, scripts on/off, environment, thresholds.
+- [ ] PF3.3 Live view: iced `canvas` line charts (RPS, p95 latency, error rate) updated each second via subscription; per-request table; stop button.
+- [ ] PF3.4 Summary with pass/fail thresholds; past load runs; compare two runs side by side; export JSON/HTML (TA5 writer).
+- [ ] PF3.5 Load runs never write per-request history.
+
+Exit criteria:
+- [ ] 100 VUs for 30 s against a local server keeps the UI responsive (frame time under 32 ms during run).
+- [ ] Stop drains and shows a partial summary.
+
+## Phase PF4: `rustman-cli load`
+
+Status: NOT STARTED · Blocks: none · Depends on: PF2, TA5 · Est: 2 days
+
+- [ ] PF4.1 `rustman-cli load <SOURCE> [--request NAME] --vus N --duration 30s | --stages 10:30s,50:1m | --rps 100 --duration 1m [--think 200ms] [--threshold EXPR]... [--reporter json|junit|html --out FILE]`.
+- [ ] PF4.2 Live one-line progress on a TTY, plain lines otherwise; exit 1 on a failed threshold, 2 on a setup error.
+- [ ] PF4.3 Docs in `crates/rustman-cli` help and `docs/github-action.md`.
+
+Exit criteria:
+- [ ] Integration test: failed threshold exits 1; passing exits 0; JUnit has one case per threshold.
+
+---
+
+## Phase SV1: Secrets encrypted at rest
+
+Status: NOT STARTED · Blocks: CP2, SV3 · Depends on: G1, G2, G3, G4 · Est: 5 days
+
+### 1. Backend architecture
+- [ ] SV1.1 New module `rustman-store::vault`: `Vault::open(service = "rustman", account = <data-dir hash>)` reads or creates a 32-byte key in the OS keyring (`keyring` with `windows-native`, `apple-native`, `linux-native-sync-persistent` features); `seal(&str) -> String` as `enc:v1:<base64(nonce24 || ciphertext)>`, `open(&str) -> Result<String, VaultError>`; plain values pass through `open` unchanged.
+- [ ] SV1.2 Sealing happens at the store boundary: every write of a field that `rustman_core::secrets` classifies (request auth secrets, credential headers, OAuth tokens and client secrets, secret-kind environment and collection variables, client-cert key passphrase) is sealed; every read opens. Core stays I/O-free.
+- [ ] SV1.3 Git store keeps stripping secrets as today; ciphertext never reaches git files or exports.
+- [ ] SV1.4 Keyring unavailable: decision 14 (plaintext + warning, or refuse with "Require vault").
+- [ ] SV1.5 Recovery: Settings "Export recovery key" (shown once, base64) and "Import recovery key" for a new machine or a wiped keyring.
+- [ ] SV1.6 `rustman-cli` opens the same vault; `--no-vault` fails clearly if values are sealed.
+
+### 2. Database schema and migrations
+- [ ] SV1.7 Migration 13 `vault_meta(key TEXT PK, value TEXT)` holding `key_check` (sealed known text) and `sealed_at`. A one-time Rust step after the SQL migration seals existing secrets inside one savepoint, after copying the DB to `rustman.db.pre-vault` (decision 15); the copy is deleted after the next clean start.
+- [ ] SV1.8 Wrong key (check fails): open read-only and show "Vault key does not match this data; import the recovery key".
+
+### 3. Frontend integration
+- [ ] SV1.9 Settings > Security: vault status (OS keyring name, sealed count), export/import recovery key, "Require vault".
+
+Exit criteria:
+- [ ] A secret written in the app is ciphertext in `rustman.db` (test reads the raw row).
+- [ ] A pre-vault database migrates and every secret still sends correctly; the backup exists until the next clean start.
+- [ ] Wrong key opens read-only; recovery key import restores.
+- [ ] G4 security review written; G3 goldens unchanged (export formats never hold ciphertext).
+
+## Phase SV2: Protected environments
+
+Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 2 days
+
+- [ ] SV2.1 `AppEnvironment.protected: bool` and `color: Option<String>` (new columns via migration 14 `ALTER TABLE environments ADD COLUMN protected INTEGER NOT NULL DEFAULT 0, ADD color TEXT`).
+- [ ] SV2.2 Send with a protected environment: confirm dialog for methods other than GET/HEAD/OPTIONS ("Send POST to production?") with "Don't ask for 10 minutes".
+- [ ] SV2.3 Runner, load, flows: refuse unless "I understand this targets <env>" is ticked; CLI needs `--allow-protected`.
+- [ ] SV2.4 UI: coloured top band and environment chip in the protected colour.
+
+Exit criteria:
+- [ ] Each entry point blocks without confirmation (reducer tests); CLI exits 2 without the flag.
+
+## Phase SV3: Secret hygiene
+
+Status: NOT STARTED · Blocks: none · Depends on: SV1 · Est: 3 days
+
+- [ ] SV3.1 History: setting "Mask secrets in history" (default on) stores credential headers and auth values masked.
+- [ ] SV3.2 Leak warnings at send: a secret-kind variable's value in the URL query, or a request carrying an environment's secret to a host outside that environment's optional `allowed_hosts` list; warning banner with "Send anyway".
+- [ ] SV3.3 Console and script logs mask known secret values (exact match replace).
+- [ ] SV3.4 Exports (`ExportOptions.include_secrets = false` default) already strip; add a final scan that refuses an export containing a known secret value unless confirmed.
+
+Exit criteria:
+- [ ] Tests for each warning; masked history entries still re-send correctly from the live request (values restored from the collection, not history).
+
+---
+
+## Phase MK1: `rustman-serve` and the mock engine
+
+Status: NOT STARTED · Blocks: MK2-MK4, CP1 · Depends on: G1, G2 · Est: 5 days
+
+### 1. Backend architecture
+- [ ] MK1.1 New crate `crates/rustman-serve` (depends on core; `hyper` with `server`,`http1`,`http2`; `hyper-util`; tokio `net`): `Listener::bind(127.0.0.1:port)` (port 0 picks one), graceful shutdown via `CancellationToken`, request log channel `ServeEvent`.
+- [ ] MK1.2 Route table from a collection: method + path template (`{{var}}`, `:param`, `{param}` become segment wildcards), optional query/header matchers taken from enabled params/headers marked "match"; precedence: most literal segments wins, then declared order.
+- [ ] MK1.3 Response choice per route: saved examples; header `x-mock-response-name` or `x-mock-response-code` picks one (Postman compatible); otherwise the first 2xx example, then the first.
+- [ ] MK1.4 Per-mock options: base path, latency fixed or range, CORS (allow all, preflight answered), unmatched → 404 JSON listing nearest routes.
+- [ ] MK1.5 Limits: 10 MiB request body read, 1 000 concurrent connections, never panics on malformed input (fuzz route matcher).
+- [ ] MK1.6 Bind address is fixed to `127.0.0.1` in code (G5); a test asserts it.
+
+### 2. Database schema and migrations
+- [ ] MK1.7 Migration 15 `mocks(id TEXT PK, collection_id TEXT REFERENCES collections ON DELETE CASCADE, port INTEGER, options_json TEXT, auto_start INTEGER DEFAULT 0)`.
+
+### 3. Frontend integration
+- [ ] MK1.8 Contract: `ServeEvent::{Started{port}, Hit{method, path, matched: Option<(request_id, example_id)>, status, ms}, Stopped, Failed(String)}`.
+
+Exit criteria:
+- [ ] Integration tests over loopback: match by method/path, example selection headers, CORS preflight, 404 suggestions.
+- [ ] Route matcher fuzz test; G2 met.
+
+## Phase MK2: Dynamic responses
+
+Status: NOT STARTED · Blocks: none · Depends on: MK1 · Est: 2 days
+
+- [ ] MK2.1 Example bodies and headers are templates: `{{$guid}}` and other dynamic variables (`crates/rustman-core/src/dynamic.rs`), `{{request.path.<name>}}`, `{{request.query.<name>}}`, `{{request.header.<name>}}`, `{{request.body.<jsonpath>}}`.
+- [ ] MK2.2 Example field `mock_match`: optional body JSONPath equals value, so different bodies pick different examples.
+- [ ] MK2.3 Optional status override per example; template errors return 500 with the reason.
+
+Exit criteria:
+- [ ] Tests: path param echoed, body field echoed, `$guid` differs per hit.
+
+## Phase MK3: Mocks panel and CLI
+
+Status: NOT STARTED · Blocks: none · Depends on: MK1 · Est: 3 days
+
+- [ ] MK3.1 Sidebar section "Mocks": per collection start/stop, port, copy base URL, auto-start.
+- [ ] MK3.2 Live hit log; click opens the matched request; unmatched hit offers "Create request + example".
+- [ ] MK3.3 "Mock base URL" environment helper: creates or updates a variable `mockUrl` in the chosen environment.
+- [ ] MK3.4 `rustman-cli mock <SOURCE> [--port N]`, runs until Ctrl+C, logs hits.
+
+Exit criteria:
+- [ ] Start, hit, stop from the app; port in use gives a clear error; CLI integration test.
+
+## Phase MK4: Mock from OpenAPI
+
+Status: NOT STARTED · Blocks: none · Depends on: MK1, TA3 · Est: 3 days
+
+- [ ] MK4.1 Routes from a linked spec (TA3); responses from `example`/`examples`, else generated from the schema (types, formats, enums, `minItems`, depth limit 8).
+- [ ] MK4.2 Optional request validation against the spec: invalid request → 400 with schema errors.
+
+Exit criteria:
+- [ ] Petstore fixture served; generated bodies validate against their schemas.
+
+---
+
+## Phase CP1: Forward proxy
+
+Status: NOT STARTED · Blocks: CP2, CP3 · Depends on: MK1 · Est: 4 days
+
+- [ ] CP1.1 `rustman-serve::proxy`: HTTP/1.1 forward proxy on `127.0.0.1`; absolute-form requests forwarded through a reqwest client (no proxy loop: the proxy's own client never uses itself as proxy); hop-by-hop headers removed.
+- [ ] CP1.2 `CONNECT` tunnelled as raw bytes; capture records host, port, bytes, duration only.
+- [ ] CP1.3 Captured exchange: `Capture { id, started_at, method, url, request_headers, request_body (cap 1 MiB), status, response_headers, response_body (cap 5 MiB), timings, tunnel: bool }` into a bounded in-memory buffer (decision 17).
+- [ ] CP1.4 Host include/exclude filters at capture time.
+
+Exit criteria:
+- [ ] Integration test: client → proxy → local server captured with bodies; CONNECT tunnel works for a TLS test server.
+
+## Phase CP2: HTTPS interception
+
+Status: NOT STARTED · Blocks: CP4 · Depends on: CP1, SV1, G4 · Est: 5 days
+
+- [ ] CP2.1 Root CA generated with `rcgen` on first enable (10-year, name "Rustman Local Proxy CA <data-dir hash>"), key sealed with the vault (decision 16).
+- [ ] CP2.2 Per-host leaf certificates cached in memory (LRU 500), served with `tokio-rustls`; upstream connection verifies the real server with the app's TLS options.
+- [ ] CP2.3 Interception off by default and per host list ("intercept only these hosts"); hosts that fail the handshake (pinned clients) fall back to tunnel and are flagged.
+- [ ] CP2.4 Settings: "Export CA certificate (PEM)", install instructions per OS in docs; "Regenerate CA" revokes the old one.
+
+Exit criteria:
+- [ ] Test client trusting the exported CA sees decrypted capture; client not trusting it fails the handshake and the host is flagged.
+- [ ] G4 review of CA handling written.
+
+## Phase CP3: Capture inspector
+
+Status: NOT STARTED · Blocks: CP4 · Depends on: CP1, PE4 · Est: 4 days
+
+- [ ] CP3.1 New main view "Capture": start/stop, port, live table (method, host, path, status, type, size, time), filters, search.
+- [ ] CP3.2 Detail pane reusing request/response views (`src/ui/response/*`).
+- [ ] CP3.3 Actions: Replay, Open in tab (editable), Save to collection, Save as example, Export selection as HAR, Clear.
+- [ ] CP3.4 "Copy proxy settings" button: `HTTP_PROXY` lines for shells.
+
+Exit criteria:
+- [ ] 5 000 captures keep the table smooth (virtualized list); buffer trims at the cap.
+
+## Phase CP4: Breakpoints and rewrite rules
+
+Status: NOT STARTED · Blocks: none · Depends on: CP3 · Est: 4 days
+
+- [ ] CP4.1 Rules: match (host, path glob, method) → action: breakpoint on request/response, map remote (rewrite host/path), map local (answer from a file or a mock route), set/remove header, delay.
+- [ ] CP4.2 Breakpoint pauses the exchange, the app shows an editor, "Continue"/"Abort"; paused exchanges time out after 60 s and continue unchanged.
+- [ ] CP4.3 Rules stored in a `proxy_rules` table (migration 16, `id, position, enabled, rule_json`).
+
+Exit criteria:
+- [ ] Tests for each action; a breakpoint left alone continues after 60 s.
+
+---
+
+## Phase FL1: Flow model, storage and engine
+
+Status: NOT STARTED · Blocks: FL2, FL3 · Depends on: TA1, G3 · Est: 5 days
+
+### 1. Backend architecture
+- [ ] FL1.1 `core::flow`: `Flow { id, collection_id, name, nodes: Vec<Node>, edges: Vec<Edge>, entry: NodeId }`; `NodeKind::{Request(request_id), Condition(Check), Delay(ms), SetVariables(Vec<(scope, name, template)>), ForEach { source: JSONPath over a variable, item_var }, Script(source), Stop}`; ports: `ok`/`fail` (request), `true`/`false` (condition), `each`/`done` (for-each).
+- [ ] FL1.2 Validation: one entry, edges reference existing ports, unreachable nodes warned, cycles allowed only through a for-each or with a step cap.
+- [ ] FL1.3 Engine over `Batch::run_step` (shared variables, scripts, auth); request nodes run their extractors (`checks::Extractor`); `fail` = no response, status ≥ 400 or a failed test; step cap 10 000; `FlowEvent::{NodeStarted, NodeFinished(outcome), Done}`.
+
+### 2. Database schema and migrations
+- [ ] FL1.4 Migration 17 `flows(id TEXT PK, collection_id TEXT REFERENCES collections ON DELETE CASCADE, name TEXT, flow_json TEXT, sort_order INTEGER)`.
+- [ ] FL1.5 Git store: `flows/<id>.json` per flow, id validated like collection ids; native export includes flows; Postman export omits them with a warning (decision 18). Golden fixture `flow.json` (G3).
+
+### 3. Frontend integration
+- [ ] FL1.6 Contract for FL2: flow CRUD messages, `FlowEvent` stream, per-node last outcome.
+
+Exit criteria:
+- [ ] Engine tests: branch on status, for-each over a JSON array of 3 ids, stop node, step cap error.
+- [ ] Golden fixture reviewed; git round trip keeps flows.
+
+## Phase FL2: Flow editor
+
+Status: NOT STARTED · Blocks: none · Depends on: FL1 · Est: 6 days
+
+- [ ] FL2.1 Sidebar: flows listed under their collection; new, rename, duplicate, delete with undo (`src/ui/sidebar/undo.rs`).
+- [ ] FL2.2 Canvas (iced `canvas`): pan/zoom, drag nodes, drag from port to port to connect, delete with Del, snap to grid; request nodes dragged from the tree.
+- [ ] FL2.3 Inspector for the selected node; validation problems listed and highlighted.
+- [ ] FL2.4 Run: nodes colour by state live; click a node to see its request/response; variables panel shows values after each step.
+- [ ] FL2.5 Keyboard reachable: Tab through nodes, arrows move, Enter opens inspector.
+
+Exit criteria:
+- [ ] Build a login → list → for-each detail flow by hand and run it; reload keeps layout.
+
+## Phase FL3: `rustman-cli flow`
+
+Status: NOT STARTED · Blocks: none · Depends on: FL1, TA5 · Est: 1 day
+
+- [ ] FL3.1 `rustman-cli flow <SOURCE> --flow <NAME|ID> [--env] [--var] [--reporter ...]`; exit 1 when the flow ends through a `fail` path with no handler or a step fails.
+
+Exit criteria:
+- [ ] Integration test on the FL1 fixture.
+
+---
+
+## Phase PE1: Workspace find and replace
+
+Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 3 days
+
+- [ ] PE1.1 `core::search`: over collections, folders and requests: name, URL, params, headers, bodies, scripts, descriptions, non-secret auth fields; literal or regex (`regex` 1.12 is already in `Cargo.lock` transitively; add it as a direct dependency of `rustman-core`, G2), case, whole word, scope. Regex size limit set so a pattern cannot blow memory.
+- [ ] PE1.2 Replace produces a list of `Change` (`crates/rustman-core/src/store.rs`), previewed, applied as one store transaction and one undo step.
+- [ ] PE1.3 UI: Ctrl+Shift+F panel; results grouped by request with highlighted snippets; per-hit checkbox; "Replace selected".
+
+Exit criteria:
+- [ ] Replace a base URL across 2 collections, undo restores everything; secrets never matched.
+
+## Phase PE2: Multi-select and bulk actions
+
+Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 3 days
+
+- [ ] PE2.1 Tree selection with Ctrl/Shift click (`src/ui/sidebar/collections/*`); drag moves the selection.
+- [ ] PE2.2 Bulk: delete (one undo), move to folder, duplicate, set/remove header, set auth to inherit, run selected, export selected.
+
+Exit criteria:
+- [ ] Each bulk action tested in reducer tests; undo restores the whole selection.
+
+## Phase PE3: Compare across environments; variable matrix
+
+Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 2 days
+
+- [ ] PE3.1 Request menu "Send in two environments": runs both, opens the diff view (`src/ui/response/diff.rs`) with status/headers/body.
+- [ ] PE3.2 Environments view "Matrix": variables × environments table, missing cells marked, secret cells masked, edit in place.
+
+Exit criteria:
+- [ ] Diff shows a differing field; matrix edit writes the right environment.
+
+## Phase PE4: HAR import and export
+
+Status: NOT STARTED · Blocks: CP3 · Depends on: G1 · Est: 2 days
+
+- [ ] PE4.1 `rustman-formats::har`: HAR 1.2 parse (never panics, fuzz test like `crates/rustman-formats/tests/fuzz_*.rs`) into an imported collection, optional "dedupe same method+URL" and "drop static assets"; registered in `FormatRegistry`.
+- [ ] PE4.2 Export history entries, a runner run or captures as HAR; secrets masked unless "include secrets".
+
+Exit criteria:
+- [ ] Chrome and Firefox HAR fixtures import; export re-imports equal.
+
+---
+
+## Phase PR0: Explicit request protocol
+
+Status: NOT STARTED · Blocks: PR1-PR5 · Depends on: G1, G3 · Est: 1 day
+
+- [ ] PR0.1 `SavedRequest.protocol: Protocol { Http, WebSocket, SocketIo, Mqtt, Grpc }`, default `Http` skipped on write (decision 19); scheme inference kept for old files.
+- [ ] PR0.2 New-request menu offers each protocol; tab view switches editor by protocol.
+- [ ] PR0.3 Goldens unchanged for HTTP requests; new golden for each protocol (G3).
+
+Exit criteria:
+- [ ] Old collections load unchanged; `ws://` still opens the WebSocket editor.
+
+## Phase PR1: Server-Sent Events
+
+Status: NOT STARTED · Blocks: none · Depends on: PR0 · Est: 3 days
+
+- [ ] PR1.1 `rustman-http::sse`: when the response is `text/event-stream`, stream it: parser for `event`, `data` (multi-line), `id`, `retry`, comments; never panics (fuzz).
+- [ ] PR1.2 App: live "Events" response tab (time, event, data preview, id), pause, filter, stop; JSON data pretty on select.
+- [ ] PR1.3 Body cap applies to stored events (last 10 000 events); test scripts run on stop with `pm.response.events`.
+
+Exit criteria:
+- [ ] Wire test with a local SSE server; stop cancels the connection.
+
+## Phase PR2: Socket.IO
+
+Status: NOT STARTED · Blocks: none · Depends on: PR0 · Est: 4 days
+
+- [ ] PR2.1 Engine.IO v4 over WebSocket (handshake, ping/pong, upgrade from the WS URL path `/socket.io/?EIO=4&transport=websocket`), Socket.IO v4 packets: connect with auth payload, namespaces, event, ack, binary skipped with a note (decision 21).
+- [ ] PR2.2 Editor: URL, namespace, auth JSON, listeners (event names), emit composer (event + JSON args, ack wait); message log reusing the WebSocket log view.
+
+Exit criteria:
+- [ ] Integration test against a minimal in-test Engine.IO server: connect, emit with ack, receive event.
+
+## Phase PR3: MQTT
+
+Status: NOT STARTED · Blocks: none · Depends on: PR0, G2 · Est: 4 days
+
+- [ ] PR3.1 `rumqttc` behind feature `mqtt` (decision 20): MQTT 3.1.1 and 5, TCP and TLS (reuse CA/client cert options), username/password, client id, clean session, keep-alive, last will.
+- [ ] PR3.2 Editor: subscriptions (topic filter, QoS), publish composer (topic, QoS, retain, payload text/JSON/hex), message log with topic filter.
+
+Exit criteria:
+- [ ] Integration test against `rumqttd` dev-dependency broker or a minimal in-test broker; G2 met.
+
+## Phase PR4: gRPC unary
+
+Status: NOT STARTED · Blocks: PR5 · Depends on: PR0, G2 · Est: 6 days
+
+- [ ] PR4.1 Feature `grpc` (decision 20): `tonic` (transport, tls via rustls), `prost-reflect`, `protox` (decision 22).
+- [ ] PR4.2 Descriptor sources per request: proto files plus import paths (stored as paths, read at send) or server reflection (`grpc.reflection.v1` with `v1alpha` fallback); descriptor cache per tab.
+- [ ] PR4.3 Method picker (service/method); request body as JSON with a generated template from the input message; metadata rows; deadline; TLS options from settings; `{{variables}}` in body and metadata.
+- [ ] PR4.4 Response: JSON of the reply, status code and message, headers and trailers; errors decoded (`grpc-status-details-bin` when present).
+- [ ] PR4.5 Scripts: pre-request and tests run with `pm.response.json()` on the reply.
+- [ ] PR4.6 Export `grpcurl` command in codegen.
+
+Exit criteria:
+- [ ] Integration tests against an in-test tonic server: unary via proto file and via reflection; deadline exceeded maps to `DEADLINE_EXCEEDED`.
+- [ ] `--no-default-features` builds without gRPC and shows "this build has no gRPC support".
+
+## Phase PR5: gRPC streaming
+
+Status: NOT STARTED · Blocks: none · Depends on: PR4 · Est: 4 days
+
+- [ ] PR5.1 Server, client and bidi streaming: message composer sends one message at a time, "End stream", live received log, cancel.
+- [ ] PR5.2 Test scripts run at stream end over `pm.response.messages`.
+
+Exit criteria:
+- [ ] Integration tests for each streaming kind.
+
+---
+
+## Verification
+
+| Claim | How checked | Status |
+|---|---|---|
+| Every phase keeps `cargo test --workspace --all-targets` green | Run per commit | pending |
+| `cargo test --no-default-features -p rustman -p rustman-cli` passes (no JS, no gRPC, no MQTT) | Run per commit | pending |
+| fmt and clippy clean for touched crates, including new `rustman-serve` | `cargo fmt --check -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings` | pending |
+| No outside hosts, listeners on loopback only | `tests/offline_guard.rs`, MK1.6 test | pending |
+| New dependencies licensed and advisory-free | `cargo deny check` (G2) | pending |
+| Parsers never panic (schema, thresholds, HAR, SSE, routes) | Seeded fuzz tests with `RUSTMAN_FUZZ_CASES` | pending |
+| Saved formats unchanged unless intended | `src/golden_tests.rs`, G3 | pending |
+
+### Manual smoke checklist
+- [ ] Runner: `setNextRequest` loop with exit, retries, baseline record/compare, JUnit export.
+- [ ] `pm.sendRequest` token refresh before a protected request.
+- [ ] Contract failure shows JSON pointer.
+- [ ] Waterfall popover on first and reused connection.
+- [ ] Load test 50 VUs 1 min, thresholds pass/fail, stop mid-run.
+- [ ] Vault: fresh install, migration from current DB, recovery key on a second user account.
+- [ ] Protected environment blocks POST until confirmed.
+- [ ] Mock: start, hit from curl, unmatched → create example.
+- [ ] Proxy: capture `curl -x`, HTTPS with exported CA, breakpoint edit, HAR export.
+- [ ] Flow: login → list → for-each detail, branch on 401.
+- [ ] Find/replace base URL across collections, undo.
+- [ ] SSE, Socket.IO, MQTT, gRPC unary and bidi against local servers.
+
+## Critical files
+
+- `crates/rustman-core/src/{batch.rs, run.rs, script.rs, checks.rs, secrets.rs, example.rs, json_path.rs, diff.rs, dynamic.rs}` and new `{load.rs, baseline.rs, schema.rs, contract.rs, flow.rs, search.rs}`
+- `crates/rustman-js/src/{prelude.js, native.rs, lib.rs}`
+- `crates/rustman-http/src/{transport.rs, client.rs, websocket.rs}` and new `{timing.rs, sse.rs, socketio.rs, mqtt.rs, grpc/}`
+- `crates/rustman-store/src/{schema.rs, sqlite.rs}` and new `vault.rs`
+- `crates/rustman-formats/src/{import/, codegen/}` and new `{har.rs, report.rs}`
+- New crate `crates/rustman-serve/`
+- `crates/rustman-cli/src/{args.rs, main.rs, report.rs}`
+- `src/app/{request_ops.rs, scripting.rs, subscription.rs}`, `src/app/update/{runner.rs, request.rs}`, `src/state/{runner.rs, tabs.rs}`
+- `src/ui/{runner.rs, response/, request/, sidebar/, settings/}` and new views `capture/`, `load/`, `flow/`, `mocks/`
+- `tests/offline_guard.rs`, `src/golden_tests.rs`, `deny.toml`, `docs/DEVELOPMENT.md`, `docs/SECURITY_AUDIT.md`, `CHANGELOG.md`
