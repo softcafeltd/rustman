@@ -170,6 +170,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         git_clone_url: String::new(),
         curl_modal_open: false,
         curl_modal_command: String::new(),
+        curl_modal_editor: crate::state::tabs::make_code_editor("", "txt"),
         import_dialog_open: false,
         importing: false,
         git_history_search: String::new(),

@@ -424,6 +424,8 @@ pub enum RequestMsg {
     CurlKeepVariablesToggled,
     CloseCurlModal,
     CopyCurlToClipboard,
+    /// Pointer, scroll and selection in the read-only generated-code viewer.
+    CodeViewerEdited(iced_code_editor::Message),
     FormatBody,
     ToggleBodyIndentStyle,
     CommentToggle,

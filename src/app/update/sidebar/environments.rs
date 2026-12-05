@@ -330,6 +330,10 @@ mod tests {
         assert!(state.curl_modal_command.starts_with("curl"), "{}", state.curl_modal_command);
         request(&mut state, RequestMsg::CodeLangChanged(Lang::PythonRequests));
         assert!(state.curl_modal_command.contains("import requests"), "{}", state.curl_modal_command);
+        assert_eq!(state.curl_modal_editor.syntax(), "py");
+        assert_eq!(state.curl_modal_editor.content(), state.curl_modal_command);
+        request(&mut state, RequestMsg::CodeViewerEdited(iced_code_editor::Message::CharacterInput('x')));
+        assert_eq!(state.curl_modal_editor.content(), state.curl_modal_command, "the viewer is read-only");
         request(&mut state, RequestMsg::CloseCurlModal);
         request(&mut state, RequestMsg::OpenCodeDialog);
         assert!(state.curl_modal_command.contains("import requests"), "reopens on the last language");

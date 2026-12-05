@@ -36,7 +36,7 @@ fn export_code(state: &AppState) -> Result<String, String> {
 fn open_code_dialog(state: &mut AppState) {
     match export_code(state) {
         Ok(code) => {
-            state.curl_modal_command = code;
+            set_code(state, code);
             state.curl_modal_open = true;
         }
         Err(err) => state.status_message = Some(err),
@@ -45,9 +45,17 @@ fn open_code_dialog(state: &mut AppState) {
 
 fn refresh_code(state: &mut AppState) {
     match export_code(state) {
-        Ok(code) => state.curl_modal_command = code,
+        Ok(code) => set_code(state, code),
         Err(err) => state.status_message = Some(err),
     }
+}
+
+/// The viewer holds a capped preview so a huge export stays cheap; Copy
+/// still takes the full `curl_modal_command`.
+fn set_code(state: &mut AppState, code: String) {
+    let head = crate::services::format::head_capped(&code, crate::consts::EXPORT_PREVIEW_BYTES);
+    state.curl_modal_editor = crate::state::tabs::make_code_editor(head, state.chrome.code_lang.syntax());
+    state.curl_modal_command = code;
 }
 
 /// Moves the focus into `field` of the row an append just made, cursor at
@@ -802,6 +810,18 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         }
         RequestMsg::CloseCurlModal => {
             state.curl_modal_open = false;
+            state.curl_modal_editor.lose_focus();
+        }
+        RequestMsg::CodeViewerEdited(msg) => {
+            if crate::state::tabs::editor_message_edits_content(&msg)
+                || matches!(msg, iced_code_editor::Message::VimKey(_))
+            {
+                return Task::none();
+            }
+            return state
+                .curl_modal_editor
+                .update(&msg)
+                .map(|m| Message::Request(RequestMsg::CodeViewerEdited(m)));
         }
         RequestMsg::CopyCurlToClipboard => {
             let cmd = state.curl_modal_command.clone();

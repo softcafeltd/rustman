@@ -12,7 +12,7 @@ use crate::ui::components::button::{Size, Variant, button_on, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button};
 use crate::ui::components::kbd::{KeyCap, kbd};
 use crate::ui::components::menu::panel_style;
-use crate::ui::components::{scroll, tooltip};
+use crate::ui::components::tooltip;
 use crate::ui::icons;
 use crate::ui::theme::{
     CONTROL_LG, HAIRLINE, ICON_MD, LINE_LG, LINE_MD, MONO, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD,
@@ -362,8 +362,7 @@ pub(super) fn restore_confirm_dialog(state: &AppState) -> Element<'_, Message> {
 pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
     let command = state.curl_modal_command.as_str();
-    // A plain text view shapes everything it shows: a huge export gets a
-    // capped preview, while Copy still takes the whole command.
+    // The viewer holds a capped preview (see `set_code`); Copy takes the whole command.
     let head = crate::services::format::head_capped(command, crate::consts::EXPORT_PREVIEW_BYTES);
     let mut body = column![];
     if head.len() < command.len() {
@@ -378,9 +377,14 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
         );
         body = body.push(Space::new().height(SPACE_MD));
     }
-    let shown = scroll::both(t, container(text(head).font(MONO).size(TEXT_SM).color(t.text)).padding([SPACE_MD + 2.0, SPACE_LG]))
-        .width(Length::Fill)
-        .height(COMMAND_HEIGHT);
+    let shown = container(
+        state
+            .curl_modal_editor
+            .view()
+            .map(|m| Message::Request(RequestMsg::CodeViewerEdited(m))),
+    )
+    .width(Length::Fill)
+    .height(COMMAND_HEIGHT);
     let keep = crate::ui::settings::setting_row(
         t,
         "Keep {{variables}}",

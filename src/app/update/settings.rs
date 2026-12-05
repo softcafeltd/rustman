@@ -13,6 +13,7 @@ fn apply_theme(state: &mut AppState, idx: usize) {
     for tab in &mut state.tabs.tabs {
         tab.sync_editor_themes();
     }
+    state.curl_modal_editor.set_theme(crate::ui::theme::Palette::code_editor_style());
 }
 
 fn theme_for_mode(mode: iced::theme::Mode) -> usize {

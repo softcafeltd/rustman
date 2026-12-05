@@ -133,6 +133,8 @@ pub struct AppState {
     pub git_clone_url: String,
     pub curl_modal_open: bool,
     pub curl_modal_command: String,
+    /// Read-only, syntax-highlighted view of `curl_modal_command` (capped preview).
+    pub curl_modal_editor: iced_code_editor::CodeEditor,
     /// Import-command dialog: clipboard/file import that bypasses text
     /// widgets entirely (pasting megabytes into an input freezes iced's
     /// per-grapheme shaping for minutes — see `URL_GUARD_LEN`).
