@@ -485,3 +485,62 @@ fn a_duplicated_collection_is_a_new_collection_with_fresh_ids_and_its_own_git_fi
     assert!(repo.path().join(format!("{}.json", copy.id)).exists());
     assert!(repo.path().join("a.json").exists());
 }
+
+fn filter(state: &mut AppState, text: &str) {
+    send(state, side(SidebarMsg::TreeFilterChanged(text.into())));
+}
+
+#[test]
+fn the_filter_shows_matching_requests_under_open_ancestors_and_esc_restores_the_tree() {
+    let (mut state, _dir) = app();
+    let folder = deep_folder(&mut state);
+    state.requests.get_mut("b").unwrap()[0].url = "https://api.example.com/Orders".into();
+    state.sidebar.expanded.remove("a");
+    let before = names(&state);
+
+    filter(&mut state, "R2");
+    assert_eq!(names(&state), ["a", "Users", "Admin", "r2"], "ancestors open, the rest hidden");
+    filter(&mut state, "orders");
+    assert_eq!(names(&state), ["b", "r3"], "the URL matches too");
+    filter(&mut state, "nothing here");
+    assert!(names(&state).is_empty());
+    assert!(!state.sidebar.expanded.contains(&folder), "filtering never touches the expand state");
+
+    state.sidebar.panel = crate::message::SidebarPanel::Collections;
+    send(&mut state, side(SidebarMsg::CancelRename));
+    assert!(state.sidebar.tree_filter.is_empty());
+    assert_eq!(names(&state), before);
+}
+
+#[test]
+fn rows_cannot_be_dragged_while_filtering() {
+    let (mut state, _dir) = app();
+    filter(&mut state, "r");
+    send(&mut state, side(SidebarMsg::ItemPressed("r1".into())));
+    send(&mut state, side(SidebarMsg::ItemDragStarted("r1".into())));
+    assert!(!state.sidebar.drag.as_ref().is_some_and(|d| d.active));
+    filter(&mut state, "");
+    send(&mut state, side(SidebarMsg::ItemPressed("r1".into())));
+    send(&mut state, side(SidebarMsg::ItemDragStarted("r1".into())));
+    assert!(state.sidebar.drag.as_ref().is_some_and(|d| d.active));
+}
+
+#[test]
+fn filtering_a_thousand_requests_stays_fast() {
+    let (mut state, _dir) = app();
+    let requests = state.requests.get_mut("a").unwrap();
+    for n in 0..1_000 {
+        let mut request = SavedRequest::new_in_group("a".into(), None, format!("Request {n}"), n);
+        request.url = format!("https://api.example.com/items/{n}");
+        requests.push(request);
+    }
+    let started = std::time::Instant::now();
+    for typed in ["i", "it", "ite", "item", "items/9"] {
+        filter(&mut state, typed);
+        std::hint::black_box(model::rows(&state));
+    }
+    let per_keystroke = started.elapsed() / 5;
+    assert_eq!(model::rows(&state).len(), 1 + 111);
+    eprintln!("filtering 1,000 requests: {per_keystroke:?} per keystroke");
+    assert!(per_keystroke < std::time::Duration::from_millis(50), "{per_keystroke:?}");
+}

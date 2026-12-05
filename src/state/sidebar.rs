@@ -249,6 +249,10 @@ pub struct SidebarState {
     pub history_cache: RefCell<HistoryCache>,
     /// The History panel's filter, as typed.
     pub history_filter: String,
+    /// The Collections panel's filter, as typed. While it holds text the
+    /// tree shows only matching requests and their folders, and `expanded`
+    /// is left alone, so clearing it brings the tree back as it was.
+    pub tree_filter: String,
     /// A history entry to save once it has opened as a tab.
     pub history_save_pending: Option<String>,
     pub folder_dialog: Option<FolderDialog>,
@@ -316,6 +320,7 @@ impl Default for SidebarState {
             tree_cache: RefCell::default(),
             history_cache: RefCell::default(),
             history_filter: String::new(),
+            tree_filter: String::new(),
             history_save_pending: None,
             folder_dialog: None,
             variables_dialog: None,

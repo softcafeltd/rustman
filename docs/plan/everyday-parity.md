@@ -7,8 +7,8 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 7 / 9 phases done (Track E1 complete; Track E2 in progress)
-Next: E8.
+Overall: 8 / 9 phases done (Track E1 complete; Track E2 in progress)
+Next: E9.
 
 ## Progress dashboard
 
@@ -30,7 +30,7 @@ All Track E1 commits are on `dev`, not yet merged to `master`.
 |---|---|---|---|---|---|
 | E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | |
 | E7 | Duplicate folder and collection, "Save as" | DONE | none | G1 | |
-| E8 | Filter box over the collections tree | NOT STARTED | none | G1 | |
+| E8 | Filter box over the collections tree | DONE | none | G1 | |
 | E9 | Cookie manager | NOT STARTED | none | G1, G3 | |
 
 Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each lands as its own commit.
@@ -198,16 +198,16 @@ Exit criteria:
 
 ## Phase E8: Collections filter
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 0.5 day
+Status: DONE · Blocks: none · Depends on: G1 · Est: 0.5 day
 
-- [ ] E8.1 Filter box at the top of the Collections panel; matches request name and URL, case-insensitive.
-- [ ] E8.2 Matching requests show with their ancestors expanded; non-matching hidden; drag reorder disabled while filtering.
-- [ ] E8.3 Esc or the clear button restores the previous expand state.
-- [ ] E8.4 Tests on the tree model (`src/ui/sidebar/collections/model.rs`).
-- [ ] E8.5 `CHANGELOG.md`.
+- [x] E8.1 Filter box at the top of the Collections panel; matches request name and URL, case-insensitive.
+- [x] E8.2 Matching requests show with their ancestors expanded; non-matching hidden; drag reorder disabled while filtering.
+- [x] E8.3 Esc or the clear button restores the previous expand state.
+- [x] E8.4 Tests on the tree model (`src/ui/sidebar/collections/model.rs`), in `src/app/update/sidebar/tree/tests.rs`.
+- [x] E8.5 `CHANGELOG.md`.
 
 Exit criteria:
-- [ ] Filtering 1,000 requests stays responsive (measured once, noted here).
+- [x] Filtering 1,000 requests stays responsive (measured once, noted here). 2026-12-05, debug build: 2.5 ms per keystroke to rebuild the rows (`filtering_a_thousand_requests_stays_fast`, which fails above 50 ms).
 
 ## Phase E9: Cookie manager
 
@@ -240,6 +240,7 @@ Recorded so they are not mistaken for gaps later.
 | E6 | Not planned | Postman environment import no longer warns about disabled or secret variables | Both are now kept |
 | E7 | Copy sits next to the original (implied by E7.1) | A folder copy is the last folder of its parent; a collection copy is the last collection | Same ordering rule as a new folder or collection |
 | E7 | Not planned | Save as starts from the tab's current folder or collection, and keeps the name | The Save dialog otherwise guesses nothing; for a copy, the current place is the likely target |
+| E8 | Esc restores the previous expand state (E8.3) | Filtering never writes `expanded`; matching folders render open from the filter alone | Nothing to restore, so nothing can be lost |
 | E5 | Esc clears the filter (E5.2) | Esc clears through the global Escape handler while the History panel is shown | The text input has no Esc hook of its own |
 
 ## Verification
@@ -255,6 +256,7 @@ Recorded so they are not mistaken for gaps later.
 | History delete and save work | Tests E5.5 | passed |
 | Disabled env variables never sent | `a_switched_off_variable_never_resolves_and_keeps_its_flags_through_a_rename_and_restart`, `a_disabled_variable_resolves_as_absent_and_keeps_its_value` | passed |
 | Duplicates share no ids | `a_duplicated_folder_shares_no_id_and_editing_it_leaves_the_original`, `a_duplicated_collection_is_a_new_collection_with_fresh_ids_and_its_own_git_file`, `save_as_writes_a_copy_and_the_tab_moves_to_it` | passed |
+| Collections filter keeps ancestors, restores the tree, blocks drag | `the_filter_shows_matching_requests_under_open_ancestors_and_esc_restores_the_tree`, `rows_cannot_be_dragged_while_filtering` | passed |
 | Cookie edits apply | Test E9.5 | not checked |
 
 Known environment failures (fail on `dev` before and after Track E1, unrelated to this plan):

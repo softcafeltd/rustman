@@ -1,7 +1,7 @@
 //! The collections tree flattened into the rows on screen, and a cheap
 //! fingerprint of everything those rows are built from.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use crate::app::AppState;
@@ -47,12 +47,19 @@ impl Row {
 }
 
 /// Every visible row, top to bottom: each collection, then (when open) its
-/// folders and requests in their saved order, folders first.
+/// folders and requests in their saved order, folders first. While the
+/// panel's filter holds text, only the requests whose name or URL contains
+/// it show, under their collections and folders, all open.
 pub fn rows(state: &AppState) -> Vec<Row> {
-    let index = Index::new(state);
+    let mut index = Index::new(state);
+    index.matches = Matches::find(state, &state.sidebar.tree_filter);
     let mut out = Vec::new();
     for collection in &state.collections {
-        let expanded = state.sidebar.expanded.contains(&collection.id);
+        let expanded = match &index.matches {
+            Some(matches) if !matches.collections.contains(collection.id.as_str()) => continue,
+            Some(_) => true,
+            None => state.sidebar.expanded.contains(&collection.id),
+        };
         out.push(Row {
             id: collection.id.clone(),
             name: collection.name.clone(),
@@ -69,6 +76,48 @@ pub fn rows(state: &AppState) -> Vec<Row> {
 struct Index<'a> {
     folders: HashMap<(&'a str, bool), Vec<&'a Group>>,
     grouped: HashMap<&'a str, Vec<&'a SavedRequest>>,
+    matches: Option<Matches<'a>>,
+}
+
+/// What a filter keeps: the matching requests and every folder and
+/// collection above one.
+struct Matches<'a> {
+    requests: HashSet<&'a str>,
+    folders: HashSet<&'a str>,
+    collections: HashSet<&'a str>,
+}
+
+impl<'a> Matches<'a> {
+    /// `None` for a blank filter, which keeps everything.
+    fn find(state: &'a AppState, filter: &str) -> Option<Self> {
+        let needle = filter.trim().to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        let groups: HashMap<&str, &Group> = state.groups.iter().map(|g| (g.id.as_str(), g)).collect();
+        let mut matches = Matches {
+            requests: HashSet::new(),
+            folders: HashSet::new(),
+            collections: HashSet::new(),
+        };
+        for request in state.requests.values().flatten() {
+            if !(request.name.to_lowercase().contains(&needle) || request.url.to_lowercase().contains(&needle)) {
+                continue;
+            }
+            matches.requests.insert(request.id.as_str());
+            matches.collections.insert(request.collection_id.as_str());
+            let mut next = request.group_id.as_deref();
+            // Bounded: a corrupt parent cycle must not hang the UI thread.
+            for _ in 0..=groups.len() {
+                let Some(group) = next.and_then(|id| groups.get(id)) else { break };
+                if !matches.folders.insert(group.id.as_str()) {
+                    break;
+                }
+                next = (!group.parent_is_collection).then_some(group.parent_id.as_str());
+            }
+        }
+        Some(matches)
+    }
 }
 
 impl<'a> Index<'a> {
@@ -92,7 +141,11 @@ impl<'a> Index<'a> {
         for siblings in grouped.values_mut() {
             siblings.sort_by_key(|r| r.sort_order);
         }
-        Index { folders, grouped }
+        Index {
+            folders,
+            grouped,
+            matches: None,
+        }
     }
 
     fn push_children(
@@ -103,11 +156,12 @@ impl<'a> Index<'a> {
         parent_is_collection: bool,
         depth: usize,
     ) {
-        let folders = self
+        let mut folders: Vec<&Group> = self
             .folders
             .get(&(parent, parent_is_collection))
-            .map_or(&[][..], Vec::as_slice);
-        let requests: Vec<&SavedRequest> = if parent_is_collection {
+            .cloned()
+            .unwrap_or_default();
+        let mut requests: Vec<&SavedRequest> = if parent_is_collection {
             let mut root: Vec<&SavedRequest> = state
                 .requests
                 .get(parent)
@@ -120,7 +174,11 @@ impl<'a> Index<'a> {
         } else {
             self.grouped.get(parent).cloned().unwrap_or_default()
         };
-        if folders.is_empty() && requests.is_empty() {
+        if let Some(matches) = &self.matches {
+            folders.retain(|g| matches.folders.contains(g.id.as_str()));
+            requests.retain(|r| matches.requests.contains(r.id.as_str()));
+        }
+        if folders.is_empty() && requests.is_empty() && self.matches.is_none() {
             out.push(Row {
                 id: parent.to_owned(),
                 name: String::new(),
@@ -130,7 +188,7 @@ impl<'a> Index<'a> {
             return;
         }
         for folder in folders {
-            let expanded = state.sidebar.expanded.contains(&folder.id);
+            let expanded = self.matches.is_some() || state.sidebar.expanded.contains(&folder.id);
             out.push(Row {
                 id: folder.id.clone(),
                 name: folder.name.clone(),
@@ -180,6 +238,13 @@ pub fn fingerprint(state: &AppState) -> u64 {
         })
         .fold(0, u64::wrapping_add);
     expanded.hash(&mut h);
+    let filter = state.sidebar.tree_filter.trim();
+    filter.hash(&mut h);
+    if !filter.is_empty() {
+        for request in state.requests.values().flatten() {
+            request.url.hash(&mut h);
+        }
+    }
     h.finish()
 }
 

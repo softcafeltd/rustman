@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- A filter field at the top of the Collections panel: requests whose name or URL contains the text show under their folders and collections, opened; the rest are hidden. Esc or the clear button brings the tree back exactly as it was. Rows can't be dragged while the filter is on.
 - **Duplicate** in the folder and collection menus: a deep copy (folders, requests, examples, scripts, auth, variables) under fresh ids, named `<name> copy` and opened for renaming. **Save as…** in the request's "…" menu and the command palette saves the tab as a new request and moves the tab to it; the original is left as it was.
 - Environments: switch a variable off without deleting it (it then resolves as undefined everywhere, scripts included), mark it secret (shown as dots with a show/hide button, also in the variable hover card), and **Duplicate** an environment. Postman environment import keeps disabled and `secret` variables instead of dropping or flattening them, and export writes both back; **Export…** leaves secret values out and **Export with secrets…** keeps them. Inline creation from the hover card can now mark an environment variable secret.
 - History: a filter field (method, URL or status), and a right-click menu on each entry with **Open**, **Save to collection…** and **Delete**.

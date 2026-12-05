@@ -24,6 +24,10 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::HistoryEntryOpened(id) => return history::open(state, id),
         SidebarMsg::HistoryRequestLoaded(result) => return history::loaded(state, result),
         SidebarMsg::HistoryFilterChanged(text) => state.sidebar.history_filter = text,
+        SidebarMsg::TreeFilterChanged(text) => {
+            state.sidebar.tree_filter = text;
+            state.sidebar.drag = None;
+        }
         SidebarMsg::HistoryEntryDeleted(id) => history::delete(state, id),
         SidebarMsg::HistoryEntrySaveAsked(id) => {
             state.sidebar.history_save_pending = Some(id.clone());

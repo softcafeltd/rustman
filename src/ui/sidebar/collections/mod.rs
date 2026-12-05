@@ -10,13 +10,14 @@ mod row;
 pub use cache::TreeCache;
 pub use row::METHOD_COLUMN;
 
-use iced::widget::{Space, column, container, row as hrow, text};
+use iced::widget::{Space, column, container, row as hrow, text, text_input};
 use iced::{Alignment, Element, Length, Padding};
 
 use crate::app::AppState;
 use crate::message::{AppMsg, ImportMsg, MenuId, Message, SidebarMsg};
 use crate::ui::components::button::{self, Size, Variant, button_with_icon};
-use crate::ui::components::{hairline, menu::{self as menus, Align}, scroll};
+use crate::ui::components::icon_button::{IconSize, icon_button};
+use crate::ui::components::{field, hairline, menu::{self as menus, Align}, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::theme::{
     LINE_MD, LINE_SM, line,
@@ -31,7 +32,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     let body: Element<'_, Message> = if state.collections.is_empty() {
         empty_state(t)
     } else {
-        tree(state, t)
+        column![filter_field(state, t), tree(state, t)].height(Length::Fill).into()
     };
     super::undo::layer(state, column![header(state, t), hairline(t), body].height(Length::Fill).into())
 }
@@ -76,9 +77,29 @@ fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
     .into()
 }
 
+fn filter_field<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
+    let filter = |text| Message::Sidebar(SidebarMsg::TreeFilterChanged(text));
+    let input = text_input("Filter by request name or URL", &state.sidebar.tree_filter)
+        .on_input(filter)
+        .size(TEXT_SM)
+        .padding([SPACE_XS, SPACE_MD])
+        .style(move |_, s| field::field(t, s));
+    let mut line = hrow![input].spacing(SPACE_XS).align_y(Alignment::Center);
+    if !state.sidebar.tree_filter.is_empty() {
+        let clear = icon_button(t, icons::close(), IconSize::Small).on_press(filter(String::new()));
+        line = line.push(tooltip::tooltip(t, clear, "Clear the filter", Some("Esc".to_owned())));
+    }
+    container(line).padding([SPACE_XS, SPACE_MD]).into()
+}
+
 fn tree<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let mut cache = state.sidebar.tree_cache.borrow_mut();
     let lines = cache.sync(state);
+    if lines.is_empty() {
+        return container(text("No requests match the filter.").size(TEXT_SM).color(t.text_muted))
+            .padding([SPACE_MD, SPACE_LG])
+            .into();
+    }
     let cx = Context {
         t,
         selected: selected_request(state),

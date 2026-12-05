@@ -203,6 +203,8 @@ pub enum SidebarMsg {
     HistoryRequestLoaded(Result<Option<crate::domain::history::HistoryEntry>, String>),
     ClearHistory,
     HistoryFilterChanged(String),
+    /// The Collections panel's filter, as typed; empty clears it.
+    TreeFilterChanged(String),
     HistoryEntryDeleted(String),
     /// Open the entry as a tab, then ask where to save it.
     HistoryEntrySaveAsked(String),

@@ -56,7 +56,10 @@ fn handle_gesture(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
             state.sidebar.drag = Some(TreeDrag::pressed(id));
         }
         SidebarMsg::ItemDragStarted(id) => {
-            if let Some(drag) = state.sidebar.drag.as_mut().filter(|d| d.item == id) {
+            // Rows hidden by the filter would make any drop position a guess.
+            if let Some(drag) =
+                state.sidebar.drag.as_mut().filter(|d| d.item == id && state.sidebar.tree_filter.trim().is_empty())
+            {
                 drag.active = true;
                 state.sidebar.last_press = None;
             }
@@ -364,8 +367,12 @@ pub(in crate::app) fn finish_rename(state: &mut AppState) {
 
 fn cancel_rename(state: &mut AppState) {
     state.sidebar.context_menu = None;
-    if state.sidebar.panel == crate::message::SidebarPanel::History && state.sidebar.renaming.is_none() {
-        state.sidebar.history_filter.clear();
+    if state.sidebar.renaming.is_none() {
+        match state.sidebar.panel {
+            crate::message::SidebarPanel::History => state.sidebar.history_filter.clear(),
+            crate::message::SidebarPanel::Collections => state.sidebar.tree_filter.clear(),
+            _ => {}
+        }
     }
     if let Some(Rename { target, original }) = state.sidebar.renaming.take() {
         apply_name(state, &target, original);
