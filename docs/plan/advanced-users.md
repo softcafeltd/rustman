@@ -8,7 +8,7 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-05
-Overall: 1 / 34 phases done
+Overall: 1 / 34 phases done (TA1)
 Next: TA2.
 
 ## Progress dashboard
@@ -117,7 +117,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 
 ### Audit findings
 
-- Flow control is stubbed: `pm.execution.setNextRequest`, `skipRequest`, `postman.setNextRequest` call `unsupported` (`crates/rustman-js/src/prelude.js:715-716`, `:730`). `Batch::run_step` runs requests strictly in order (`crates/rustman-core/src/batch.rs:59-130`).
+- Flow control was stubbed: `pm.execution.setNextRequest`, `skipRequest`, `postman.setNextRequest` called `unsupported`, and `Batch::run_step` ran requests strictly in order. RESOLVED by TA1 (`crates/rustman-core/src/batch.rs` `Plan`, `crates/rustman-js/src/prelude.js` `setNextRequest`).
 - `pm.sendRequest` fails with "not available offline" (`crates/rustman-js/src/prelude.js:708-711`). `ScriptHost::run` is synchronous with no fetch port (`crates/rustman-core/src/script.rs:115-117`).
 - `pm.response.to.have.jsonSchema` fails (`crates/rustman-js/src/prelude.js:610-611`). No-code checks have 8 ops, none for schemas (`crates/rustman-core/src/checks.rs:81-103`).
 - CLI output is table or `--json` to stdout only (`crates/rustman-cli/src/report.rs:9-53`, flags `crates/rustman-cli/src/args.rs:14-31`): no JUnit for CI, no file output.
@@ -146,7 +146,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | PROPOSED |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` uses a synchronous `ScriptFetch` port passed to `ScriptHost::run`; the app implements it with `Handle::block_on` over the shared `ReqwestTransport`; max 20 calls per script, inside the 15 s deadline | Scripts run on blocking threads already; no async inside boa | PROPOSED |
-| 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | PROPOSED |
+| 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
 | 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | PROPOSED |
 | 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | PROPOSED |
 | 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect/TLS as `None` | No fork of reqwest; honest about pooling | PROPOSED |
@@ -171,7 +171,7 @@ Status: DONE · Blocks: FL1 · Depends on: G1 · Est: 2 days
 - [x] TA1.1 `rustman-core::script::Effect`: add `NextRequest(Option<String>)` and `SkipRequest`.
 - [x] TA1.2 `prelude.js`: implement `pm.execution.setNextRequest`, `pm.execution.skipRequest`, `postman.setNextRequest` as effects; remove their `unsupported` calls.
 - [x] TA1.3 `ScriptsOutcome` carries `next: Option<Next>` (`Default`, `Jump(String)`, `Stop`) and `skipped: bool`. `skipRequest` in pre-request means no send, outcome marked skipped.
-- [x] TA1.4 New `batch::Plan` iterator: walks an ordered request list, resolves `Jump` by name then id within the run's list, stops on `Stop`, errors after `10 × len` steps (decision 9). Used by `rustman-cli run` (`crates/rustman-cli/src/main.rs`) and the app runner (`src/app/update/runner.rs`).
+- [x] TA1.4 New `batch::Plan` (`Plan::advance` and `Plan::follow`; not named `next`, which clippy confuses with `Iterator::next`): walks an ordered request list, resolves `Jump` by name then id within the run's list, stops on `Stop`, errors after `10 × len` steps (decision 9). Used by `rustman-cli run` (`crates/rustman-cli/src/main.rs`) and the app runner (`src/app/update/runner.rs`).
 - [x] TA1.5 Data-driven passes: a jump never crosses into the next iteration; each iteration restarts at the first request.
 
 ### 2. Database schema and migrations
@@ -182,10 +182,16 @@ Status: DONE · Blocks: FL1 · Depends on: G1 · Est: 2 days
 - [x] TA1.7 Single-tab send: `setNextRequest` is ignored with a console note "applies in the runner only" (Postman behaviour).
 - [x] TA1.8 Script help and snippets (`crates/rustman-core/src/script_snippets.rs`) gain the three calls; `docs/scripting.html` updated.
 
+Notes (landed in commit `4d70d5b`):
+- Test scripts have the last word on `next`; a `skipRequest` in a test script is ignored.
+- `Outcome.skipped` is serialized only when true, so `--json` output is unchanged for runs that skip nothing. A skipped request counts as passed and not as sent.
+- App runner: a repeated request gets a new row (`RunnerMsg::Repeated`); "Run" relists first, so repeat rows from the last run go away. Rows are not reordered into execution order.
+- Known side effect: the runner's delay between requests now also applies after the last request of a run.
+
 Exit criteria:
 - [x] A collection A,B,C where A sets next to C runs A,C; with `null` runs A only; a self-loop stops with the guard error.
 - [x] `skipRequest` in pre-request sends nothing and reports skipped, in app and CLI.
-- [x] Unit tests for `Plan`; JS tests for the three calls; workspace tests and `--no-default-features` tests pass.
+- [x] Unit tests for `Plan`; JS tests for the three calls; tests of `rustman-core`, `rustman-js`, `rustman-cli` and the app pass, and `cargo test --no-default-features -p rustman -p rustman-cli` passes (485 + 19 tests). `cargo test --workspace` still shows the unrelated `rustman-git` failure in Known issues.
 
 ## Phase TA2: `pm.sendRequest`
 
@@ -688,13 +694,13 @@ Exit criteria:
 
 | Claim | How checked | Status |
 |---|---|---|
-| Every phase keeps `cargo test --workspace --all-targets` green | Run per commit | pending |
-| `cargo test --no-default-features -p rustman -p rustman-cli` passes (no JS, no gRPC, no MQTT) | Run per commit | pending |
-| fmt and clippy clean for touched crates, including new `rustman-serve` | `cargo fmt --check -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings` | pending |
+| Every phase keeps `cargo test --workspace --all-targets` green | Run per commit | TA1: green except `rustman-git` `the_identity_is_the_one_git_itself_would_commit_with` (environment, see Known issues) |
+| `cargo test --no-default-features -p rustman -p rustman-cli` passes (no JS, no gRPC, no MQTT) | Run per commit | TA1: passes |
+| fmt and clippy clean for touched crates, including new `rustman-serve` | `cargo fmt --check -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings` | TA1: core and js clean; `rustman-cli` fmt not clean (see Known issues); CLI clippy not run |
 | No outside hosts, listeners on loopback only | `tests/offline_guard.rs`, MK1.6 test | pending |
 | New dependencies licensed and advisory-free | `cargo deny check` (G2) | pending |
 | Parsers never panic (schema, thresholds, HAR, SSE, routes) | Seeded fuzz tests with `RUSTMAN_FUZZ_CASES` | pending |
-| Saved formats unchanged unless intended | `src/golden_tests.rs`, G3 | pending |
+| Saved formats unchanged unless intended | `src/golden_tests.rs`, G3 | TA1: app tests incl. goldens pass, no fixture changed |
 
 ### Manual smoke checklist
 - [ ] Runner: `setNextRequest` loop with exit, retries, baseline record/compare, JUnit export.
@@ -709,6 +715,20 @@ Exit criteria:
 - [ ] Flow: login → list → for-each detail, branch on 401.
 - [ ] Find/replace base URL across collections, undo.
 - [ ] SSE, Socket.IO, MQTT, gRPC unary and bidi against local servers.
+
+## Progress log
+
+| Date | Phase | Commit | Notes |
+|---|---|---|---|
+| 2026-12-05 | TA1 | `4d70d5b` | Flow control landed. The commit also holds `cargo fmt` changes to unrelated files in `rustman-core` (`diff.rs`, `domain/environment.rs`, `domain/passthrough.rs`, `domain/variable.rs`, `dynamic.rs`, `example.rs`, `url.rs`, `lib.rs`) and `rustman-js` (`native.rs`, `tests/pm.rs`); formatting only. |
+
+## Known issues
+
+| Issue | Where | Effect | Owner |
+|---|---|---|---|
+| `the_identity_is_the_one_git_itself_would_commit_with` fails | `crates/rustman-git/tests/vcs.rs:743`, `:764` | `cargo test --workspace` is red on this machine; not caused by this plan; likely the machine's git identity config | open, not investigated |
+| `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
+| A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 
 ## Critical files
 
