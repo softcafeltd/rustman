@@ -689,6 +689,7 @@ mod tests {
             name: "e".into(),
             variables: Default::default(),
             is_active: true,
+            ..Default::default()
         };
         let mut outcome = ScriptsOutcome::default();
         apply(&checks, &r, Some(&mut env), &mut outcome);

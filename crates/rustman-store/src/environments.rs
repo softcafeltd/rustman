@@ -1,23 +1,51 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::{Connection, params};
 use rustman_core::domain::environment::AppEnvironment;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{DbError, atomically};
 
+/// The `variable_flags` column: names only, the values live in `variables`.
+#[derive(Default, Serialize, Deserialize)]
+struct Flags {
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    disabled: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    secret: BTreeSet<String>,
+}
+
 pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
-    let mut stmt =
-        conn.prepare("SELECT id, name, variables, is_active FROM environments ORDER BY name ASC")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, name, variables, is_active, variable_flags FROM environments ORDER BY name ASC",
+    )?;
     let rows = stmt.query_map([], |r| {
         let id: String = r.get(0)?;
+        let mut variables = variables(r.get_ref(2)?.as_str()?, &id);
+        let flags = flags(r.get_ref(4)?.as_str()?, &id);
+        let disabled = flags
+            .disabled
+            .iter()
+            .filter_map(|name| variables.remove_entry(name))
+            .collect();
         Ok(AppEnvironment {
-            variables: variables(r.get_ref(2)?.as_str()?, &id),
+            variables,
+            disabled,
+            secret: flags.secret,
             id,
             name: r.get(1)?,
             is_active: r.get(3)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Unreadable flags load as none: every variable enabled, none secret.
+fn flags(json: &str, env_id: &str) -> Flags {
+    serde_json::from_str(json).unwrap_or_else(|e| {
+        eprintln!("rustman: environment {env_id} has unreadable variable flags: {e}");
+        Flags::default()
+    })
 }
 
 /// An environment whose variables don't decode still loads, empty, so it
@@ -35,22 +63,34 @@ fn variables(json: &str, env_id: &str) -> HashMap<String, String> {
 /// back keeps the stored text, so a rename or an activation can't destroy
 /// what is still there to be repaired.
 pub(crate) fn save(conn: &Connection, env: &AppEnvironment) -> Result<(), DbError> {
-    let variables = serde_json::to_string(&env.variables)?;
+    let all: HashMap<&String, &String> = env.all_values().collect();
+    let variables = serde_json::to_string(&all)?;
+    let flags = serde_json::to_string(&Flags {
+        disabled: env
+            .disabled
+            .keys()
+            .filter(|name| !env.variables.contains_key(*name))
+            .cloned()
+            .collect(),
+        secret: env.secret.clone(),
+    })?;
     atomically(conn, || {
         if env.is_active {
             conn.execute("UPDATE environments SET is_active=0", [])?;
         }
         conn.execute(
-            "INSERT INTO environments (id, name, variables, is_active) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO environments (id, name, variables, is_active, variable_flags)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  is_active = excluded.is_active,
+                 variable_flags = excluded.variable_flags,
                  variables = CASE
                      WHEN excluded.variables = '{}' AND NOT json_valid(environments.variables)
                      THEN environments.variables
                      ELSE excluded.variables
                  END",
-            params![env.id, env.name, variables, env.is_active],
+            params![env.id, env.name, variables, env.is_active, flags],
         )?;
         Ok(())
     })

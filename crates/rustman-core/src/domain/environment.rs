@@ -1,16 +1,74 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 use super::variable::{Variable, VariableKind};
 
 /// A named set of `{{variable}}` values.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `variables` holds the enabled values, the only ones that resolve; a
+/// variable switched off moves to `disabled` with its value, so every lookup
+/// treats it as absent. When a name is in both, the enabled value wins.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppEnvironment {
     pub id: String,
     pub name: String,
     pub variables: HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub disabled: HashMap<String, String>,
+    /// Names whose values are masked in the UI and left out of shared exports.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub secret: BTreeSet<String>,
     pub is_active: bool,
+}
+
+impl AppEnvironment {
+    /// The stored value of `name`, enabled or not.
+    pub fn value_of(&self, name: &str) -> Option<&String> {
+        self.variables.get(name).or_else(|| self.disabled.get(name))
+    }
+
+    pub fn is_enabled(&self, name: &str) -> bool {
+        self.variables.contains_key(name) || !self.disabled.contains_key(name)
+    }
+
+    /// Moves `name` between the enabled and the disabled values, keeping its
+    /// value.
+    pub fn set_enabled(&mut self, name: &str, enabled: bool) {
+        let (from, to) = if enabled {
+            (&mut self.disabled, &mut self.variables)
+        } else {
+            (&mut self.variables, &mut self.disabled)
+        };
+        if let Some(value) = from.remove(name) {
+            to.insert(name.to_owned(), value);
+        }
+    }
+
+    /// Stores `value` under `name`, where the name already lives; a new name
+    /// is enabled.
+    pub fn put(&mut self, name: &str, value: String) {
+        if !self.variables.contains_key(name)
+            && let Some(slot) = self.disabled.get_mut(name)
+        {
+            *slot = value;
+            return;
+        }
+        self.variables.insert(name.to_owned(), value);
+    }
+
+    pub fn remove(&mut self, name: &str) {
+        self.variables.remove(name);
+        self.disabled.remove(name);
+        self.secret.remove(name);
+    }
+
+    /// Every stored name and value, enabled first when a name is in both.
+    pub fn all_values(&self) -> impl Iterator<Item = (&String, &String)> {
+        self.variables
+            .iter()
+            .chain(self.disabled.iter().filter(|(k, _)| !self.variables.contains_key(*k)))
+    }
 }
 
 /// The variables a request resolves against: the enabled collection
@@ -47,7 +105,7 @@ pub fn layered_with_globals(
             id: String::new(),
             name: String::new(),
             variables,
-            is_active: false,
+            ..AppEnvironment::default()
         });
     };
     variables.extend(environment.variables.clone());
@@ -85,7 +143,7 @@ pub fn lookup(
         return Lookup {
             value: Some(value.clone()),
             scope: Scope::Environment(environment.name.clone()),
-            secret: false,
+            secret: environment.secret.contains(name),
         };
     }
     let enabled = |rows: &[Variable]| {
@@ -240,7 +298,27 @@ mod tests {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
             is_active: true,
+            ..AppEnvironment::default()
         }
+    }
+
+    #[test]
+    fn a_disabled_variable_resolves_as_absent_and_keeps_its_value() {
+        let mut env = environment(&[("token", "env"), ("base", "b")]);
+        env.secret.insert("base".into());
+        env.set_enabled("token", false);
+        let collection = [row("token", "col", true)];
+        assert_eq!(lookup(&[], &collection, Some(&env), "token").scope, Scope::Collection);
+        assert_eq!(layered(&collection, Some(&env)).unwrap().variables["token"], "col");
+        assert_eq!(lookup(&[], &[], Some(&env), "token").scope, Scope::Undefined);
+        assert!(lookup(&[], &[], Some(&env), "base").secret);
+        assert_eq!(env.value_of("token").map(String::as_str), Some("env"));
+        assert!(!env.is_enabled("token"));
+        env.put("token", "new".into());
+        assert!(!env.is_enabled("token"), "editing a value keeps it switched off");
+        env.set_enabled("token", true);
+        assert_eq!(env.variables["token"], "new");
+        assert!(env.disabled.is_empty());
     }
 
     #[test]

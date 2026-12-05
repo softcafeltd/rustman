@@ -116,6 +116,10 @@ fn save(state: &mut AppState) {
     match target {
         VarTarget::Environment => {
             if let Some(env) = state.environments.iter_mut().find(|e| e.is_active) {
+                env.disabled.remove(&card.name);
+                if card.secret {
+                    env.secret.insert(card.name.clone());
+                }
                 env.variables.insert(card.name, value);
                 let changed = env.clone();
                 state.write(vec![Change::PutEnvironment(changed)]);
@@ -174,6 +178,7 @@ mod tests {
             name: "Local".into(),
             variables: [("base".to_owned(), "http://a.test".to_owned())].into(),
             is_active: true,
+            ..Default::default()
         };
         crate::services::storage::save_environment(&state.db(), &env).unwrap();
         state.environments = vec![env];
@@ -253,11 +258,15 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_can_be_created_for_the_collection_or_globals_but_not_an_environment() {
+    fn a_secret_can_be_created_in_any_scope() {
         let (mut state, _dir) = state();
         open(&mut state, "missing");
         send(&mut state, VarCardMsg::SecretToggled);
-        assert!(!state.var_card.as_ref().unwrap().secret, "environments keep no secret flag");
+        send(&mut state, VarCardMsg::DraftChanged("s3cret".into()));
+        send(&mut state, VarCardMsg::Saved);
+        assert!(state.environments[0].secret.contains("missing"), "an environment keeps the secret flag");
+        assert_eq!(state.environments[0].variables["missing"], "s3cret");
+        open(&mut state, "other");
         send(&mut state, VarCardMsg::TargetChosen(VarTarget::Globals));
         send(&mut state, VarCardMsg::SecretToggled);
         assert!(state.var_card.as_ref().unwrap().masked());
@@ -266,10 +275,10 @@ mod tests {
         assert!(!state.var_card.as_ref().unwrap().masked());
         send(&mut state, VarCardMsg::DraftChanged("hunter2".into()));
         send(&mut state, VarCardMsg::Saved);
-        let row = state.globals.iter().find(|v| v.key == "missing").unwrap();
+        let row = state.globals.iter().find(|v| v.key == "other").unwrap();
         assert_eq!((row.kind, row.effective_value()), (VariableKind::Secret, "hunter2"));
         assert!(row.value.is_empty(), "the shared initial value stays empty");
-        open(&mut state, "missing");
+        open(&mut state, "other");
         let card = state.var_card.clone().unwrap();
         assert!(card.secret && card.masked(), "an existing secret opens masked");
     }

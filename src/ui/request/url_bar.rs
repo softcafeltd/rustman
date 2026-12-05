@@ -487,6 +487,7 @@ mod tests {
             name: name.to_owned(),
             variables: std::collections::HashMap::new(),
             is_active: false,
+            ..Default::default()
         }
     }
 

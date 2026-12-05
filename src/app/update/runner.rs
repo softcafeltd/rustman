@@ -308,6 +308,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
             name: String::new(),
             variables: std::collections::HashMap::new(),
             is_active: false,
+            ..Default::default()
         });
     let global_scripts = Scripts {
         pre_request: state.global_pre_request_editor.text(),
@@ -573,6 +574,7 @@ mod tests {
             name: "Local".into(),
             variables: [("base".to_owned(), base.to_owned())].into(),
             is_active: true,
+            ..Default::default()
         }];
         state.requests.insert(collection.id.clone(), requests);
         state.collections.push(collection);

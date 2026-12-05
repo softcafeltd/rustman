@@ -528,6 +528,7 @@ pub(crate) mod tests {
             name: "e".into(),
             variables: [("token".to_owned(), "old".to_owned())].into(),
             is_active: true,
+            ..Default::default()
         }
     }
 

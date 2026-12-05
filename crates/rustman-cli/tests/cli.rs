@@ -334,6 +334,7 @@ fn saved_workspace(data_dir: &Path, base: &str) {
         ]
         .into(),
         is_active: false,
+        ..Default::default()
     };
     let mut changes = vec![
         Change::PutCollection(collection),

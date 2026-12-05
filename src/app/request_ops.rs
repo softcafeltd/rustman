@@ -549,6 +549,7 @@ mod tests {
             name: "env".into(),
             variables: std::collections::HashMap::new(),
             is_active: true,
+            ..Default::default()
         }];
         let (url, server) = serve_once();
         let tab = state.tabs.active_tab_mut();
@@ -605,6 +606,7 @@ mod tests {
             name: "env".into(),
             variables: [("token".to_owned(), "old".to_owned())].into(),
             is_active: true,
+            ..Default::default()
         }];
         let (url, server) = serve_once();
         let tab = state.tabs.active_tab_mut();
@@ -655,6 +657,7 @@ mod tests {
             name: "env".into(),
             variables: [("shared".to_owned(), "environment".to_owned())].into(),
             is_active: true,
+            ..Default::default()
         }];
         let (url, server) = serve_once();
         let tab = state.tabs.active_tab_mut();

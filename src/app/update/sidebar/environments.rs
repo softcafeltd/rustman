@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use rustman_core::store::Change;
 
 use crate::app::AppState;
@@ -12,8 +10,8 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) {
             let env = AppEnvironment {
                 id: uuid::Uuid::new_v4().to_string(),
                 name: format!("Environment {}", state.environments.len() + 1),
-                variables: HashMap::new(),
                 is_active: state.environments.is_empty(),
+                ..AppEnvironment::default()
             };
             save(state, &env);
             state.environments.push(env);
@@ -33,11 +31,31 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) {
         SidebarMsg::EnvironmentVarKeyChanged(env_id, row, key) => edit_row(state, &env_id, row, |r| r.0 = key),
         SidebarMsg::EnvironmentVarValueChanged(env_id, row, value) => edit_row(state, &env_id, row, |r| r.1 = value),
         SidebarMsg::EnvironmentVarRemoved(env_id, row) => remove_row(state, &env_id, row),
+        SidebarMsg::EnvironmentVarEnabledToggled(env_id, row) => {
+            flag_row(state, &env_id, row, |env, key| env.set_enabled(key, !env.is_enabled(key)));
+        }
+        SidebarMsg::EnvironmentVarSecretToggled(env_id, row) => flag_row(state, &env_id, row, |env, key| {
+            if !env.secret.remove(key) {
+                env.secret.insert(key.to_owned());
+            }
+        }),
+        SidebarMsg::EnvironmentVarRevealToggled(env_id, row) => {
+            if state.sidebar.env_editing.as_deref() == Some(&env_id)
+                && let Some((key, _)) = state.sidebar.env_edit_rows.get(row)
+            {
+                let key = key.trim().to_owned();
+                if !state.sidebar.env_revealed.remove(&key) {
+                    state.sidebar.env_revealed.insert(key);
+                }
+            }
+        }
+        SidebarMsg::EnvironmentDuplicated(id) => duplicate(state, &id),
         _ => {}
     }
 }
 
 fn toggle_edit(state: &mut AppState, id: String) {
+    state.sidebar.env_revealed.clear();
     if state.sidebar.env_editing.as_deref() == Some(&id) {
         state.sidebar.env_editing = None;
         state.sidebar.env_edit_rows.clear();
@@ -47,7 +65,7 @@ fn toggle_edit(state: &mut AppState, id: String) {
         .environments
         .iter()
         .find(|e| e.id == id)
-        .map(|e| e.variables.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .map(|e| e.all_values().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
     rows.sort();
     state.sidebar.env_editing = Some(id);
@@ -56,7 +74,8 @@ fn toggle_edit(state: &mut AppState, id: String) {
 
 /// Applies one row's edit to the variables it touches: the key it had and
 /// the key it has. Every other variable stays as stored, so a value a
-/// script changed meanwhile survives typing in another row.
+/// script changed meanwhile survives typing in another row. A renamed
+/// variable keeps its enabled and secret flags.
 fn edit_row(state: &mut AppState, env_id: &str, row: usize, edit: impl FnOnce(&mut (String, String))) {
     if state.sidebar.env_editing.as_deref() != Some(env_id) {
         return;
@@ -66,7 +85,17 @@ fn edit_row(state: &mut AppState, env_id: &str, row: usize, edit: impl FnOnce(&m
     let before = entry.0.trim().to_owned();
     edit(entry);
     let after = entry.0.trim().to_owned();
-    rekey(state, env_id, &[&before, &after]);
+    let Some(env) = state.environments.iter_mut().find(|e| e.id == env_id) else { return };
+    let carried = (before != after && env.value_of(&before).is_some() && env.value_of(&after).is_none())
+        .then(|| (env.is_enabled(&before), env.secret.contains(&before)));
+    rekey(env, &state.sidebar.env_edit_rows, &[&before, &after]);
+    if let Some((enabled, secret)) = carried {
+        env.set_enabled(&after, enabled);
+        if secret && !after.is_empty() {
+            env.secret.insert(after);
+        }
+    }
+    save_by_id(state, env_id);
 }
 
 fn remove_row(state: &mut AppState, env_id: &str, row: usize) {
@@ -78,20 +107,50 @@ fn remove_row(state: &mut AppState, env_id: &str, row: usize) {
         return;
     }
     let (key, _) = state.sidebar.env_edit_rows.remove(row);
-    rekey(state, env_id, &[key.trim()]);
+    if let Some(env) = state.environments.iter_mut().find(|e| e.id == env_id) {
+        rekey(env, &state.sidebar.env_edit_rows, &[key.trim()]);
+    }
+    save_by_id(state, env_id);
+}
+
+/// Changes the flags of the variable on row `row`, if it has a name.
+fn flag_row(state: &mut AppState, env_id: &str, row: usize, change: impl FnOnce(&mut AppEnvironment, &str)) {
+    if state.sidebar.env_editing.as_deref() != Some(env_id) {
+        return;
+    }
+    let Some(key) = state.sidebar.env_edit_rows.get(row).map(|(k, _)| k.trim().to_owned()) else { return };
+    let Some(env) = state.environments.iter_mut().find(|e| e.id == env_id) else { return };
+    if key.is_empty() || env.value_of(&key).is_none() {
+        return;
+    }
+    change(env, &key);
+    save_by_id(state, env_id);
 }
 
 /// Stores each of `keys` with the value of the first row holding it, or
 /// drops it when no row does. Blank keys are never stored.
-fn rekey(state: &mut AppState, env_id: &str, keys: &[&str]) {
-    let Some(env) = state.environments.iter_mut().find(|e| e.id == env_id) else { return };
+fn rekey(env: &mut AppEnvironment, rows: &[(String, String)], keys: &[&str]) {
     for &key in keys.iter().filter(|k| !k.is_empty()) {
-        match state.sidebar.env_edit_rows.iter().find(|(k, _)| k.trim() == key) {
-            Some((_, value)) => env.variables.insert(key.to_owned(), value.clone()),
-            None => env.variables.remove(key),
-        };
+        match rows.iter().find(|(k, _)| k.trim() == key) {
+            Some((_, value)) => env.put(key, value.clone()),
+            None => env.remove(key),
+        }
     }
-    save_by_id(state, env_id);
+}
+
+/// An inactive copy named `<name> copy`, numbered when taken.
+fn duplicate(state: &mut AppState, id: &str) {
+    state.sidebar.context_menu = None;
+    let Some(original) = state.environments.iter().find(|e| e.id == id) else { return };
+    let names: Vec<&str> = state.environments.iter().map(|e| e.name.as_str()).collect();
+    let copy = AppEnvironment {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: super::tree::clone_name(&original.name, &names),
+        is_active: false,
+        ..original.clone()
+    };
+    save(state, &copy);
+    state.environments.push(copy);
 }
 
 fn save_by_id(state: &mut AppState, id: &str) {
@@ -167,6 +226,51 @@ mod tests {
         assert_eq!(state.environments[0].variables["a"], "1", "the first row wins");
         send(&mut state, SidebarMsg::EnvironmentVarRemoved(id, 0));
         assert_eq!(state.environments[0].variables["a"], "2");
+    }
+
+    #[test]
+    fn a_switched_off_variable_never_resolves_and_keeps_its_flags_through_a_rename_and_restart() {
+        let (mut state, dir, id) = editing(&[("base", "https://x"), ("token", "t0k")]);
+        send(&mut state, SidebarMsg::EnvironmentSelected(id.clone()));
+        send(&mut state, SidebarMsg::EnvironmentVarEnabledToggled(id.clone(), 1));
+        send(&mut state, SidebarMsg::EnvironmentVarSecretToggled(id.clone(), 1));
+        let resolved = |state: &crate::app::AppState| {
+            rustman_core::template::substitute("{{base}}/{{token}}", state.effective_env().as_ref())
+        };
+        assert_eq!(resolved(&state), "https://x/{{token}}", "a switched-off variable is left unresolved");
+
+        send(&mut state, SidebarMsg::EnvironmentVarKeyChanged(id.clone(), 1, "api_token".into()));
+        send(&mut state, SidebarMsg::EnvironmentVarValueChanged(id.clone(), 1, "t1k".into()));
+        let env = &state.environments[0];
+        assert_eq!(env.disabled.get("api_token").map(String::as_str), Some("t1k"));
+        assert!(env.secret.contains("api_token") && !env.secret.contains("token"));
+        assert!(!env.variables.contains_key("api_token"));
+
+        send(&mut state, SidebarMsg::EnvironmentVarRevealToggled(id.clone(), 1));
+        assert!(state.sidebar.env_revealed.contains("api_token"));
+        std::hint::black_box(crate::ui::layout::view(&state));
+        drop(state);
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        assert_eq!(state.environments[0].disabled["api_token"], "t1k", "the flags survive a restart");
+        send(&mut state, SidebarMsg::EnvironmentToggleEdit(id.clone()));
+        assert!(state.sidebar.env_edit_rows.contains(&("api_token".into(), "t1k".into())), "a switched-off row still shows");
+        send(&mut state, SidebarMsg::EnvironmentVarEnabledToggled(id, 0));
+        assert_eq!(state.environments[0].variables["api_token"], "t1k");
+    }
+
+    #[test]
+    fn duplicating_an_environment_copies_values_and_flags_under_a_new_name() {
+        let (mut state, _dir, id) = editing(&[("base", "https://x"), ("token", "t")]);
+        send(&mut state, SidebarMsg::EnvironmentVarEnabledToggled(id.clone(), 0));
+        send(&mut state, SidebarMsg::EnvironmentVarSecretToggled(id.clone(), 1));
+        send(&mut state, SidebarMsg::EnvironmentDuplicated(id.clone()));
+        send(&mut state, SidebarMsg::EnvironmentDuplicated(id.clone()));
+        let names: Vec<&str> = state.environments.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Environment 1", "Environment 1 copy", "Environment 1 copy 2"]);
+        let (original, copy) = (&state.environments[0], &state.environments[1]);
+        assert_ne!(copy.id, original.id);
+        assert!(!copy.is_active);
+        assert_eq!((&copy.variables, &copy.disabled, &copy.secret), (&original.variables, &original.disabled, &original.secret));
     }
 
     #[test]

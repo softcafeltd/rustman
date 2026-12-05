@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Environments: switch a variable off without deleting it (it then resolves as undefined everywhere, scripts included), mark it secret (shown as dots with a show/hide button, also in the variable hover card), and **Duplicate** an environment. Postman environment import keeps disabled and `secret` variables instead of dropping or flattening them, and export writes both back; **Export…** leaves secret values out and **Export with secrets…** keeps them. Inline creation from the hover card can now mark an environment variable secret.
 - History: a filter field (method, URL or status), and a right-click menu on each entry with **Open**, **Save to collection…** and **Delete**.
 - Right-click a tab for **Close**, **Close other tabs**, **Close tabs to the right**, **Close all tabs** and **Duplicate tab** (an unsaved copy of the draft). Tabs without unsaved edits close at once; the rest are discarded only after one question. "Close Other Tabs" and "Close All Tabs" are also in the command palette.
 - **Request** tab in the response pane: the request exactly as it went out, after variables, scripts and auth signing, with credential headers hidden until **Show credentials**, and **Copy as HTTP**. A failed send lists the headers it sent in its details. Nothing of it is saved.

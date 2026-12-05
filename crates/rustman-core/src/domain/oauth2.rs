@@ -285,6 +285,7 @@ mod tests {
             name: "e".into(),
             variables: Default::default(),
             is_active: true,
+            ..Default::default()
         };
         env.variables.insert("host".into(), "auth.test".into());
         env.variables.insert("pw".into(), "p&w".into());

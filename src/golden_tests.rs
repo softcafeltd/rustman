@@ -800,9 +800,26 @@ fn environments_golden_rows_load() {
     for (got, want) in envs.iter().zip(environments()) {
         assert_eq!(got.id, want.id);
         assert_eq!(got.variables, want.variables);
+        assert_eq!(got.disabled, want.disabled);
+        assert_eq!(got.secret, want.secret);
     }
     assert_eq!(envs[1].variables["token"], "{{vault_token}}");
     assert_eq!(envs[1].variables["empty"], "");
+}
+
+/// Rows written before variable flags existed load with every variable
+/// enabled and none secret.
+#[test]
+fn pre_e6_environment_rows_load_enabled_and_not_secret() {
+    let dir = TempDir::new("env-golden-pre-e6");
+    let conn = storage::open(dir.path()).unwrap();
+    load_tables(&conn, &read_json("legacy/environments_2026_12_e6.json"));
+    let envs = storage::get_environments(&conn).unwrap();
+    assert_eq!(envs.len(), 2);
+    for env in &envs {
+        assert!(env.disabled.is_empty() && env.secret.is_empty(), "{}", env.name);
+    }
+    assert_eq!(envs[1].variables["token"], "{{vault_token}}");
 }
 
 #[test]

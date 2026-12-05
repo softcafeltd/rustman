@@ -1,7 +1,7 @@
 //! Environments: one row each, the active one marked like a selection, and
 //! the open one's variables as a two-column table.
 
-use iced::widget::{Space, column, container, hover, row, stack, text, text_input};
+use iced::widget::{Space, checkbox, column, container, hover, row, stack, text, text_input};
 use iced::{Alignment, Background, Element, Length, Padding};
 
 use crate::app::AppState;
@@ -11,6 +11,7 @@ use crate::state::sidebar::{RenameTarget, rename_input_id, shadowed};
 use crate::ui::components::button::{self, Size, Variant, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button, icon_button_toggled};
 use crate::ui::components::menu::{self, Align, Entry, Item};
+use crate::ui::components::kv_table::checkbox_style;
 use crate::ui::components::{field, hairline, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::theme::{
@@ -26,6 +27,10 @@ const DISCLOSURE: f32 = ICON_LG;
 const INSET: f32 = SPACE_MD + DISCLOSURE + SPACE_XS;
 /// Room kept free at the right for the row's "…" or remove button.
 const ACTIONS: f32 = CONTROL_SM + SPACE_MD;
+/// Room kept free at the right of a variable row for its secret and remove
+/// buttons.
+const VARIABLE_ACTIONS: f32 = 2.0 * CONTROL_SM + SPACE_MD;
+const CHECKBOX: f32 = 14.0;
 /// Share of a variable row given to the key.
 const KEY_PORTION: u16 = 2;
 const VALUE_PORTION: u16 = 3;
@@ -40,7 +45,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         for env in &state.environments {
             list = list.push(environment_row(state, t, env));
             if state.sidebar.env_editing.as_deref() == Some(env.id.as_str()) {
-                list = list.push(variables(t, &env.id, &state.sidebar.env_edit_rows));
+                list = list.push(variables(t, env, &state.sidebar.env_edit_rows, &state.sidebar.env_revealed));
             }
         }
         scroll::vertical(t, list).height(Length::Fill).into()
@@ -152,10 +157,22 @@ fn environment_menu(t: &'static Tokens, env: &AppEnvironment) -> Vec<Entry<'stat
             .into(),
     );
     entries.push(
-        Item::new("Export…", Message::Import(ImportMsg::ExportEnvironment(env.id.clone())))
+        Item::new("Duplicate", side(SidebarMsg::EnvironmentDuplicated(env.id.clone())))
+            .icon(icons::copy())
+            .into(),
+    );
+    entries.push(
+        Item::new("Export…", Message::Import(ImportMsg::ExportEnvironment(env.id.clone(), false)))
             .icon(icons::export())
             .into(),
     );
+    if !env.secret.is_empty() {
+        entries.push(
+            Item::new("Export with secrets…", Message::Import(ImportMsg::ExportEnvironment(env.id.clone(), true)))
+                .icon(icons::export())
+                .into(),
+        );
+    }
     entries.push(Entry::Separator);
     entries.push(
         Item::new("Delete", side(SidebarMsg::EnvironmentDeleted(env.id.clone())))
@@ -195,9 +212,16 @@ fn rename_row<'a>(t: &'static Tokens, name: &'a str) -> Element<'a, Message> {
         .into()
 }
 
-/// The open environment's variables: key and value cells that stay
-/// borderless until focused, a remove button on hover, and an add row.
-fn variables<'a>(t: &'static Tokens, env_id: &'a str, rows: &'a [(String, String)]) -> Element<'a, Message> {
+/// The open environment's variables: an on/off box, key and value cells
+/// that stay borderless until focused, secret and remove buttons on hover,
+/// and an add row.
+fn variables<'a>(
+    t: &'static Tokens,
+    env: &'a AppEnvironment,
+    rows: &'a [(String, String)],
+    revealed: &std::collections::HashSet<String>,
+) -> Element<'a, Message> {
+    let env_id = env.id.as_str();
     let columns = row![
         text("Variable").size(TEXT_CAPTION).font(UI_FONT_MEDIUM).color(t.text_muted).width(Length::FillPortion(KEY_PORTION)),
         text("Value").size(TEXT_CAPTION).font(UI_FONT_MEDIUM).color(t.text_muted).width(Length::FillPortion(VALUE_PORTION)),
@@ -205,12 +229,18 @@ fn variables<'a>(t: &'static Tokens, env_id: &'a str, rows: &'a [(String, String
     .spacing(SPACE_MD);
     let mut table = column![container(columns).height(CONTROL_SM).align_y(Alignment::End).padding(Padding {
         left: INSET,
-        right: ACTIONS,
+        right: VARIABLE_ACTIONS,
         bottom: SPACE_XS,
         ..Padding::ZERO
     })];
     for (index, (key, value)) in rows.iter().enumerate() {
-        let row = variable_row(t, env_id, index, key, value, shadowed(rows, index));
+        let name = key.trim();
+        let flags = Flags {
+            enabled: env.is_enabled(name),
+            secret: env.secret.contains(name),
+            revealed: revealed.contains(name),
+        };
+        let row = variable_row(t, env_id, index, key, value, shadowed(rows, index), flags);
         table = table.push(row);
     }
     let add = iced::widget::button(
@@ -236,8 +266,16 @@ fn variables<'a>(t: &'static Tokens, env_id: &'a str, rows: &'a [(String, String
         .into()
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct Flags {
+    enabled: bool,
+    secret: bool,
+    revealed: bool,
+}
+
 /// One variable. A key repeating an earlier row's is shown in the error
-/// color, since only the first row's value is used.
+/// color, since only the first row's value is used; a switched-off one is
+/// muted; a secret value shows as dots until revealed.
 fn variable_row<'a>(
     t: &'static Tokens,
     env_id: &'a str,
@@ -245,7 +283,9 @@ fn variable_row<'a>(
     key: &'a str,
     value: &'a str,
     duplicate: bool,
+    flags: Flags,
 ) -> Element<'a, Message> {
+    let ink = if flags.enabled { t.text } else { t.text_muted };
     let cell = |placeholder: &'static str, value: &'a str| {
         text_input(placeholder, value)
             .size(TEXT_SM)
@@ -255,25 +295,55 @@ fn variable_row<'a>(
     };
     let key_cell = cell("name", key)
         .style(move |_, status| iced::widget::text_input::Style {
-            value: if duplicate { t.status.error } else { t.text },
+            value: if duplicate { t.status.error } else { ink },
             ..field::cell(t, status)
         })
         .on_input(move |k| Message::Sidebar(SidebarMsg::EnvironmentVarKeyChanged(env_id.to_owned(), index, k)))
         .width(Length::FillPortion(KEY_PORTION));
     let value_cell = cell("value", value)
+        .secure(flags.secret && !flags.revealed)
+        .style(move |_, status| iced::widget::text_input::Style {
+            value: ink,
+            ..field::cell(t, status)
+        })
         .on_input(move |v| Message::Sidebar(SidebarMsg::EnvironmentVarValueChanged(env_id.to_owned(), index, v)))
         .width(Length::FillPortion(VALUE_PORTION));
-    let base = container(row![key_cell, value_cell].spacing(SPACE_MD).align_y(Alignment::Center))
+    let enabled = checkbox(flags.enabled)
+        .on_toggle(move |_| Message::Sidebar(SidebarMsg::EnvironmentVarEnabledToggled(env_id.to_owned(), index)))
+        .size(CHECKBOX)
+        .spacing(0)
+        .style(move |_, status| checkbox_style(t, status));
+    let enabled = tooltip::tooltip(
+        t,
+        container(enabled).center_x(DISCLOSURE).center_y(ROW_HEIGHT),
+        if flags.enabled { "Switch off: the variable stays but is not used" } else { "Switch on" },
+        None,
+    );
+    let base = container(row![enabled, key_cell, value_cell].spacing(SPACE_XS).align_y(Alignment::Center))
         .height(ROW_HEIGHT)
         .align_y(Alignment::Center)
         .padding(Padding {
-            left: INSET - SPACE_XS - 2.0,
-            right: ACTIONS,
+            left: SPACE_MD,
+            right: VARIABLE_ACTIONS,
             ..Padding::ZERO
         });
-    let remove = icon_button(t, icons::close(), IconSize::Small)
-        .on_press(Message::Sidebar(SidebarMsg::EnvironmentVarRemoved(env_id.to_owned(), index)));
-    let actions = container(remove)
+    let send = move |msg: fn(String, usize) -> SidebarMsg| Message::Sidebar(msg(env_id.to_owned(), index));
+    let secret = icon_button_toggled(t, icons::lock(), IconSize::Small, flags.secret)
+        .on_press(send(SidebarMsg::EnvironmentVarSecretToggled));
+    let secret = tooltip::tooltip(
+        t,
+        secret,
+        if flags.secret { "Secret: shown as dots, left out of shared exports" } else { "Make this a secret" },
+        None,
+    );
+    let remove = icon_button(t, icons::close(), IconSize::Small).on_press(send(SidebarMsg::EnvironmentVarRemoved));
+    let mut buttons = row![].spacing(0).align_y(Alignment::Center);
+    if flags.secret {
+        let eye = if flags.revealed { icons::eye_closed() } else { icons::eye() };
+        let reveal = icon_button(t, eye, IconSize::Small).on_press(send(SidebarMsg::EnvironmentVarRevealToggled));
+        buttons = buttons.push(tooltip::tooltip(t, reveal, if flags.revealed { "Hide value" } else { "Show value" }, None));
+    }
+    let actions = container(buttons.push(secret).push(remove))
         .width(Length::Fill)
         .height(ROW_HEIGHT)
         .align_x(Alignment::End)
@@ -334,10 +404,11 @@ mod tests {
     #[test]
     fn the_name_field_keeps_focus_when_it_becomes_a_duplicate() {
         let t = crate::ui::theme::Tokens::for_theme(0);
-        let mut tree = Tree::new(variable_row(t, "env", 1, "bas", "x", false));
+        let flags = Flags { enabled: true, ..Flags::default() };
+        let mut tree = Tree::new(variable_row(t, "env", 1, "bas", "x", false, flags));
         first_input(&mut tree).expect("the name field").focus();
 
-        tree.diff(variable_row(t, "env", 1, "base", "x", true));
+        tree.diff(variable_row(t, "env", 1, "base", "x", true, flags));
         assert!(first_input(&mut tree).is_some_and(|input| input.is_focused()));
     }
 }

@@ -71,6 +71,13 @@
       "not_null": true,
       "default": "0",
       "primary_key": false
+    },
+    {
+      "name": "variable_flags",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
     }
   ],
   "globals": [

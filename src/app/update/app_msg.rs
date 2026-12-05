@@ -399,6 +399,7 @@ mod response_tests {
             name: id.into(),
             variables: [("token".to_owned(), "old".to_owned())].into(),
             is_active,
+            ..Default::default()
         }
     }
 
@@ -475,6 +476,7 @@ mod response_tests {
             name: "a".into(),
             variables: Default::default(),
             is_active: true,
+            ..Default::default()
         }];
         let (generation, request) = send(&mut state);
         respond(&mut state, generation, request, Some("a"));

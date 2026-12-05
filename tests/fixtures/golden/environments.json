@@ -7,17 +7,20 @@
         "token": "dev-token",
         "base_url": "http://localhost:8080"
       },
-      "is_active": 0
+      "is_active": 0,
+      "variable_flags": "{}"
     },
     {
       "id": "env-prod",
       "name": "Production",
       "variables": {
         "base_url": "https://api.example.com",
+        "legacy_url": "https://api.example.com/v0",
         "empty": "",
         "token": "{{vault_token}}"
       },
-      "is_active": 1
+      "is_active": 1,
+      "variable_flags": "{\"disabled\":[\"legacy_url\"],\"secret\":[\"token\"]}"
     }
   ]
 }

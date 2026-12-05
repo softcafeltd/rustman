@@ -243,7 +243,7 @@ fn clone_request(state: &mut AppState, id: &str, collection_id: &str) -> Task<Me
 
 /// `<name> copy`, then `<name> copy 2`, `<name> copy 3`… until unique in the
 /// collection, ignoring case: names that differ only in case read the same.
-fn clone_name(name: &str, existing: &[&str]) -> String {
+pub(super) fn clone_name(name: &str, existing: &[&str]) -> String {
     let taken = |candidate: &str| existing.iter().any(|n| n.eq_ignore_ascii_case(candidate));
     let base = format!("{name} copy");
     if !taken(&base) {

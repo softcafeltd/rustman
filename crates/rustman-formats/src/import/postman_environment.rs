@@ -1,9 +1,8 @@
 //! Postman environment files (`*.postman_environment.json`): import and export.
 
-use std::collections::HashMap;
-
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::variable::{Variable, VariableKind};
+use rustman_core::secrets::is_secret_value;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -101,66 +100,61 @@ pub fn import_globals(text: &str) -> Result<ImportedGlobals, String> {
 }
 
 /// The environment `text` describes, inactive and under a new id. A disabled
-/// value is left out, since an environment here has no off switch for one,
-/// and a repeated key keeps its first value.
+/// value is kept switched off, a `secret` one is marked secret, and a
+/// repeated key keeps its first value.
 pub fn import(text: &str) -> Result<ImportedEnvironment, String> {
     let file: EnvironmentFile =
         serde_json::from_str(text).map_err(|e| format!("Invalid Postman environment: {e}"))?;
-    let mut variables = HashMap::new();
-    let mut disabled = 0_usize;
-    let mut secrets = 0_usize;
+    let mut environment = AppEnvironment {
+        id: uuid::Uuid::new_v4().to_string(),
+        ..AppEnvironment::default()
+    };
     for entry in file.values {
         let key = entry.key.trim().to_owned();
-        if key.is_empty() {
+        if key.is_empty() || environment.value_of(&key).is_some() {
             continue;
         }
-        if !entry.enabled {
-            disabled += 1;
-            continue;
-        }
-        secrets += usize::from(entry.kind == "secret");
         let value = match entry.value {
             Value::Null => String::new(),
             Value::String(text) => text,
             other => other.to_string(),
         };
-        variables.entry(key).or_insert(value);
+        if entry.kind == "secret" {
+            environment.secret.insert(key.clone());
+        }
+        if entry.enabled {
+            environment.variables.insert(key, value);
+        } else {
+            environment.disabled.insert(key, value);
+        }
     }
-    let name = if file.name.trim().is_empty() {
+    environment.name = if file.name.trim().is_empty() {
         "Imported environment".to_owned()
     } else {
         file.name
     };
-    let warnings = [
-        (disabled > 0).then(|| format!("\"{name}\": {disabled} disabled variable(s) were left out")),
-        (secrets > 0).then(|| format!("\"{name}\": {secrets} secret variable(s) were imported as plain values")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
     Ok(ImportedEnvironment {
-        environment: AppEnvironment {
-            id: uuid::Uuid::new_v4().to_string(),
-            name,
-            variables,
-            is_active: false,
-        },
-        warnings,
+        environment,
+        warnings: Vec::new(),
     })
 }
 
 /// `environment` as a Postman environment file, variables in name order.
-pub fn export(environment: &AppEnvironment) -> String {
-    let mut keys: Vec<&String> = environment.variables.keys().collect();
-    keys.sort();
-    let values: Vec<Value> = keys
+/// Without `include_secrets` a secret variable goes out with an empty value,
+/// unless it only names a `{{variable}}`.
+pub fn export(environment: &AppEnvironment, include_secrets: bool) -> String {
+    let mut rows: Vec<(&String, &String)> = environment.all_values().collect();
+    rows.sort();
+    let values: Vec<Value> = rows
         .into_iter()
-        .map(|key| {
+        .map(|(key, value)| {
+            let secret = environment.secret.contains(key);
+            let value = if secret && !include_secrets && is_secret_value(value) { "" } else { value };
             json!({
                 "key": key,
-                "value": environment.variables[key],
-                "type": "default",
-                "enabled": true,
+                "value": value,
+                "type": if secret { "secret" } else { "default" },
+                "enabled": environment.variables.contains_key(key),
             })
         })
         .collect();
@@ -198,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn values_import_as_text_and_disabled_ones_are_reported() {
+    fn values_import_as_text_and_disabled_ones_stay_switched_off() {
         let imported = import(FILE).unwrap();
         let env = &imported.environment;
         assert_eq!(env.name, "Staging");
@@ -206,33 +200,56 @@ mod tests {
         assert_ne!(env.id, "e1", "the id is new, so importing twice never overwrites");
         assert_eq!(env.variables["base_url"], "https://staging.example.com", "the first of a repeated key wins");
         assert_eq!(env.variables["retries"], "3");
-        assert!(!env.variables.contains_key("old"));
         assert_eq!(env.variables.len(), 2);
-        assert_eq!(imported.warnings, ["\"Staging\": 1 disabled variable(s) were left out"]);
+        assert_eq!(env.disabled["old"], "x");
+        assert!(imported.warnings.is_empty());
     }
 
     #[test]
-    fn secret_values_are_imported_as_plain_text_and_reported() {
+    fn secret_values_are_imported_as_secret() {
         let imported = import(
             r#"{"name": "Prod", "values": [{"key": "token", "value": "s3cret", "type": "secret", "enabled": true}]}"#,
         )
         .unwrap();
         assert_eq!(imported.environment.variables["token"], "s3cret");
-        assert_eq!(imported.warnings, ["\"Prod\": 1 secret variable(s) were imported as plain values"]);
+        assert!(imported.environment.secret.contains("token"));
     }
 
     #[test]
     fn an_export_imports_back_and_lists_names_in_order() {
-        let original = import(FILE).unwrap().environment;
-        let text = export(&original);
+        let mut original = import(FILE).unwrap().environment;
+        original.secret.insert("retries".into());
+        let text = export(&original, true);
         let parsed: Value = serde_json::from_str(&text).unwrap();
-        let keys: Vec<&str> = parsed["values"].as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap()).collect();
-        assert_eq!(keys, ["base_url", "retries"]);
+        let rows: Vec<(&str, &str, bool)> = parsed["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| (v["key"].as_str().unwrap(), v["type"].as_str().unwrap(), v["enabled"].as_bool().unwrap()))
+            .collect();
+        assert_eq!(rows, [("base_url", "default", true), ("old", "default", false), ("retries", "secret", true)]);
         assert_eq!(parsed["_postman_variable_scope"], "environment");
 
         let back = import(&text).unwrap().environment;
         assert_eq!(back.name, original.name);
         assert_eq!(back.variables, original.variables);
+        assert_eq!(back.disabled, original.disabled);
+        assert_eq!(back.secret, original.secret);
+    }
+
+    #[test]
+    fn a_shared_export_leaves_secret_values_out_but_keeps_placeholders() {
+        let mut env = import(FILE).unwrap().environment;
+        env.variables.insert("token".into(), "s3cret".into());
+        env.variables.insert("vault".into(), "{{vault_token}}".into());
+        env.secret.extend(["token".to_owned(), "vault".to_owned()]);
+        let parsed: Value = serde_json::from_str(&export(&env, false)).unwrap();
+        let value = |key: &str| {
+            parsed["values"].as_array().unwrap().iter().find(|v| v["key"] == key).unwrap()["value"].clone()
+        };
+        assert_eq!(value("token"), "");
+        assert_eq!(value("vault"), "{{vault_token}}");
+        assert_eq!(value("base_url"), "https://staging.example.com");
     }
 
     #[test]

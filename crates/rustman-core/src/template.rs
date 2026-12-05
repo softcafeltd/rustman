@@ -272,6 +272,7 @@ mod tests {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
             is_active: true,
+            ..Default::default()
         }
     }
 

@@ -7,8 +7,8 @@
 Location: `docs/plan/everyday-parity.md`.
 
 Last updated: 2026-12-05
-Overall: 5 / 9 phases done (Track E1 complete; Track E2 not started)
-Next: E6. Decisions 12-14 are still PROPOSED and need the maintainer's agreement before E6 and E9 start.
+Overall: 6 / 9 phases done (Track E1 complete; Track E2 in progress)
+Next: E7.
 
 ## Progress dashboard
 
@@ -28,7 +28,7 @@ All Track E1 commits are on `dev`, not yet merged to `master`.
 
 | Phase | Name | Status | Blocks other work | Depends on | Commit |
 |---|---|---|---|---|---|
-| E6 | Environments: duplicate, enable/disable a variable, secret values | NOT STARTED | none | G1, G2 | |
+| E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | |
 | E7 | Duplicate folder and collection, "Save as" | NOT STARTED | none | G1 | |
 | E8 | Filter box over the collections tree | NOT STARTED | none | G1 | |
 | E9 | Cookie manager | NOT STARTED | none | G1, G3 | |
@@ -40,7 +40,7 @@ Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each l
 | Gate | Condition | Status |
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-04) |
-| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05, `legacy/saved_request_variants_2026_12_e1.json`); E6 not met |
+| G2 | Golden fixture diffs for E1 and E6 reviewed; legacy copies kept | E1 met (2026-12-05, `legacy/saved_request_variants_2026_12_e1.json`); E6 met (2026-12-05, `legacy/environments_2026_12_e6.json`) |
 | G3 | `cargo deny check` passes with `reqwest_cookie_store` added | not met |
 
 ## Context
@@ -78,9 +78,9 @@ Gaps:
 | 9 | The sent-request snapshot comes from the transport (final hop, after Digest/SigV4) and is never persisted (`#[serde(skip)]`) | Shows the truth; keeps secrets out of history and goldens | AGREED |
 | 10 | Sensitive headers in the Request tab are masked with a reveal toggle | Screen-sharing safety | AGREED |
 | 11 | Closing several tabs asks once ("Discard N unsaved tabs?") | One prompt per action, not per tab | AGREED |
-| 12 | Environment flags live in a new `variable_flags` JSON column (SQLite migration in `crates/rustman-store/src/schema.rs`); `variables` stays a map | Keeps old data and code paths intact; reverses `variable-everywhere.md` D53 | PROPOSED |
-| 13 | Store migrations follow the project's existing chain in `schema.rs`, not Flyway files | Embedded SQLite with an established `user_version` chain | PROPOSED |
-| 14 | Cookies stay in memory for the session; no cookie file on disk | Same as today; no session secrets written to disk | PROPOSED |
+| 12 | Environment flags live in a new `variable_flags` JSON column (SQLite migration in `crates/rustman-store/src/schema.rs`); `variables` stays a map | Keeps old data and code paths intact; reverses `variable-everywhere.md` D53 | AGREED (2026-12-05) |
+| 13 | Store migrations follow the project's existing chain in `schema.rs`, not Flyway files | Embedded SQLite with an established `user_version` chain | AGREED (2026-12-05) |
+| 14 | Cookies stay in memory for the session; no cookie file on disk | Same as today; no session secrets written to disk | AGREED (2026-12-05) |
 
 ## Phase E1: Body types
 
@@ -168,20 +168,20 @@ Exit criteria:
 
 ## Phase E6: Environments
 
-Status: NOT STARTED · Blocks: none · Depends on: G1, G2 · Est: 1-1.5 days
+Status: DONE · Blocks: none · Depends on: G1, G2 · Est: 1-1.5 days
 
-- [ ] E6.1 Migration: `environments.variable_flags TEXT NOT NULL DEFAULT '{}'` (decision 12). `AppEnvironment` gains `disabled: BTreeSet<String>` and `secret: BTreeSet<String>` with serde defaults.
-- [ ] E6.2 Resolution and `pm.environment` skip disabled variables (same as an absent one); undefined-variable warnings treat them as undefined.
-- [ ] E6.3 UI: per-variable enabled checkbox and secret toggle; secret values masked with reveal; hover card (V1) shows secret values masked.
-- [ ] E6.4 Environment menu: Duplicate (name `<name> copy`, numbered when taken).
-- [ ] E6.5 Postman environment import/export maps `enabled` and `type: secret` (closes the loss noted in `offline-postman.md` G2). Secret values follow the "Include secrets" switch.
-- [ ] E6.6 Inline create (X3): the Secret toggle now also works for the Environment target (reverses D53).
-- [ ] E6.7 Goldens per decision 2; tests for migration on an old database, resolution, import/export.
-- [ ] E6.8 `CHANGELOG.md`, `docs/DEVELOPMENT.md` Variables row.
+- [x] E6.1 Migration: `environments.variable_flags TEXT NOT NULL DEFAULT '{}'` (decision 12). `AppEnvironment` gains `disabled: BTreeSet<String>` and `secret: BTreeSet<String>` with serde defaults. Landed as `disabled: HashMap<String, String>` (see Deviations); the column holds `{"disabled": [names], "secret": [names]}` and every value stays in `variables`.
+- [x] E6.2 Resolution and `pm.environment` skip disabled variables (same as an absent one); undefined-variable warnings treat them as undefined.
+- [x] E6.3 UI: per-variable enabled checkbox and secret toggle; secret values masked with reveal; hover card (V1) shows secret values masked.
+- [x] E6.4 Environment menu: Duplicate (name `<name> copy`, numbered when taken).
+- [x] E6.5 Postman environment import/export maps `enabled` and `type: secret` (closes the loss noted in `offline-postman.md` G2). Secret values follow the "Include secrets" switch.
+- [x] E6.6 Inline create (X3): the Secret toggle now also works for the Environment target (reverses D53).
+- [x] E6.7 Goldens per decision 2; tests for migration on an old database, resolution, import/export.
+- [x] E6.8 `CHANGELOG.md`, `docs/DEVELOPMENT.md` Variables row.
 
 Exit criteria:
-- [ ] An old database migrates with all variables enabled and none secret.
-- [ ] A disabled variable never reaches a sent request.
+- [x] An old database migrates with all variables enabled and none secret.
+- [x] A disabled variable never reaches a sent request.
 
 ## Phase E7: Duplicate folder and collection, "Save as"
 
@@ -224,7 +224,7 @@ Exit criteria:
 - [ ] `cargo deny check` passes.
 - [ ] Cookie edits take effect on the next send without restarting.
 
-## Deviations and known limits (Track E1)
+## Deviations and known limits
 
 Recorded so they are not mistaken for gaps later.
 
@@ -235,6 +235,9 @@ Recorded so they are not mistaken for gaps later.
 | E2 | cURL import reads `-L` (E2.4) | Imported commands always follow redirects | Pasted commands keep behaving as they did; turning the switch off on import would surprise users |
 | E2 | Not planned | Code generators ignore the switch | Each target library keeps its own redirect default |
 | E3 | "Final reqwest request" headers (E3.1) | `Host` and `Content-Length` are not listed | hyper adds them below reqwest, after the snapshot is taken |
+| E6 | `disabled: BTreeSet<String>` (E6.1) | `disabled: HashMap<String, String>` beside `variables` | `variables` keeps meaning "what resolves", so every resolution path, `pm.environment` and the undefined warnings skip a disabled variable with no change of their own |
+| E6 | Secret values follow the "Include secrets" switch (E6.5) | Environment menu has **Export…** (secret values blanked, placeholders kept) and **Export with secrets…** | Environment export has no dialog to host the switch |
+| E6 | Not planned | Postman environment import no longer warns about disabled or secret variables | Both are now kept |
 | E5 | Esc clears the filter (E5.2) | Esc clears through the global Escape handler while the History panel is shown | The text input has no Esc hook of its own |
 
 ## Verification
@@ -248,7 +251,7 @@ Recorded so they are not mistaken for gaps later.
 | Request tab shows what went on the wire, masked | Test E3.5 | passed |
 | Batch tab close never loses a draft silently | Reducer tests E4.5 | passed |
 | History delete and save work | Tests E5.5 | passed |
-| Disabled env variables never sent | Test E6.2 | not checked |
+| Disabled env variables never sent | `a_switched_off_variable_never_resolves_and_keeps_its_flags_through_a_rename_and_restart`, `a_disabled_variable_resolves_as_absent_and_keeps_its_value` | passed |
 | Duplicates share no ids | Test E7.4 | not checked |
 | Cookie edits apply | Test E9.5 | not checked |
 

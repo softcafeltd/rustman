@@ -217,6 +217,10 @@ pub enum SidebarMsg {
     EnvironmentVarKeyChanged(String, usize, String),
     EnvironmentVarValueChanged(String, usize, String),
     EnvironmentVarRemoved(String, usize),
+    EnvironmentVarEnabledToggled(String, usize),
+    EnvironmentVarSecretToggled(String, usize),
+    EnvironmentVarRevealToggled(String, usize),
+    EnvironmentDuplicated(String),
     ToggleCollapsed,
 }
 
@@ -750,7 +754,8 @@ pub enum ImportMsg {
     EnvironmentImported(crate::services::import::postman_environment::ImportedEnvironment),
     GlobalsImported(crate::services::import::postman_environment::ImportedGlobals),
     /// Save the environment with this id as a Postman environment file.
-    ExportEnvironment(String),
+    /// An environment as a Postman file; `true` keeps secret values.
+    ExportEnvironment(String, bool),
     /// The answer to an imported collection whose ids are taken.
     ClashResolved(ClashChoice),
     ExportDone(String),

@@ -237,6 +237,8 @@ pub struct SidebarState {
     pub last_press: Option<(String, Instant)>,
     pub env_editing: Option<String>,
     pub env_edit_rows: Vec<(String, String)>,
+    /// Secret variables of the open environment shown in clear, by name.
+    pub env_revealed: HashSet<String>,
     pub collapsed: bool,
     /// Collection names for files a pending commit deletes, from the last commit.
     pub git_removed_names: HashMap<String, String>,
@@ -279,11 +281,10 @@ impl SidebarState {
             if key.is_empty() || !seen.insert(key.to_owned()) {
                 return true;
             }
-            env.variables.get(key).inspect(|stored| value.clone_from(stored)).is_some()
+            env.value_of(key).inspect(|stored| value.clone_from(stored)).is_some()
         });
         let mut added: Vec<(String, String)> = env
-            .variables
-            .iter()
+            .all_values()
             .filter(|(key, _)| !seen.contains(key.as_str()))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
@@ -309,6 +310,7 @@ impl Default for SidebarState {
             last_press: None,
             env_editing: None,
             env_edit_rows: Vec::new(),
+            env_revealed: HashSet::new(),
             collapsed: false,
             git_removed_names: HashMap::new(),
             tree_cache: RefCell::default(),

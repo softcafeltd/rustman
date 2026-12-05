@@ -288,6 +288,7 @@ mod tests {
             name: "env".into(),
             variables: HashMap::new(),
             is_active: true,
+            ..Default::default()
         }
     }
 

@@ -18,6 +18,7 @@ const MIGRATIONS: &[Migration] = &[
     collection_passthrough,
     inherited_auth,
     global_variables,
+    environment_variable_flags,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -156,6 +157,13 @@ fn global_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              variables_json TEXT NOT NULL DEFAULT '[]'
          );",
     )
+}
+
+/// Which environment variables are switched off or secret, as JSON. The
+/// values stay in `variables`, so a database read by an older build still
+/// finds every one of them.
+fn environment_variable_flags(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "environments", "variable_flags", "TEXT NOT NULL DEFAULT '{}'")
 }
 
 /// Adds a column unless it is already there, which it is in databases that

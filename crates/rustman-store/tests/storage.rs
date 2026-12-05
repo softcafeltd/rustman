@@ -131,6 +131,41 @@ fn a_database_from_before_collection_variables_still_opens_with_none() {
 }
 
 #[test]
+fn a_database_from_before_variable_flags_opens_with_every_variable_enabled_and_none_secret() {
+    let dir = TempDir::new("pre-flags");
+    {
+        let conn = open(dir.path()).expect("open db");
+        conn.execute_batch(
+            "ALTER TABLE environments DROP COLUMN variable_flags; PRAGMA user_version = 7;
+             INSERT INTO environments (id, name, variables, is_active)
+             VALUES ('e', 'Old', '{\"base\":\"https://a.test\",\"token\":\"t\"}', 1);",
+        )
+        .unwrap();
+    }
+    let conn = open(dir.path()).expect("reopen migrates");
+    let env = get_environments(&conn).unwrap().remove(0);
+    assert_eq!(env.variables.len(), 2);
+    assert!(env.disabled.is_empty() && env.secret.is_empty());
+}
+
+#[test]
+fn disabled_and_secret_variables_round_trip_and_keep_their_values_in_variables() {
+    let (_dir, conn) = db();
+    let mut env = environments().remove(1);
+    env.set_enabled("token", false);
+    env.secret.insert("base_url".into());
+    save_environment(&conn, &env).unwrap();
+    let back = get_environments(&conn).unwrap().into_iter().find(|e| e.id == env.id).unwrap();
+    assert_eq!(back.variables, env.variables);
+    assert_eq!(back.disabled, env.disabled);
+    assert_eq!(back.secret, env.secret);
+    let stored: String = conn
+        .query_row("SELECT variables FROM environments WHERE id = ?1", [&env.id], |r| r.get(0))
+        .unwrap();
+    assert!(stored.contains("vault_token"), "a disabled value stays where older builds read it: {stored}");
+}
+
+#[test]
 fn deleting_a_collection_removes_only_its_requests_and_groups() {
     let (_dir, conn) = db();
     store(&conn, &sample_collection());

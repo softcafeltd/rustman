@@ -596,6 +596,7 @@ pub fn environments() -> Vec<AppEnvironment> {
                 ("token", "dev-token"),
             ]),
             is_active: false,
+            ..Default::default()
         },
         AppEnvironment {
             id: "env-prod".into(),
@@ -605,6 +606,8 @@ pub fn environments() -> Vec<AppEnvironment> {
                 ("token", "{{vault_token}}"),
                 ("empty", ""),
             ]),
+            disabled: vars(&[("legacy_url", "https://api.example.com/v0")]),
+            secret: ["token".to_owned()].into(),
             is_active: true,
         },
     ]

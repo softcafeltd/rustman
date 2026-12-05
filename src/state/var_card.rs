@@ -45,7 +45,7 @@ impl VarCard {
     }
 
     pub fn can_choose_secret(&self) -> bool {
-        self.scope == Scope::Undefined && matches!(self.target, Some(VarTarget::Collection | VarTarget::Globals))
+        self.scope == Scope::Undefined && self.target.is_some()
     }
 
     pub fn edited(&self) -> bool {

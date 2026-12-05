@@ -45,6 +45,7 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
             name: "rustman-cli".to_owned(),
             variables: Default::default(),
             is_active: true,
+            ..Default::default()
         },
     };
     env.variables.extend(options.vars.iter().cloned());

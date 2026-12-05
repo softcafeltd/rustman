@@ -67,12 +67,12 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             Task::none()
         }
 
-        ImportMsg::ExportEnvironment(id) => {
+        ImportMsg::ExportEnvironment(id, include_secrets) => {
             state.sidebar.context_menu = None;
             let Some(environment) = state.environments.iter().find(|e| e.id == id) else {
                 return Task::none();
             };
-            let json = crate::services::import::postman_environment::export(environment);
+            let json = crate::services::import::postman_environment::export(environment, include_secrets);
             save_json(
                 format!("{}.postman_environment.json", environment.name),
                 "Export Postman Environment",

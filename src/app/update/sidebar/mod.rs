@@ -53,7 +53,11 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         | SidebarMsg::EnvironmentVarAdded(_)
         | SidebarMsg::EnvironmentVarKeyChanged(..)
         | SidebarMsg::EnvironmentVarValueChanged(..)
-        | SidebarMsg::EnvironmentVarRemoved(..) => environments::handle(state, msg),
+        | SidebarMsg::EnvironmentVarRemoved(..)
+        | SidebarMsg::EnvironmentVarEnabledToggled(..)
+        | SidebarMsg::EnvironmentVarSecretToggled(..)
+        | SidebarMsg::EnvironmentVarRevealToggled(..)
+        | SidebarMsg::EnvironmentDuplicated(_) => environments::handle(state, msg),
         tree_msg => return tree::handle(state, tree_msg),
     }
     Task::none()

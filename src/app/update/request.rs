@@ -1382,6 +1382,7 @@ mod curl_export_tests {
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
             is_active: true,
+            ..Default::default()
         };
 
         let cmd = curl::export(&tab.to_request().resolve(Some(&env))).unwrap();
@@ -2616,6 +2617,7 @@ mod completion_tests {
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
             is_active: true,
+            ..Default::default()
         }];
         (dir, state)
     }

@@ -111,6 +111,7 @@ mod tests {
             name: "e".into(),
             variables: [("host".to_owned(), "echo.example".to_owned())].into(),
             is_active: true,
+            ..Default::default()
         }];
         state.tabs.active_tab_mut().set_url("wss://{{host}}/socket".to_owned());
         let _ = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::WsConnect));
