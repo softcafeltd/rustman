@@ -28,10 +28,10 @@ All Track E1 and E2 commits are on `dev`, not yet merged to `master`.
 
 | Phase | Name | Status | Blocks other work | Depends on | Commit |
 |---|---|---|---|---|---|
-| E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | |
-| E7 | Duplicate folder and collection, "Save as" | DONE | none | G1 | |
-| E8 | Filter box over the collections tree | DONE | none | G1 | |
-| E9 | Cookie manager | DONE | none | G1, G3 | |
+| E6 | Environments: duplicate, enable/disable a variable, secret values | DONE | none | G1, G2 | `ceedca6` |
+| E7 | Duplicate folder and collection, "Save as" | DONE | none | G1 | `dc1622d` |
+| E8 | Filter box over the collections tree | DONE | none | G1 | `de4772e` |
+| E9 | Cookie manager | DONE | none | G1, G3 | `f50c19e` |
 
 Order of work: E1, E2, E3, E4, E5, then E6 to E9. Phases are independent; each lands as its own commit.
 
