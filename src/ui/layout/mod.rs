@@ -90,7 +90,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     } else if state.settings_page.is_some() {
         crate::ui::settings::view(state)
     } else {
-        return root;
+        Space::new().into()
     };
     iced::widget::stack![root, iced::widget::container(modal).id(MODAL_ID)].into()
 }

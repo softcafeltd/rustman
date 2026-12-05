@@ -58,6 +58,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Fixed
 
+- Opening or closing a dialog no longer replays the main window's entrance animations or resets its scroll positions.
 - A form-data body with text fields only was sent URL-encoded. Form data is now always multipart; requests saved before this change keep the encoding they were sent with.
 - Dependency advisories in `zip`, `zstd`, `quinn`, `cookie`, `url` and `libsqlite3-sys` and others, by updating the lockfile and moving to `calamine` 0.39, `rusqlite` 0.41 and `zip` 9.
 
