@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use iced::Task;
 use iced::futures::SinkExt;
-use rustman_core::batch::{BaselineMode, Batch, Plan, Report};
+use rustman_core::batch::{BaselineMode, Batch, Plan};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{Group, ImportedGroup};
@@ -15,7 +15,7 @@ use rustman_core::store::Change;
 use tokio_util::sync::CancellationToken;
 
 use crate::app::AppState;
-use crate::message::{Message, RunChanges, RunnerMsg};
+use crate::message::{Message, ReportFormat, RunChanges, RunnerMsg};
 use crate::services::http::ReqwestTransport;
 use crate::state::runner::{
     BODY_KEPT, DataFile, MAX_DATA_ROWS, RunItem, RunOptions, RunPhase, RunResult, RunnerState,
@@ -91,7 +91,7 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         RunnerMsg::KeepChangesToggled => edit_options(state, |o| o.keep_changes = !o.keep_changes),
         RunnerMsg::FilterChanged(text) => edit_options(state, |o| o.filter = text),
         RunnerMsg::EnvironmentChosen(id) => edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id)),
-        RunnerMsg::ExportRequested => return export(state),
+        RunnerMsg::ExportRequested(format) => return export(state, format),
         RunnerMsg::DataPick => {
             if state.runner.as_ref().is_some_and(|r| !r.is_running()) {
                 return pick_data_file();
@@ -121,8 +121,8 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         RunnerMsg::CompareHeadersToggled => edit_rules(state, |rules| rules.compare_headers = !rules.compare_headers),
         RunnerMsg::Exported(result) => {
             state.status_message = Some(match result {
-                Ok(path) => format!("Saved the run's results to {path}"),
-                Err(e) => format!("Couldn't save the run's results: {e}"),
+                Ok(path) => format!("Saved the run's report to {path}"),
+                Err(e) => format!("Couldn't save the run's report: {e}"),
             });
         }
     }
@@ -642,26 +642,39 @@ fn edit_rules(state: &mut AppState, edit: impl FnOnce(&mut rustman_core::baselin
     state.write(vec![Change::PutCollection(saved)]);
 }
 
-fn export(state: &AppState) -> Task<Message> {
-    let Some(runner) = state.runner.as_ref() else {
+fn render_report(state: &AppState, format: ReportFormat) -> Option<String> {
+    let runner = state.runner.as_ref()?;
+    let suite = state
+        .collections
+        .iter()
+        .find(|c| c.id == runner.collection_id)
+        .map_or_else(|| runner.title.clone(), |c| c.name.clone());
+    let outcomes: Vec<_> = runner.items.iter().filter_map(|i| i.result.as_ref().map(|r| r.outcome.clone())).collect();
+    let entries: Vec<rustman_formats::report::Entry<'_>> =
+        outcomes.iter().map(|outcome| rustman_formats::report::Entry { suite: &suite, outcome }).collect();
+    Some(match format {
+        ReportFormat::Json => rustman_formats::report::json(&entries),
+        ReportFormat::Junit => rustman_formats::report::junit(&entries),
+        ReportFormat::Html => rustman_formats::report::html(&format!("Run of {}", runner.title), &entries),
+    })
+}
+
+fn export(state: &AppState, format: ReportFormat) -> Task<Message> {
+    let (Some(runner), Some(report)) = (state.runner.as_ref(), render_report(state, format)) else {
         return Task::none();
     };
-    let outcomes: Vec<_> = runner.items.iter().filter_map(|i| i.result.as_ref().map(|r| r.outcome.clone())).collect();
-    let json = match serde_json::to_string_pretty(&Report::of(&outcomes)) {
-        Ok(json) => json,
-        Err(e) => return Task::done(Message::Runner(RunnerMsg::Exported(Err(e.to_string())))),
-    };
-    let file_name = format!("{}.run.json", runner.title.replace(['/', '\\'], "-"));
+    let file_name = format!("{}.{}", runner.title.replace(['/', '\\'], "-"), format.extension());
+    let extension = if format == ReportFormat::Json { "json" } else { format.extension() };
     Task::perform(
         async move {
             let file = rfd::AsyncFileDialog::new()
-                .add_filter("JSON", &["json"])
+                .add_filter(format.filter_name(), &[extension])
                 .set_file_name(file_name)
-                .set_title("Save the run's results")
+                .set_title("Save the run's report")
                 .save_file()
                 .await?;
             Some(
-                std::fs::write(file.path(), json)
+                std::fs::write(file.path(), report)
                     .map(|()| file.path().display().to_string())
                     .map_err(|e| e.to_string()),
             )
@@ -809,6 +822,26 @@ mod tests {
         let item = &state.runner.as_ref().unwrap().items[0];
         assert!(item.result.as_ref().unwrap().outcome.passed);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_finished_run_renders_as_junit_html_and_json() {
+        let (base, server) = serve(&[200, 500]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let requests = vec![request(&collection, "Fine", "/ok", 0), request(&collection, "Broken", "/fail", 1)];
+        let (mut state, _dir) = state_with(&base, requests, collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, RunnerMsg::Started);
+        server.join().unwrap();
+
+        let junit = render_report(&state, ReportFormat::Junit).unwrap();
+        assert!(junit.contains("<testsuite name=\"Shop\" tests=\"2\" failures=\"1\" errors=\"0\""), "{junit}");
+        let html = render_report(&state, ReportFormat::Html).unwrap();
+        assert!(html.contains("2 requests, 1 failed") && html.contains("Broken"));
+        let json = render_report(&state, ReportFormat::Json).unwrap();
+        assert!(json.contains("\"failed\": 1"));
+        std::hint::black_box(crate::ui::layout::view(&state));
     }
 
     #[test]

@@ -32,6 +32,9 @@ Options:
   --baseline <MODE>  record: save each response as its baseline; check: fail a request
                      whose response differs from its baseline (saved collections only)
   --baseline-env     Keep one baseline per --env environment instead of one for all
+  --reporter <KIND>  table (default, stdout), json, junit or html; repeatable. junit and
+                     html need --out; json without --out prints to stdout like --json
+  --out <FILE>       Write the reporter named just before it to this file
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
   -h, --help         Print this help
@@ -73,6 +76,38 @@ pub(crate) struct RunOptions {
     pub(crate) contract: bool,
     pub(crate) baseline: BaselineMode,
     pub(crate) baseline_env: bool,
+    pub(crate) reporters: Vec<(Reporter, PathBuf)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reporter {
+    Table,
+    Json,
+    Junit,
+    Html,
+}
+
+impl Reporter {
+    fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "table" => Ok(Self::Table),
+            "json" => Ok(Self::Json),
+            "junit" => Ok(Self::Junit),
+            "html" => Ok(Self::Html),
+            other => Err(format!(
+                "--reporter takes table, json, junit or html, not '{other}'"
+            )),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Table => "table",
+            Self::Json => "json",
+            Self::Junit => "junit",
+            Self::Html => "html",
+        }
+    }
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
@@ -84,6 +119,29 @@ pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, S
         Some(other) => Err(format!("unknown command '{other}'")),
         None => Err("missing command".to_owned()),
     }
+}
+
+fn parse_baseline(mode: &str) -> Result<BaselineMode, String> {
+    match mode {
+        "record" => Ok(BaselineMode::Record),
+        "check" => Ok(BaselineMode::Check),
+        other => Err(format!("--baseline takes record or check, not '{other}'")),
+    }
+}
+
+fn settle_reporters(
+    options: &mut RunOptions,
+    chosen: Vec<(Reporter, Option<PathBuf>)>,
+) -> Result<(), String> {
+    for (reporter, out) in chosen {
+        match (reporter, out) {
+            (_, Some(path)) => options.reporters.push((reporter, path)),
+            (Reporter::Json, None) => options.json = true,
+            (Reporter::Table, None) => {}
+            (other, None) => return Err(format!("--reporter {} needs --out FILE", other.name())),
+        }
+    }
+    Ok(())
 }
 
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, String> {
@@ -110,7 +168,9 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         contract: true,
         baseline: BaselineMode::Off,
         baseline_env: false,
+        reporters: Vec::new(),
     };
+    let mut chosen: Vec<(Reporter, Option<PathBuf>)> = Vec::new();
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
             Some((flag, value)) if flag.starts_with("--") => {
@@ -163,16 +223,17 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--strict" => options.strict = true,
             "--spec" => options.spec = Some(PathBuf::from(value()?)),
             "--no-contract" => options.contract = false,
-            "--baseline" => {
-                options.baseline = match value()?.as_str() {
-                    "record" => BaselineMode::Record,
-                    "check" => BaselineMode::Check,
-                    other => {
-                        return Err(format!("--baseline takes record or check, not '{other}'"));
-                    }
+            "--baseline" => options.baseline = parse_baseline(&value()?)?,
+            "--baseline-env" => options.baseline_env = true,
+            "--reporter" => chosen.push((Reporter::parse(&value()?)?, None)),
+            "--out" => {
+                let path = PathBuf::from(value()?);
+                match chosen.last_mut() {
+                    Some((_, out @ None)) => *out = Some(path),
+                    Some(_) => return Err("each --reporter takes one --out".to_owned()),
+                    None => return Err("--out comes after the --reporter it is for".to_owned()),
                 }
             }
-            "--baseline-env" => options.baseline_env = true,
             "--json" => options.json = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option '{flag}'")),
             _ if source.is_none() => source = Some(flag),
@@ -180,6 +241,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         }
     }
     options.source = source.ok_or("missing SOURCE")?;
+    settle_reporters(&mut options, chosen)?;
     Ok(options)
 }
 

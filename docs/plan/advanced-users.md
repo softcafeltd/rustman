@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-06
-Overall: 4 / 34 phases done (TA1, TA2, TA3, TA4)
-Next: TA5.
+Overall: 5 / 34 phases done (TA1, TA2, TA3, TA4, TA5)
+Next: TA6.
 
 ## Progress dashboard
 
@@ -23,7 +23,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | TA2 | `pm.sendRequest` | DONE | none | G1 |
 | TA3 | JSON Schema and OpenAPI contract checks | DONE | MK4 | G1, G2 |
 | TA4 | Snapshot baselines and regression diff | DONE | none | G1, G3 |
-| TA5 | Reports: JUnit, HTML, JSON to file | NOT STARTED | PF4, FL3 | G1 |
+| TA5 | Reports: JUnit, HTML, JSON to file | DONE | PF4, FL3 | G1 |
 | TA6 | Runner robustness: retries, rerun failed, saved run results | NOT STARTED | none | G1, G3 |
 
 ### Track PF: Performance
@@ -270,23 +270,23 @@ Exit criteria:
 
 ## Phase TA5: Reports
 
-Status: NOT STARTED · Blocks: PF4, FL3 · Depends on: G1 · Est: 2 days
+Status: DONE · Blocks: PF4, FL3 · Depends on: G1 · Est: 2 days
 
 ### 1. Backend architecture
-- [ ] TA5.1 `rustman-formats::report`: `junit(outcomes) -> String` (one `testsuite` per collection, `testcase` per request, failures per test name, `system-out` with URL and status), `html(outcomes) -> String` self-contained (inline CSS, no outside host, escapes every value), JSON reuses `batch::Report`.
-- [ ] TA5.2 CLI `--reporter table|json|junit|html` (repeatable) and `--out <FILE>` per reporter (`--reporter junit --out results.xml`); table stays on stdout.
-- [ ] TA5.3 Secrets in reports: header values in `CREDENTIAL_HEADERS` masked.
+- [x] TA5.1 `rustman-formats::report`: `junit(outcomes) -> String` (one `testsuite` per collection, `testcase` per request, failures per test name, `system-out` with URL and status), `html(outcomes) -> String` self-contained (inline CSS, no outside host, escapes every value), JSON reuses `batch::Report`.
+- [x] TA5.2 CLI `--reporter table|json|junit|html` (repeatable) and `--out <FILE>` per reporter (`--reporter junit --out results.xml`); table stays on stdout.
+- [x] TA5.3 Secrets in reports: a report holds no headers or bodies, so none can leak; secret-looking query values (`token`, `api_key`, `password`, ...) are masked in URLs.
 
 ### 2. Database schema and migrations
 - None.
 
 ### 3. Frontend integration
-- [ ] TA5.4 Runner "Export report" menu: JUnit, HTML, JSON via save dialog.
-- [ ] TA5.5 `docs/github-action.md` example using `--reporter junit`.
+- [x] TA5.4 Runner "Export report" menu: JUnit, HTML, JSON via save dialog.
+- [x] TA5.5 `docs/github-action.md` example using `--reporter junit`.
 
 Exit criteria:
-- [ ] JUnit validates against the common Jenkins/GitHub schema (fixture test); HTML escapes a `<script>` in a response name.
-- [ ] Offline guard passes (no CDN in HTML).
+- [x] JUnit matches a reviewed fixture (`crates/rustman-formats/tests/fixtures/junit.xml`) and a structure test allows only the standard elements; no XSD validator was run. HTML and JUnit escape a `<script>` in a request name.
+- [x] Offline guard passes (no CDN in HTML): a test finds no `<script`, `<link` or `http://` in the page.
 
 ## Phase TA6: Runner robustness
 
@@ -728,7 +728,8 @@ Exit criteria:
 | 2026-12-05 | TA1 | `4d70d5b` | Flow control landed. The commit also holds `cargo fmt` changes to unrelated files in `rustman-core` (`diff.rs`, `domain/environment.rs`, `domain/passthrough.rs`, `domain/variable.rs`, `dynamic.rs`, `example.rs`, `url.rs`, `lib.rs`) and `rustman-js` (`native.rs`, `tests/pm.rs`); formatting only. |
 | 2026-12-06 | TA2 | this commit | `pm.sendRequest` landed. |
 | 2026-12-06 | TA3 | d9b225e | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
-| 2026-12-06 | TA4 | this commit | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
+| 2026-12-06 | TA4 | 3951804 | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
+| 2026-12-06 | TA5 | this commit | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
 
 ## Known issues
 

@@ -1,21 +1,68 @@
-Inspect this repository to identify the Rust desktop framework being used (e.g., Tauri, egui, iced, Slint, Dioxus) and check the project structure in `Cargo.toml`. 
+# Running a collection in GitHub Actions
 
-Based on what you find, create a complete, production-ready GitHub Actions workflow at `.github/workflows/test-release.yml` that meets all of the following requirements:
+`rustman-cli run` exits with status 0 when every request passed, 1 when one failed, and 2 when nothing could be run. That is enough to fail a workflow step. To see the results in the run summary and as a downloadable report, ask for a JUnit file or an HTML page as well.
 
-1. **Trigger:** Run automatically on every push to the `test-release` branch (add a placeholder comment showing me where to change the branch name if needed). Include `[skip ci]` handling so version-bump commits made by the workflow do not trigger an infinite loop.
-2. **Permissions:** Explicitly configure `contents: write` permissions so the workflow can push version bumps, create tags, and publish GitHub Releases.
-3. **Auto-Versioning:** 
-   - Create an initial job that reads the current version from `Cargo.toml` (and `package.json` or `tauri.conf.json` if applicable).
-   - Automatically increment the patch version (e.g., `0.1.0` -> `0.1.1`).
-   - Update the version across all relevant config files, commit the change with `[skip ci]`, create a git tag (e.g., `v0.1.1`), and push both the commit and tag back to the testing branch.
-   - Output the new version string so downstream build jobs can use it.
-4. **Multi-OS Build & Packaging Matrix:** 
-   - Run builds in parallel across Windows (`windows-latest`), Linux (`ubuntu-latest`), and macOS (`macos-latest` for Apple Silicon and `macos-13` for Intel, or a universal binary if supported by the framework).
-   - Install any required OS-level system dependencies (especially Linux `apt` libraries needed by this specific GUI framework).
-   - Use Rust caching (`Swatinem/rust-cache`) to speed up builds.
-   - Package the application into proper native installable files (e.g., `.msi`/`.exe` for Windows, `.deb`/`.AppImage` for Linux, `.dmg`/`.app` for macOS) using the appropriate bundler for this project's framework (such as `tauri-action`, `cargo-packager`, or `cargo-bundle`). If the project doesn't have a bundler configured yet, add the necessary configuration files/dependencies to the repo as well.
-5. **GitHub Release & Asset Upload:**
-   - Create a GitHub Release (marked as a pre-release since this is a test branch) associated with the newly created version tag.
-   - Upload all generated installable files from all operating systems directly to that GitHub Release so they are ready for download.
+## Reports
 
-Please create the workflow file, apply any necessary bundler configurations to the repo, and explain any GitHub repository settings (like Workflow Read/Write permissions) I need to enable.
+```
+rustman-cli run collection.json \
+  --reporter junit --out results.xml \
+  --reporter html --out results.html \
+  --reporter table
+```
+
+- `--reporter` is repeatable. Each `--out` belongs to the `--reporter` just before it.
+- `table` (the default) prints one line per request on standard output. `json` without `--out` prints the JSON report there instead, the same as `--json`.
+- `junit` and `html` need `--out`.
+- Query values named `token`, `access_token`, `refresh_token`, `id_token`, `key`, `api_key`, `apikey`, `secret`, `client_secret`, `password`, `signature` or `auth` are shown as `***` in every report. Headers and bodies are not part of a report.
+- The HTML page is one file with inline styles. It loads nothing from outside and runs no script.
+
+## Example workflow
+
+```yaml
+name: API checks
+on: [push, pull_request]
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the collection
+        run: |
+          ./rustman-cli run api/collection.json \
+            --reporter junit --out results.xml \
+            --reporter html --out results.html \
+            --reporter table
+
+      - name: Publish the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-results
+          path: |
+            results.xml
+            results.html
+
+      - name: Show failures on the pull request
+        if: always()
+        uses: mikepenz/action-junit-report@v4
+        with:
+          report_paths: results.xml
+```
+
+Adjust the first step to however your job obtains `rustman-cli` (a release download or `cargo build --release -p rustman-cli`). Values the collection needs are passed as `--var NAME=VALUE`, for example from repository secrets, or with `--env` for an environment saved in the app:
+
+```yaml
+          ./rustman-cli run api/collection.json \
+            --var base_url=https://staging.example.com \
+            --var token=${{ secrets.API_TOKEN }} \
+            --reporter junit --out results.xml
+```
+
+Every request becomes one JUnit test case, grouped into one test suite per collection. A request that got no response, or whose script failed, is reported as an error. A request whose status is 400 or more, or whose test, check, contract or baseline failed, is reported as a failure that lists the reasons. A request skipped by a script is reported as skipped.
+
+## Baselines and contracts
+
+`--baseline check` compares each response with the one recorded by `--baseline record`. Baselines are kept in the app's local database, so they are meant for a machine that has the app's data, not for a fresh CI runner. A collection with an API spec attached to it, or `--spec FILE`, is checked against the spec on every run.

@@ -1350,3 +1350,66 @@ fn a_bad_baseline_mode_is_a_usage_error() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("--baseline takes record or check"));
 }
+
+#[test]
+fn reporters_write_junit_html_and_json_files_while_the_table_stays_on_stdout() {
+    let dir = TempDir::new("cli-reporters");
+    let (base, _server) = serve();
+    let file = collection_file_with_variables(&dir, &base);
+    let junit = dir.path().join("results.xml");
+    let html = dir.path().join("results.html");
+    let json = dir.path().join("results.json");
+
+    let output = cli(&[
+        "run",
+        &file,
+        "--reporter",
+        "junit",
+        "--out",
+        junit.to_str().unwrap(),
+        "--reporter",
+        "html",
+        "--out",
+        html.to_str().unwrap(),
+        "--reporter",
+        "json",
+        "--out",
+        json.to_str().unwrap(),
+        "--reporter",
+        "table",
+    ]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stdout(&output).contains("2 requests, 1 failed"));
+    let xml = std::fs::read_to_string(&junit).unwrap();
+    assert!(xml.contains("<testsuite name=\"Shop\" tests=\"2\" failures=\"1\" errors=\"0\""));
+    assert!(xml.contains("<failure message=\"status 500\""));
+    let page = std::fs::read_to_string(&html).unwrap();
+    assert!(page.contains("2 requests, 1 failed") && !page.contains("<script"));
+    let report: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+    assert_eq!(report["failed"], 1);
+}
+
+#[test]
+fn json_without_out_prints_to_stdout_and_junit_needs_a_file() {
+    let dir = TempDir::new("cli-reporters-usage");
+    let (base, _server) = serve();
+    let file = collection_file_with_variables(&dir, &base);
+
+    let json = cli(&["run", &file, "--reporter", "json", "--request", "Healthy"]);
+    assert_eq!(json.status.code(), Some(0), "{}", stderr(&json));
+    assert!(stdout(&json).trim_start().starts_with('{'));
+
+    let junit = cli(&["run", &file, "--reporter", "junit"]);
+    assert_eq!(junit.status.code(), Some(2));
+    assert!(stderr(&junit).contains("--reporter junit needs --out FILE"));
+
+    let stray = cli(&["run", &file, "--out", "x.xml"]);
+    assert_eq!(stray.status.code(), Some(2));
+    assert!(stderr(&stray).contains("--out comes after the --reporter"));
+
+    let unknown = cli(&["run", &file, "--reporter", "xml"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(stderr(&unknown).contains("--reporter takes table, json, junit or html"));
+}

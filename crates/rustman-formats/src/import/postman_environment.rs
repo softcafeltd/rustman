@@ -88,7 +88,11 @@ pub fn import_globals(text: &str) -> Result<ImportedGlobals, String> {
                 other => other.to_string(),
             },
             enabled: entry.enabled,
-            kind: if entry.kind == "secret" { VariableKind::Secret } else { VariableKind::Default },
+            kind: if entry.kind == "secret" {
+                VariableKind::Secret
+            } else {
+                VariableKind::Default
+            },
             ..Variable::new_empty()
         });
     }
@@ -96,7 +100,10 @@ pub fn import_globals(text: &str) -> Result<ImportedGlobals, String> {
         .then(|| format!("{repeated} repeated global variable(s) were left out"))
         .into_iter()
         .collect();
-    Ok(ImportedGlobals { variables, warnings })
+    Ok(ImportedGlobals {
+        variables,
+        warnings,
+    })
 }
 
 /// The environment `text` describes, inactive and under a new id. A disabled
@@ -149,7 +156,11 @@ pub fn export(environment: &AppEnvironment, include_secrets: bool) -> String {
         .into_iter()
         .map(|(key, value)| {
             let secret = environment.secret.contains(key);
-            let value = if secret && !include_secrets && is_secret_value(value) { "" } else { value };
+            let value = if secret && !include_secrets && is_secret_value(value) {
+                ""
+            } else {
+                value
+            };
             json!({
                 "key": key,
                 "value": value,
@@ -186,7 +197,9 @@ mod tests {
     #[test]
     fn a_file_is_told_apart_from_a_collection() {
         assert!(looks_like_environment(FILE));
-        assert!(!looks_like_environment(r#"{"info": {"name": "c"}, "item": []}"#));
+        assert!(!looks_like_environment(
+            r#"{"info": {"name": "c"}, "item": []}"#
+        ));
         assert!(!looks_like_environment(r#"{"values": 5}"#));
         assert!(!looks_like_environment("not json"));
     }
@@ -197,8 +210,14 @@ mod tests {
         let env = &imported.environment;
         assert_eq!(env.name, "Staging");
         assert!(!env.is_active);
-        assert_ne!(env.id, "e1", "the id is new, so importing twice never overwrites");
-        assert_eq!(env.variables["base_url"], "https://staging.example.com", "the first of a repeated key wins");
+        assert_ne!(
+            env.id, "e1",
+            "the id is new, so importing twice never overwrites"
+        );
+        assert_eq!(
+            env.variables["base_url"], "https://staging.example.com",
+            "the first of a repeated key wins"
+        );
         assert_eq!(env.variables["retries"], "3");
         assert_eq!(env.variables.len(), 2);
         assert_eq!(env.disabled["old"], "x");
@@ -225,9 +244,22 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|v| (v["key"].as_str().unwrap(), v["type"].as_str().unwrap(), v["enabled"].as_bool().unwrap()))
+            .map(|v| {
+                (
+                    v["key"].as_str().unwrap(),
+                    v["type"].as_str().unwrap(),
+                    v["enabled"].as_bool().unwrap(),
+                )
+            })
             .collect();
-        assert_eq!(rows, [("base_url", "default", true), ("old", "default", false), ("retries", "secret", true)]);
+        assert_eq!(
+            rows,
+            [
+                ("base_url", "default", true),
+                ("old", "default", false),
+                ("retries", "secret", true)
+            ]
+        );
         assert_eq!(parsed["_postman_variable_scope"], "environment");
 
         let back = import(&text).unwrap().environment;
@@ -241,11 +273,18 @@ mod tests {
     fn a_shared_export_leaves_secret_values_out_but_keeps_placeholders() {
         let mut env = import(FILE).unwrap().environment;
         env.variables.insert("token".into(), "s3cret".into());
-        env.variables.insert("vault".into(), "{{vault_token}}".into());
+        env.variables
+            .insert("vault".into(), "{{vault_token}}".into());
         env.secret.extend(["token".to_owned(), "vault".to_owned()]);
         let parsed: Value = serde_json::from_str(&export(&env, false)).unwrap();
         let value = |key: &str| {
-            parsed["values"].as_array().unwrap().iter().find(|v| v["key"] == key).unwrap()["value"].clone()
+            parsed["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["key"] == key)
+                .unwrap()["value"]
+                .clone()
         };
         assert_eq!(value("token"), "");
         assert_eq!(value("vault"), "{{vault_token}}");
@@ -279,7 +318,10 @@ mod tests {
                 ("old", "1", false, VariableKind::Default),
             ]
         );
-        assert_eq!(imported.warnings, ["1 repeated global variable(s) were left out"]);
+        assert_eq!(
+            imported.warnings,
+            ["1 repeated global variable(s) were left out"]
+        );
     }
 
     #[test]
@@ -290,6 +332,10 @@ mod tests {
 
     #[test]
     fn broken_files_say_why() {
-        assert!(import(r#"{"name": "x"}"#).unwrap_err().starts_with("Invalid Postman environment"));
+        assert!(
+            import(r#"{"name": "x"}"#)
+                .unwrap_err()
+                .starts_with("Invalid Postman environment")
+        );
     }
 }

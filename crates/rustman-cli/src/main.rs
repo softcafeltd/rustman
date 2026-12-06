@@ -181,6 +181,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     let mut out = io::stdout().lock();
     let count = passes.len();
     let mut outcomes = Vec::with_capacity(requests.len() * count);
+    let mut suites: Vec<String> = Vec::with_capacity(requests.len() * count);
     for (index, data) in passes.into_iter().enumerate() {
         if let Some(data) = data {
             batch.iteration = Some(Iteration { index, count, data });
@@ -208,6 +209,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
             if !options.json {
                 report::line(&mut out, &outcome).map_err(output_error)?;
             }
+            suites.push(ic.collection.name.clone());
             outcomes.push(outcome);
             plan.follow(next.as_ref())?;
         }
@@ -219,6 +221,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     }
     .map_err(output_error)?;
     out.flush().map_err(output_error)?;
+    report::write_files(&options.reporters, &suites, &outcomes)?;
     if options.baseline == BaselineMode::Record {
         let count = source::record_baselines(options, &loaded.baseline_env_id, batch.recorded)?;
         eprintln!(

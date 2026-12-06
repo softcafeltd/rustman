@@ -80,6 +80,31 @@ pub enum VarCardMsg {
     EditAll,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportFormat {
+    Json,
+    Junit,
+    Html,
+}
+
+impl ReportFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Json => "run.json",
+            Self::Junit => "xml",
+            Self::Html => "html",
+        }
+    }
+
+    pub fn filter_name(self) -> &'static str {
+        match self {
+            Self::Json => "JSON",
+            Self::Junit => "JUnit XML",
+            Self::Html => "HTML",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum RunnerMsg {
     /// Open the runner on a collection or a folder.
@@ -101,7 +126,7 @@ pub enum RunnerMsg {
     FilterChanged(String),
     /// An environment id; empty runs without one.
     EnvironmentChosen(String),
-    ExportRequested,
+    ExportRequested(ReportFormat),
     Exported(Result<String, String>),
     DataPick,
     DataLoaded(Result<crate::state::runner::DataFile, String>),

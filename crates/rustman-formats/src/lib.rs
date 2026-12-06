@@ -5,3 +5,4 @@ pub mod codegen;
 pub mod curl;
 pub mod html;
 pub mod import;
+pub mod report;

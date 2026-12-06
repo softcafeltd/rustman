@@ -1,8 +1,12 @@
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 use rustman_core::batch::Report;
 pub(crate) use rustman_core::batch::{Outcome, failures};
 use rustman_core::text::human_size;
+use rustman_formats::report::{self, Entry};
+
+use crate::args::Reporter;
 
 /// `STATUS  TIME  SIZE  METHOD NAME`, the error after it if any, then a line
 /// per failed test.
@@ -54,6 +58,52 @@ pub(crate) fn summary(out: &mut impl Write, outcomes: &[Outcome]) -> io::Result<
 pub(crate) fn json(out: &mut impl Write, outcomes: &[Outcome]) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut *out, &Report::of(outcomes))?;
     writeln!(out)
+}
+
+pub(crate) fn write_files(
+    reporters: &[(Reporter, PathBuf)],
+    suites: &[String],
+    outcomes: &[Outcome],
+) -> Result<(), String> {
+    let entries: Vec<Entry<'_>> = suites
+        .iter()
+        .zip(outcomes)
+        .map(|(suite, outcome)| Entry { suite, outcome })
+        .collect();
+    for (reporter, path) in reporters {
+        let text = match reporter {
+            Reporter::Json => report::json(&entries),
+            Reporter::Junit => report::junit(&entries),
+            Reporter::Html => report::html("Rustman run", &entries),
+            Reporter::Table => table(outcomes).map_err(|e| e.to_string())?,
+        };
+        std::fs::write(path, text).map_err(|e| {
+            format!(
+                "cannot write the {} report to {}: {e}",
+                reporter_name(*reporter),
+                path.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn reporter_name(reporter: Reporter) -> &'static str {
+    match reporter {
+        Reporter::Table => "table",
+        Reporter::Json => "json",
+        Reporter::Junit => "junit",
+        Reporter::Html => "html",
+    }
+}
+
+fn table(outcomes: &[Outcome]) -> io::Result<String> {
+    let mut buffer = Vec::new();
+    for outcome in outcomes {
+        line(&mut buffer, outcome)?;
+    }
+    summary(&mut buffer, outcomes)?;
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use rustman_core::batch::BaselineMode;
 use rustman_core::diff::Change;
 
 use crate::app::AppState;
-use crate::message::{Message, RunnerMsg};
+use crate::message::{Message, ReportFormat, RunnerMsg};
 use crate::state::runner::{RunItem, RunPhase, RunResult, RunnerState};
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::icon_button::{IconSize, icon_button};
@@ -228,6 +228,7 @@ fn summary(runner: &RunnerState) -> String {
 fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message> {
     let (_, failed) = runner.counts();
     let has_results = runner.items.iter().any(|i| i.result.is_some());
+    let can_export = has_results && !runner.is_running();
     let main: Element<'a, Message> = if runner.is_running() {
         button_on(t, Surface::Raised, "Stop", Variant::Secondary, Size::Regular)
             .on_press(send(RunnerMsg::Stopped))
@@ -241,8 +242,13 @@ fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, M
     row![
         text(summary(runner)).size(TEXT_MD).color(t.text),
         Space::new().width(Length::Fill),
-        button_on(t, Surface::Raised, "Save results…", Variant::Ghost, Size::Regular)
-            .on_press_maybe((has_results && !runner.is_running()).then_some(send(RunnerMsg::ExportRequested))),
+        text("Save report").size(TEXT_SM).color(t.on_raised.text_muted),
+        button_on(t, Surface::Raised, "JSON", Variant::Ghost, Size::Regular)
+            .on_press_maybe(can_export.then_some(send(RunnerMsg::ExportRequested(ReportFormat::Json)))),
+        button_on(t, Surface::Raised, "JUnit", Variant::Ghost, Size::Regular)
+            .on_press_maybe(can_export.then_some(send(RunnerMsg::ExportRequested(ReportFormat::Junit)))),
+        button_on(t, Surface::Raised, "HTML", Variant::Ghost, Size::Regular)
+            .on_press_maybe(can_export.then_some(send(RunnerMsg::ExportRequested(ReportFormat::Html)))),
         button_on(t, Surface::Raised, "Run failed again", Variant::Secondary, Size::Regular)
             .on_press_maybe((failed > 0 && !runner.is_running()).then_some(send(RunnerMsg::FailedRerun))),
         main,

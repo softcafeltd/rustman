@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Rustman" tests="4" failures="1" errors="1" time="1.000">
+  <testsuite name="Shop" tests="3" failures="1" errors="1" skipped="0" time="0.750">
+    <testcase classname="Shop" name="GET Fine" time="0.250">
+      <system-out>GET https://api.test/fine?token=***&amp;page=2 -&gt; 200</system-out>
+    </testcase>
+    <testcase classname="Shop" name="GET Broken" time="0.250">
+      <failure message="status 500" type="AssertionFailure">status 500
+status is 200</failure>
+      <system-out>GET https://api.test/broken?token=***&amp;page=2 -&gt; 500</system-out>
+    </testcase>
+    <testcase classname="Shop" name="GET Down" time="0.250">
+      <error message="connection refused" type="RequestError">connection refused</error>
+      <system-out>GET https://api.test/down?token=***&amp;page=2 -&gt; no response</system-out>
+    </testcase>
+  </testsuite>
+  <testsuite name="Admin" tests="1" failures="0" errors="0" skipped="1" time="0.250">
+    <testcase classname="Admin" name="GET Skipped" time="0.250">
+      <skipped/>
+      <system-out>GET https://api.test/skipped?token=***&amp;page=2 -&gt; no response</system-out>
+    </testcase>
+  </testsuite>
+</testsuites>
