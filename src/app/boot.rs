@@ -63,7 +63,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
 
     // Read before the store thread starts, in one snapshot: the first frame
     // waits on it either way.
-    let Workspace { collections, groups, requests: saved_requests, mut environments, globals } =
+    let Workspace { collections, groups, requests: saved_requests, mut environments, globals, api_specs } =
         db.as_ref().and_then(|db| db.load_workspace().ok()).unwrap_or_default();
     let mut requests: HashMap<String, Vec<SavedRequest>> =
         collections.iter().map(|c| (c.id.clone(), Vec::new())).collect();
@@ -135,6 +135,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         history,
         environments,
         globals,
+        api_specs,
         http_client: std::cell::OnceCell::new(),
         store,
         _data_lock: data_lock,

@@ -19,6 +19,7 @@ const MIGRATIONS: &[Migration] = &[
     inherited_auth,
     global_variables,
     environment_variable_flags,
+    api_specs,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -164,6 +165,22 @@ fn global_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 /// finds every one of them.
 fn environment_variable_flags(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     add_column(tx, "environments", "variable_flags", "TEXT NOT NULL DEFAULT '{}'")
+}
+
+/// The OpenAPI or Swagger document a collection's responses are checked
+/// against, as the text it was imported from.
+fn api_specs(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS api_specs (
+             id TEXT PRIMARY KEY,
+             collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+             name TEXT NOT NULL,
+             format TEXT NOT NULL CHECK (format IN ('openapi3', 'swagger2')),
+             source TEXT NOT NULL,
+             imported_at INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS api_specs_by_collection ON api_specs (collection_id);",
+    )
 }
 
 /// Adds a column unless it is already there, which it is in databases that

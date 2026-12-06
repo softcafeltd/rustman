@@ -86,6 +86,8 @@ pub struct AppState {
     pub environments: Vec<AppEnvironment>,
     /// The workspace's global `{{variables}}`, under every collection's.
     pub globals: Vec<crate::domain::variable::Variable>,
+    /// The API specs collections are checked against, one at most per collection.
+    pub api_specs: Vec<crate::domain::api_spec::ApiSpec>,
     pub http_client: OnceCell<reqwest::Client>,
     /// The storage thread; `None` when the database couldn't be opened.
     pub store: Option<store::Store>,

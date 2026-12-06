@@ -6,6 +6,7 @@ use std::fmt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::domain::api_spec::ApiSpec;
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::AppEnvironment;
 use crate::domain::group::Group;
@@ -25,6 +26,8 @@ pub struct Workspace {
     pub environments: Vec<AppEnvironment>,
     /// The workspace's global variables.
     pub globals: Vec<crate::domain::variable::Variable>,
+    /// By import time.
+    pub api_specs: Vec<ApiSpec>,
 }
 
 /// One write to a workspace.
@@ -86,6 +89,11 @@ pub enum Change {
         id: Option<String>,
     },
     DeleteEnvironment {
+        id: String,
+    },
+    /// Attaches a spec to its collection, replacing the one it had.
+    PutApiSpec(ApiSpec),
+    DeleteApiSpec {
         id: String,
     },
 }

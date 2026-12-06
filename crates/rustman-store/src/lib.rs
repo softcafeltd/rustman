@@ -8,6 +8,7 @@
 //! Every multi-statement write runs in one savepoint, so it either lands
 //! whole or not at all.
 
+mod api_specs;
 mod collections;
 mod data_dir;
 mod environments;

@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 use rustman_core::domain::{
+    api_spec::SpecFormat,
     collection::{Collection, SavedRequest},
     group::ImportedCollection,
     request::{BodyType, FormField, FormFieldType, HttpMethod, KeyValue},
@@ -50,6 +51,27 @@ pub fn import(input: &str) -> Result<ImportOutcome, String> {
         }],
         warnings,
     })
+}
+
+const MAX_SPEC_BYTES: usize = 10 * 1024 * 1024;
+
+/// A spec document read for contract checks: its format and its content.
+pub fn read_spec(input: &str) -> Result<(SpecFormat, Value), String> {
+    if input.len() > MAX_SPEC_BYTES {
+        return Err("the spec is larger than 10 MB".to_owned());
+    }
+    let value = parse_spec(input).map_err(|e| format!("Not a valid OpenAPI/Swagger file: {e}"))?;
+    let format = if value.get("openapi").is_some() {
+        SpecFormat::OpenApi3
+    } else if value.get("swagger").is_some() {
+        SpecFormat::Swagger2
+    } else {
+        return Err("not an OpenAPI or Swagger spec (missing 'openapi' or 'swagger' key)".to_owned());
+    };
+    if !value.get("paths").is_some_and(Value::is_object) {
+        return Err("the spec has no 'paths'".to_owned());
+    }
+    Ok((format, value))
 }
 
 /// JSON, or else YAML. A file that opens like JSON is held to JSON, so its
@@ -693,5 +715,17 @@ paths:
     fn rejects_invalid_json() {
         let err = import("not json").unwrap_err();
         assert!(err.contains("JSON") || err.contains("YAML"));
+    }
+
+    #[test]
+    fn read_spec_tells_the_format_and_rejects_the_rest() {
+        let (format, value) = read_spec("openapi: 3.0.0\npaths: {}\n").unwrap();
+        assert_eq!(format, SpecFormat::OpenApi3);
+        assert!(value["paths"].is_object());
+        assert_eq!(read_spec(r#"{"swagger":"2.0","paths":{}}"#).unwrap().0, SpecFormat::Swagger2);
+        assert!(read_spec(r#"{"paths":{}}"#).unwrap_err().contains("missing 'openapi'"));
+        assert!(read_spec("openapi: 3.0.0\n").unwrap_err().contains("no 'paths'"));
+        assert!(read_spec("{").is_err());
+        assert!(read_spec(&" ".repeat(MAX_SPEC_BYTES + 1)).unwrap_err().contains("10 MB"));
     }
 }

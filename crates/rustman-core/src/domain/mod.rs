@@ -1,6 +1,7 @@
 //! Requests, collections, environments, history and responses, in the shape
 //! they are stored and exchanged.
 
+pub mod api_spec;
 pub mod collection;
 pub mod environment;
 pub mod group;

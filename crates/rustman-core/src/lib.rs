@@ -5,6 +5,7 @@
 
 pub mod batch;
 pub mod checks;
+pub mod contract;
 pub mod diff;
 pub mod domain;
 pub mod dynamic;
