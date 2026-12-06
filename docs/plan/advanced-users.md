@@ -729,7 +729,7 @@ Exit criteria:
 | 2026-12-06 | TA2 | this commit | `pm.sendRequest` landed. |
 | 2026-12-06 | TA3 | d9b225e | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
 | 2026-12-06 | TA4 | 3951804 | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
-| 2026-12-06 | TA5 | this commit | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
+| 2026-12-06 | TA5 | c673d2c | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
 
 ## Known issues
 
