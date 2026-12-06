@@ -3,6 +3,8 @@ use iced::{
     widget::{column, container, row, text, text_editor},
 };
 
+use crate::state::tabs::TestResult;
+
 use crate::{
     message::{Message, ResponseMsg},
     state::tabs::RequestTabState,
@@ -104,43 +106,64 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .padding([8, 12]),
     );
 
-    for result in &tab.test_results {
-        let (icon, color) = if result.passed {
-            ("✓", Palette::success())
+    let (contract, own): (Vec<&TestResult>, Vec<&TestResult>) =
+        tab.test_results.iter().partition(|r| r.name.starts_with(CONTRACT_PREFIX));
+    for result in own {
+        col = col.push(result_row(result, &result.name));
+    }
+    if !contract.is_empty() {
+        let failed = contract.iter().filter(|r| !r.passed).count();
+        let heading = if failed == 0 {
+            "Contract: matches the API spec".to_owned()
         } else {
-            ("✗", Palette::error())
+            format!("Contract: {failed} mismatch{} with the API spec", if failed == 1 { "" } else { "es" })
         };
         col = col.push(
             container(
-                row![
-                    container(
-                        text(icon)
-                            .size(12)
-                            .color(color)
-                            .font(crate::ui::theme::MONO)
-                    )
-                    .width(24),
-                    text(result.name.clone()).size(12).color(Palette::text()),
-                ]
-                .align_y(iced::Alignment::Center)
-                .width(Length::Fill),
+                text(heading)
+                    .size(11)
+                    .color(if failed == 0 { Palette::success() } else { Palette::error() })
+                    .font(crate::ui::theme::UI_FONT_MEDIUM),
             )
-            .style(move |_| iced::widget::container::Style {
-                background: Some(Background::Color(Palette::surface())),
-                border: Border {
-                    color: Palette::border_subtle(),
-                    width: 0.0,
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            })
-            .padding([6, 12])
-            .width(Length::Fill),
+            .padding([12, 12]),
         );
+        for result in contract {
+            col = col.push(result_row(result, &result.name[CONTRACT_PREFIX.len()..]));
+        }
     }
 
     crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), col)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+const CONTRACT_PREFIX: &str = "contract: ";
+
+fn result_row<'a>(result: &TestResult, label: &str) -> Element<'a, Message> {
+    let (icon, color) = if result.passed {
+        ("✓", Palette::success())
+    } else {
+        ("✗", Palette::error())
+    };
+    container(
+        row![
+            container(text(icon).size(12).color(color).font(crate::ui::theme::MONO)).width(24),
+            text(label.to_owned()).size(12).color(Palette::text()),
+        ]
+        .align_y(iced::Alignment::Center)
+        .width(Length::Fill),
+    )
+    .style(move |_| iced::widget::container::Style {
+        background: Some(Background::Color(Palette::surface())),
+        border: Border {
+            color: Palette::border_subtle(),
+            width: 0.0,
+            radius: 0.0.into(),
+        },
+        ..Default::default()
+    })
+    .padding([6, 12])
+    .width(Length::Fill)
+    .into()
 }

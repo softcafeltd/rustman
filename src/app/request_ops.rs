@@ -223,6 +223,11 @@ impl AppState {
         if let Ok(client) = self.http() {
             chain.fetch = rustman_http::TransportFetch::handle(client.clone());
         }
+        if listen == Listen::Test
+            && let Some((collection_id, _)) = &tab.saved_as
+        {
+            chain.contract = self.contracts.get(collection_id).cloned().unwrap_or_default();
+        }
         chain
     }
 

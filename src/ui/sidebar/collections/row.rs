@@ -205,7 +205,7 @@ fn body(t: &'static Tokens, line: &Line) -> Element<'static, Message> {
         RowKind::Request { method, .. } => {
             crate::ui::components::status_dot::method_badge(t, method.as_str(), *METHOD_COLUMN)
         }
-        RowKind::Collection { expanded } | RowKind::Folder { expanded } => {
+        RowKind::Collection { expanded, .. } | RowKind::Folder { expanded } => {
             let chevron = if *expanded { icons::chevron_down() } else { icons::chevron_right() };
             row![
                 container(chevron.size(ICON_SM).color(t.text_muted))

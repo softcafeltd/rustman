@@ -135,6 +135,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         history,
         environments,
         globals,
+        contracts: crate::app::specs::contracts_from(&api_specs),
         api_specs,
         http_client: std::cell::OnceCell::new(),
         store,

@@ -18,6 +18,7 @@ mod boot;
 mod request_ops;
 mod scripting;
 mod session;
+pub(crate) mod specs;
 mod store;
 mod subscription;
 pub(crate) mod tree;
@@ -88,6 +89,8 @@ pub struct AppState {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// The API specs collections are checked against, one at most per collection.
     pub api_specs: Vec<crate::domain::api_spec::ApiSpec>,
+    /// Each collection's spec, read and ready to check responses with.
+    pub contracts: HashMap<String, rustman_core::contract::ContractHandle>,
     pub http_client: OnceCell<reqwest::Client>,
     /// The storage thread; `None` when the database couldn't be opened.
     pub store: Option<store::Store>,

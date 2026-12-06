@@ -52,6 +52,27 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             save_json(file_name, "Export All Collections", json)
         }
 
+        ImportMsg::AttachSpec(collection_id) => {
+            state.sidebar.context_menu = None;
+            pick_spec_file(collection_id)
+        }
+
+        ImportMsg::SpecPicked { collection_id, name, source } => {
+            state.status_message = Some(match state.attach_spec(&collection_id, name.clone(), source) {
+                Ok(_) => format!("Responses of this collection are now checked against {name}"),
+                Err(e) => format!("Couldn't use {name} as an API spec: {e}"),
+            });
+            Task::none()
+        }
+
+        ImportMsg::DetachSpec(collection_id) => {
+            state.sidebar.context_menu = None;
+            if state.detach_spec(&collection_id) {
+                state.status_message = Some("API spec detached: responses are no longer checked against it".to_owned());
+            }
+            Task::none()
+        }
+
         ImportMsg::CollectionsImported(outcome) => {
             clash::add(state, outcome.collections, 0, outcome.warnings);
             Task::none()
@@ -188,6 +209,29 @@ fn exported(state: &AppState, col_id: &str, format: Format) -> Option<(String, S
         Format::Rustman => crate::services::import::native_export(&imported, options),
     };
     Some((collection.name.clone(), json))
+}
+
+fn pick_spec_file(collection_id: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            let file = rfd::AsyncFileDialog::new()
+                .add_filter("OpenAPI or Swagger", &["json", "yml", "yaml"])
+                .set_title("Attach an OpenAPI or Swagger file to check responses against")
+                .pick_file()
+                .await?;
+            let limit = crate::consts::IMPORT_FILE_LIMIT;
+            let name = file.file_name();
+            Some(match crate::services::files::read_capped(file.path(), limit).await {
+                Ok(bytes) => Ok((collection_id, name, String::from_utf8_lossy(&bytes).into_owned())),
+                Err(e) => Err(e.describe(&name, limit)),
+            })
+        },
+        |outcome| match outcome {
+            Some(Ok((collection_id, name, source))) => Message::Import(ImportMsg::SpecPicked { collection_id, name, source }),
+            Some(Err(e)) => Message::Import(ImportMsg::Error(e)),
+            None => Message::App(AppMsg::Noop),
+        },
+    )
 }
 
 fn pick_collection_file() -> Task<Message> {

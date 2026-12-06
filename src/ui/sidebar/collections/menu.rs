@@ -73,6 +73,22 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                         .icon(icons::braces())
                         .into(),
                 );
+                let has_spec = matches!(row.kind, RowKind::Collection { has_spec: true, .. });
+                entries.push(
+                    Item::new(
+                        if has_spec { "Replace API spec…" } else { "Attach API spec…" },
+                        Message::Import(ImportMsg::AttachSpec(id.clone())),
+                    )
+                    .icon(icons::file_plus())
+                    .into(),
+                );
+                if has_spec {
+                    entries.push(
+                        Item::new("Detach API spec", Message::Import(ImportMsg::DetachSpec(id.clone())))
+                            .icon(icons::trash())
+                            .into(),
+                    );
+                }
                 entries.push(
                     Item::new("Export…", Message::Import(ImportMsg::OpenExportDialog(id.clone())))
                         .icon(icons::export())

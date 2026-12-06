@@ -12,7 +12,7 @@ use crate::domain::request::HttpMethod;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
-    Collection { expanded: bool },
+    Collection { expanded: bool, has_spec: bool },
     Folder { expanded: bool },
     Request { collection_id: String, method: HttpMethod },
     /// Stands in for the children of an open collection or folder that has none.
@@ -41,7 +41,7 @@ impl Row {
     pub fn is_open(&self) -> bool {
         matches!(
             self.kind,
-            RowKind::Collection { expanded: true } | RowKind::Folder { expanded: true }
+            RowKind::Collection { expanded: true, .. } | RowKind::Folder { expanded: true }
         )
     }
 }
@@ -64,7 +64,7 @@ pub fn rows(state: &AppState) -> Vec<Row> {
             id: collection.id.clone(),
             name: collection.name.clone(),
             depth: 0,
-            kind: RowKind::Collection { expanded },
+            kind: RowKind::Collection { expanded, has_spec: state.spec_of(&collection.id).is_some() },
         });
         if expanded {
             index.push_children(state, &mut out, &collection.id, true, 1);

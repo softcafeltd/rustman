@@ -763,6 +763,14 @@ pub enum ImportMsg {
     ExportCollection(String),
     ExportCollectionJson(String),
     ExportAllCollections,
+    /// Pick an OpenAPI or Swagger file to check a collection's responses against.
+    AttachSpec(String),
+    SpecPicked {
+        collection_id: String,
+        name: String,
+        source: String,
+    },
+    DetachSpec(String),
     CollectionsImported(crate::services::import::ImportOutcome),
     /// A Postman environment file was picked.
     EnvironmentImported(crate::services::import::postman_environment::ImportedEnvironment),
