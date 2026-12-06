@@ -341,6 +341,16 @@
       with a console note.
     </p>
 
+    <h2 id="json-schema">JSON Schema</h2>
+    <p>
+      <code>pm.response.to.have.jsonSchema(schema)</code> and <code>pm.expect(value).to.have.jsonSchema(schema)</code> check a
+      value against a JSON Schema (drafts 4 to 2020-12; the draft comes from <code>$schema</code>). A failure lists the JSON pointer
+      of each offending value. <code>$ref</code> works inside the schema (<code>#/$defs/...</code>); a reference to a URL or a file
+      is an error and nothing is fetched. <code>tv4.validate(data, schema)</code> (also <code>require("tv4")</code>) and
+      <code>new (require("ajv"))().validate(schema, data)</code> / <code>.compile(schema)</code> are small compatible shims.
+      The no-code Checks tab has a <em>matches JSON schema</em> operator for the body or a JSON path.
+    </p>
+
     <h2 id="send-request">pm.sendRequest</h2>
     <p>
       <code>pm.sendRequest(request, callback)</code> sends one request from a script and waits for it. The request is a URL
@@ -354,11 +364,10 @@
 
     <h2 id="unsupported">What's not here</h2>
     <p>
-      Not available: <code>pm.response.to.have.jsonSchema</code>, <code>pm.iterationData</code>,
-      <code>pm.vault</code>, <code>pm.visualizer</code>, cookie writes, <code>setTimeout</code>, <code>Buffer</code>,
+      Not available: <code>pm.vault</code>, <code>pm.visualizer</code>, cookie writes, <code>setTimeout</code>, <code>Buffer</code>,
       <code>TextEncoder</code>, <code>URL</code>, <code>URLSearchParams</code>, <code>Intl</code>,
-      <code>structuredClone</code>, and the libraries Postman bundles other than the two above (lodash <code>_</code>,
-      <code>moment</code>, <code>cheerio</code>, <code>xml2js</code>, <code>tv4</code>, <code>ajv</code>).
+      <code>structuredClone</code>, and the libraries Postman bundles other than the four above (lodash <code>_</code>,
+      <code>moment</code>, <code>cheerio</code>, <code>xml2js</code>).
       Using one fails with an error that names it.
     </p>
     <p>

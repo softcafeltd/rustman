@@ -6,10 +6,12 @@
   const nativeHmac = global.__hmac;
   const nativeUuid4 = global.__uuid4;
   const nativeFetch = global.__fetch;
+  const nativeSchema = global.__schema;
   delete global.__digest;
   delete global.__hmac;
   delete global.__uuid4;
   delete global.__fetch;
+  delete global.__schema;
   const effects = [];
   const legacyTests = {};
 
@@ -366,6 +368,15 @@
       );
     }
 
+    jsonSchema(schema) {
+      const problems = schemaProblems(schema, this._value);
+      return this._assert(
+        problems.length === 0,
+        `expected ${show(this._value)} to match the JSON schema: ${problemText(problems)}`,
+        `expected ${show(this._value)} not to match the JSON schema`
+      );
+    }
+
     get length() {
       const target = new Expectation(
         this._value === null || this._value === undefined ? undefined : this._value.length,
@@ -401,6 +412,18 @@
 
   function expect(value) {
     return new Expectation(value);
+  }
+
+  function schemaProblems(schema, data) {
+    const text = (value) => (value === undefined ? "null" : JSON.stringify(value));
+    return JSON.parse(nativeSchema(text(schema), text(data)));
+  }
+
+  function problemText(problems) {
+    return problems
+      .slice(0, 5)
+      .map((problem) => `${problem.path || "/"}: ${problem.message}`)
+      .join("; ");
   }
 
   function replaceIn(text, lookup) {
@@ -609,8 +632,17 @@
           }
         }
       },
-      jsonSchema() {
-        fail("jsonSchema is not supported");
+      jsonSchema(schema) {
+        let parsed;
+        try {
+          parsed = response.json();
+        } catch (error) {
+          fail("expected response to have a JSON body");
+        }
+        const problems = schemaProblems(schema, parsed);
+        if (problems.length > 0) {
+          fail(`expected response to match the JSON schema: ${problemText(problems)}`);
+        }
       },
     };
     const within = (low, high) => () => {
@@ -1031,7 +1063,41 @@
     NIL: "00000000-0000-0000-0000-000000000000",
   };
 
-  const modules = { "crypto-js": cryptoJs, uuid: uuidModule };
+  const tv4 = {
+    error: null,
+    validate(data, schema) {
+      const problems = schemaProblems(schema, data);
+      this.error = problems.length === 0 ? null : { dataPath: problems[0].path, message: problems[0].message };
+      return problems.length === 0;
+    },
+    validateResult(data, schema) {
+      const valid = this.validate(data, schema);
+      return { valid, error: this.error };
+    },
+  };
+
+  class Ajv {
+    constructor() {
+      this.errors = null;
+    }
+
+    validate(schema, data) {
+      const problems = schemaProblems(schema, data);
+      this.errors = problems.length === 0 ? null : problems.map((p) => ({ instancePath: p.path, message: p.message }));
+      return problems.length === 0;
+    }
+
+    compile(schema) {
+      const validate = (data) => {
+        const valid = this.validate(schema, data);
+        validate.errors = this.errors;
+        return valid;
+      };
+      return validate;
+    }
+  }
+
+  const modules = { "crypto-js": cryptoJs, uuid: uuidModule, tv4, ajv: Ajv };
   global.require = (name) => {
     const key = String(name);
     if (Object.prototype.hasOwnProperty.call(modules, key)) return modules[key];
@@ -1043,6 +1109,7 @@
   Object.defineProperties(global, {
     pm: { value: pm, configurable: true, writable: true },
     CryptoJS: { value: cryptoJs, configurable: true, writable: true },
+    tv4: { value: tv4, configurable: true, writable: true },
     postman: { value: postman, configurable: true, writable: true },
     console: { value: consoleObject, configurable: true, writable: true },
     tests: { value: legacyTests, configurable: true, writable: true },

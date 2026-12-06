@@ -40,7 +40,7 @@ pub const GUIDE: &[GuideBlock] = &[
     },
     GuideBlock {
         heading: "Not available",
-        text: "setNextRequest(name), setNextRequest(null) and skipRequest() steer a collection run only: a jump goes to the first request with that name (or id), null ends the run, skipRequest in a pre-request script sends nothing. A run stops after 10 times its request count. pm.sendRequest(request, callback) sends one request, waits for it and calls back with (error, response); a script may send up to 20 and the 15 seconds cover them all. No files, no moment, lodash or Buffer. require() works for crypto-js and uuid only. A script that runs over 15 seconds is stopped. A failed pm.test shows as a failed test and does not stop the run.",
+        text: "setNextRequest(name), setNextRequest(null) and skipRequest() steer a collection run only: a jump goes to the first request with that name (or id), null ends the run, skipRequest in a pre-request script sends nothing. A run stops after 10 times its request count. pm.sendRequest(request, callback) sends one request, waits for it and calls back with (error, response); a script may send up to 20 and the 15 seconds cover them all. No files, no moment, lodash or Buffer. require() works for crypto-js, uuid, tv4 and ajv only. A script that runs over 15 seconds is stopped. A failed pm.test shows as a failed test and does not stop the run.",
     },
 ];
 
@@ -143,6 +143,18 @@ pub const SNIPPETS: &[Snippet] = &[
         phase: Phase::PostResponse,
         note: "Fails the test when the field is missing or different.",
         code: "pm.test(\"Body has an id\", () => {\n    const body = pm.response.json();\n    pm.expect(body).to.have.property(\"id\");\n    pm.expect(body.id).to.be.a(\"number\");\n});",
+    },
+    Snippet {
+        title: "Check the body against a JSON Schema",
+        phase: Phase::PostResponse,
+        note: "Fails with the JSON pointer of each wrong value. Local $ref works; remote ones are errors.",
+        code: "pm.test(\"body matches the schema\", () => {
+    pm.response.to.have.jsonSchema({
+        type: \"object\",
+        required: [\"id\"],
+        properties: { id: { type: \"integer\" } }
+    });
+});",
     },
     Snippet {
         title: "Check the response time",

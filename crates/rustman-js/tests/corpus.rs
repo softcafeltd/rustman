@@ -298,8 +298,6 @@ fn unsupported_libraries_fail_with_a_message_that_names_them() {
         "moment",
         "cheerio",
         "xml2js",
-        "tv4",
-        "ajv",
         "atob",
         "chai",
         "postman-collection",

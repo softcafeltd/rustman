@@ -87,10 +87,11 @@ pub enum Op {
     NotContains,
     Exists,
     NotExists,
+    MatchesSchema,
 }
 
 impl Op {
-    pub const ALL: [Op; 8] = [
+    pub const ALL: [Op; 9] = [
         Op::Equals,
         Op::NotEquals,
         Op::LessThan,
@@ -99,6 +100,7 @@ impl Op {
         Op::NotContains,
         Op::Exists,
         Op::NotExists,
+        Op::MatchesSchema,
     ];
 
     pub fn label(self) -> &'static str {
@@ -111,6 +113,7 @@ impl Op {
             Self::NotContains => "does not contain",
             Self::Exists => "exists",
             Self::NotExists => "does not exist",
+            Self::MatchesSchema => "matches JSON schema",
         }
     }
 
@@ -149,7 +152,11 @@ impl Check {
         let mut name = format!("{} {}", self.subject.label(), self.op.label());
         if self.op.takes_value() {
             name.push(' ');
-            name.push_str(&self.expected);
+            if self.op == Op::MatchesSchema {
+                name.push_str(&shorten(&self.expected));
+            } else {
+                name.push_str(&self.expected);
+            }
         }
         name
     }
@@ -246,6 +253,39 @@ impl<'a> Probe<'a> {
         }
     }
 
+    fn schema_check(&self, subject: &Subject, schema: &str) -> Result<(), String> {
+        let instance = match subject {
+            Subject::Body => serde_json::from_str::<Value>(&self.response.body)
+                .map_err(|_| "body is not JSON".to_owned())?,
+            Subject::Json(path) => {
+                let path = JsonPath::parse(path).map_err(|e| format!("bad path: {e}"))?;
+                let root = self.json_root().ok_or("body is not JSON")?;
+                match path.select(root).items.first() {
+                    Some(selected) => selected.value.clone(),
+                    None => return Err("missing".to_owned()),
+                }
+            }
+            _ => return Err("a schema applies to the body or a JSON path".to_owned()),
+        };
+        let schema = serde_json::from_str::<Value>(schema)
+            .map_err(|e| format!("the schema is not JSON: {e}"))?;
+        let problems = crate::schema::validate(&schema, &instance);
+        match problems.first() {
+            None => Ok(()),
+            Some(first) => Err(format!(
+                "{}: {}",
+                if first.path.is_empty() { "/" } else { &first.path },
+                first.message
+            )),
+        }
+    }
+
+    fn json_root(&self) -> Option<&Value> {
+        self.json
+            .get_or_init(|| serde_json::from_str(&self.response.body).ok())
+            .as_ref()
+    }
+
     fn json_value(&self, path: &str) -> Found {
         let path = match JsonPath::parse(path) {
             Ok(path) => path,
@@ -300,6 +340,7 @@ fn holds(op: Op, actual: Option<&str>, expected: &str) -> bool {
         }
         Op::Contains => actual.is_some_and(|a| a.contains(expected)),
         Op::NotContains => actual.is_none_or(|a| !a.contains(expected)),
+        Op::MatchesSchema => false,
     }
 }
 
@@ -342,6 +383,18 @@ pub fn evaluate(checks: &Checks, response: &HttpResponse) -> CheckOutcome {
             outcome.tests.push(TestResult {
                 name: format!("{name} (no response)"),
                 passed: false,
+            });
+            continue;
+        }
+        if check.op == Op::MatchesSchema {
+            let result = probe.schema_check(&check.subject, &check.expected);
+            let passed = result.is_ok();
+            outcome.tests.push(TestResult {
+                name: match result {
+                    Ok(()) => name,
+                    Err(note) => format!("{name} ({})", shorten(&note)),
+                },
+                passed,
             });
             continue;
         }
@@ -495,6 +548,17 @@ fn accessor(subject: &Subject) -> Option<String> {
     }
 }
 
+fn schema_condition(subject: &Subject, expected: &str) -> String {
+    let data = match subject {
+        Subject::Body => "JSON.parse(v)",
+        Subject::Json(_) => "v",
+        _ => return "false".to_owned(),
+    };
+    format!(
+        "v !== undefined && (function () {{ try {{ return tv4.validate({data}, JSON.parse({expected})); }} catch (e) {{ return false; }} }})()"
+    )
+}
+
 fn check_script(check: &Check, read: &str) -> String {
     let name = js_string(&check.name());
     let expected = js_string(&check.expected);
@@ -511,6 +575,7 @@ fn check_script(check: &Check, read: &str) -> String {
         ),
         Op::Contains => format!("v !== undefined && {RM_TEXT}(v).indexOf({expected}) !== -1"),
         Op::NotContains => format!("v === undefined || {RM_TEXT}(v).indexOf({expected}) === -1"),
+        Op::MatchesSchema => schema_condition(&check.subject, &expected),
     };
     format!(
         "pm.test({name}, function () {{ const v = {read}; if (!({condition})) {{ throw new Error(\"check failed\"); }} }});\n"
@@ -547,6 +612,26 @@ mod tests {
 
     fn one(subject: Subject, op: Op, expected: &str, response: &HttpResponse) -> TestResult {
         run(vec![Check::new(subject, op, expected)], response).remove(0)
+    }
+
+    #[test]
+    fn a_schema_check_validates_the_body_or_a_selected_value() {
+        let r = response(200, r#"{"id": 7, "tags": ["a"], "o": {"k": 1}}"#);
+        let schema = r#"{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}"#;
+        assert!(one(Subject::Body, Op::MatchesSchema, schema, &r).passed);
+        assert!(one(Subject::Json("$.o".into()), Op::MatchesSchema, r#"{"required":["k"]}"#, &r).passed);
+        assert!(one(Subject::Json("$.tags[0]".into()), Op::MatchesSchema, r#"{"type":"string"}"#, &r).passed);
+
+        let failed = one(Subject::Body, Op::MatchesSchema, r#"{"required":["name"]}"#, &r);
+        assert!(!failed.passed);
+        assert!(failed.name.contains("(/: "), "{}", failed.name);
+
+        let wrong = one(Subject::Json("$.id".into()), Op::MatchesSchema, r#"{"type":"string"}"#, &r);
+        assert!(!wrong.passed && wrong.name.contains("(/: "), "{}", wrong.name);
+        assert!(!one(Subject::Json("$.nope".into()), Op::MatchesSchema, "{}", &r).passed);
+        assert!(!one(Subject::Status, Op::MatchesSchema, "{}", &r).passed);
+        assert!(!one(Subject::Body, Op::MatchesSchema, "{", &r).passed);
+        assert!(!one(Subject::Body, Op::MatchesSchema, "{}", &response(200, "nope")).passed);
     }
 
     #[test]

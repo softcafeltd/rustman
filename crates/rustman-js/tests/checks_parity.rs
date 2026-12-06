@@ -69,6 +69,11 @@ fn rules() -> Vec<Check> {
         Check::new(json("$.nope"), Op::NotExists, ""),
         Check::new(json("$.nope"), Op::NotEquals, "x"),
         Check::new(json("$['name']"), Op::Contains, "am"),
+        Check::new(Subject::Body, Op::MatchesSchema, r#"{"required":["id","name"]}"#),
+        Check::new(Subject::Body, Op::MatchesSchema, r#"{"required":["nope"]}"#),
+        Check::new(json("$.o"), Op::MatchesSchema, r#"{"properties":{"k":{"type":"integer"}}}"#),
+        Check::new(json("$.id"), Op::MatchesSchema, r#"{"type":"string"}"#),
+        Check::new(json("$.nope"), Op::MatchesSchema, "{}"),
     ]
 }
 

@@ -489,8 +489,8 @@ fn require_names_what_it_does_support() {
 #[test]
 fn native_helpers_are_not_visible_to_scripts() {
     assert_eq!(
-        computed("typeof __digest + typeof __hmac + typeof __uuid4"),
-        "undefinedundefinedundefined"
+        computed("typeof __digest + typeof __hmac + typeof __uuid4 + typeof __fetch + typeof __schema"),
+        "undefinedundefinedundefinedundefinedundefined"
     );
 }
 
@@ -692,5 +692,62 @@ mod send_request {
             logs.last().unwrap(),
             "pm.sendRequest was called more than 20 times in one script"
         );
+    }
+}
+
+mod json_schema {
+    use super::{logs, test};
+
+    const SCHEMA: &str = r#"{"type":"object","required":["id","name"],"properties":{"id":{"type":"integer"},"name":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}}}"#;
+
+    fn run() -> Vec<String> {
+        let effects = test(&format!(
+            r#"
+            const schema = {SCHEMA};
+            pm.test("response", () => pm.response.to.have.jsonSchema(schema));
+            pm.test("expect", () => pm.expect(pm.response.json()).to.have.jsonSchema(schema));
+            pm.test("tv4", () => pm.expect(tv4.validate(pm.response.json(), schema)).to.be.true);
+            const Ajv = require("ajv");
+            const ajv = new Ajv();
+            const validate = ajv.compile(schema);
+            pm.test("ajv", () => pm.expect(validate(pm.response.json())).to.be.true);
+            console.log(JSON.stringify(validate.errors));
+            "#
+        ))
+        .unwrap();
+        logs(&effects)
+    }
+
+    #[test]
+    fn the_default_response_has_the_shape_and_passes_every_form() {
+        let logs = run();
+        assert!(logs.iter().all(|l| !l.contains("failed")), "{logs:?}");
+        assert_eq!(logs.last().unwrap(), "null");
+    }
+
+    #[test]
+    fn a_mismatch_fails_with_the_json_pointer() {
+        let effects = test(
+            r#"
+            pm.test("bad", () => pm.response.to.have.jsonSchema({type: "object", required: ["missing"], properties: {id: {type: "string"}}}));
+            "#,
+        )
+        .unwrap();
+        let logs = logs(&effects);
+        let failure = logs.iter().find(|l| l.contains("failed")).expect("a failed test");
+        assert!(failure.contains("/id"), "{failure}");
+        assert!(failure.contains("match the JSON schema"), "{failure}");
+    }
+
+    #[test]
+    fn tv4_reports_the_first_error() {
+        let effects = test(
+            r#"
+            const ok = tv4.validate({id: "x"}, {properties: {id: {type: "integer"}}});
+            console.log(ok, tv4.error.dataPath);
+            "#,
+        )
+        .unwrap();
+        assert_eq!(logs(&effects), ["false /id"]);
     }
 }

@@ -46,11 +46,28 @@ pub(crate) fn register(context: &mut Context) -> JsResult<()> {
         NativeFunction::from_fn_ptr(uuid4),
     )?;
     context.register_global_callable(
+        js_string!("__schema"),
+        2,
+        NativeFunction::from_fn_ptr(schema),
+    )?;
+    context.register_global_callable(
         js_string!("__fetch"),
         1,
         NativeFunction::from_fn_ptr(fetch),
     )?;
     Ok(())
+}
+
+fn schema(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let schema = text_arg(args, 0, context)?;
+    let instance = text_arg(args, 1, context)?;
+    let problems: Vec<Value> = rustman_core::schema::parse_and_validate(&schema, &instance)
+        .into_iter()
+        .map(|error| json!({ "path": error.path, "message": error.message }))
+        .collect();
+    Ok(JsValue::from(JsString::from(
+        Value::Array(problems).to_string(),
+    )))
 }
 
 fn fetch(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
