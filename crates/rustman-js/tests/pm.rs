@@ -489,7 +489,9 @@ fn require_names_what_it_does_support() {
 #[test]
 fn native_helpers_are_not_visible_to_scripts() {
     assert_eq!(
-        computed("typeof __digest + typeof __hmac + typeof __uuid4 + typeof __fetch + typeof __schema"),
+        computed(
+            "typeof __digest + typeof __hmac + typeof __uuid4 + typeof __fetch + typeof __schema"
+        ),
         "undefinedundefinedundefinedundefinedundefined"
     );
 }
@@ -734,7 +736,10 @@ mod json_schema {
         )
         .unwrap();
         let logs = logs(&effects);
-        let failure = logs.iter().find(|l| l.contains("failed")).expect("a failed test");
+        let failure = logs
+            .iter()
+            .find(|l| l.contains("failed"))
+            .expect("a failed test");
         assert!(failure.contains("/id"), "{failure}");
         assert!(failure.contains("match the JSON schema"), "{failure}");
     }

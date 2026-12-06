@@ -17,6 +17,7 @@ use crate::app::AppState;
 use crate::domain::group::ImportedCollection;
 use crate::message::{GitMsg, Message};
 use crate::services::storage::{self, Connection};
+use crate::services::vcs;
 use crate::state::git::GitJob;
 
 type Work = Pin<Box<dyn Future<Output = GitMsg> + Send>>;
@@ -131,6 +132,16 @@ fn with_tree(
     let ids = super::owned_collection_ids(state, repo);
     let pre_request_script = state.global_pre_request_editor.text();
     let test_script = state.global_test_editor.text();
+    let specs: Vec<vcs::SpecFile> = state
+        .api_specs
+        .iter()
+        .filter(|spec| ids.contains(&spec.collection_id))
+        .map(|spec| vcs::SpecFile {
+            collection_id: spec.collection_id.clone(),
+            extension: spec.file_extension().to_owned(),
+            source: spec.source.clone(),
+        })
+        .collect();
     let saved = state
         .store
         .as_ref()
@@ -147,6 +158,7 @@ fn with_tree(
                     collections,
                     pre_request_script,
                     test_script,
+                    specs,
                 };
                 blocking(move || work(tree)).await
             }

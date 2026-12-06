@@ -274,7 +274,11 @@ impl<'a> Probe<'a> {
             None => Ok(()),
             Some(first) => Err(format!(
                 "{}: {}",
-                if first.path.is_empty() { "/" } else { &first.path },
+                if first.path.is_empty() {
+                    "/"
+                } else {
+                    &first.path
+                },
                 first.message
             )),
         }
@@ -617,21 +621,60 @@ mod tests {
     #[test]
     fn a_schema_check_validates_the_body_or_a_selected_value() {
         let r = response(200, r#"{"id": 7, "tags": ["a"], "o": {"k": 1}}"#);
-        let schema = r#"{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}"#;
+        let schema =
+            r#"{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}"#;
         assert!(one(Subject::Body, Op::MatchesSchema, schema, &r).passed);
-        assert!(one(Subject::Json("$.o".into()), Op::MatchesSchema, r#"{"required":["k"]}"#, &r).passed);
-        assert!(one(Subject::Json("$.tags[0]".into()), Op::MatchesSchema, r#"{"type":"string"}"#, &r).passed);
+        assert!(
+            one(
+                Subject::Json("$.o".into()),
+                Op::MatchesSchema,
+                r#"{"required":["k"]}"#,
+                &r
+            )
+            .passed
+        );
+        assert!(
+            one(
+                Subject::Json("$.tags[0]".into()),
+                Op::MatchesSchema,
+                r#"{"type":"string"}"#,
+                &r
+            )
+            .passed
+        );
 
-        let failed = one(Subject::Body, Op::MatchesSchema, r#"{"required":["name"]}"#, &r);
+        let failed = one(
+            Subject::Body,
+            Op::MatchesSchema,
+            r#"{"required":["name"]}"#,
+            &r,
+        );
         assert!(!failed.passed);
         assert!(failed.name.contains("(/: "), "{}", failed.name);
 
-        let wrong = one(Subject::Json("$.id".into()), Op::MatchesSchema, r#"{"type":"string"}"#, &r);
-        assert!(!wrong.passed && wrong.name.contains("(/: "), "{}", wrong.name);
+        let wrong = one(
+            Subject::Json("$.id".into()),
+            Op::MatchesSchema,
+            r#"{"type":"string"}"#,
+            &r,
+        );
+        assert!(
+            !wrong.passed && wrong.name.contains("(/: "),
+            "{}",
+            wrong.name
+        );
         assert!(!one(Subject::Json("$.nope".into()), Op::MatchesSchema, "{}", &r).passed);
         assert!(!one(Subject::Status, Op::MatchesSchema, "{}", &r).passed);
         assert!(!one(Subject::Body, Op::MatchesSchema, "{", &r).passed);
-        assert!(!one(Subject::Body, Op::MatchesSchema, "{}", &response(200, "nope")).passed);
+        assert!(
+            !one(
+                Subject::Body,
+                Op::MatchesSchema,
+                "{}",
+                &response(200, "nope")
+            )
+            .passed
+        );
     }
 
     #[test]

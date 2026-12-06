@@ -20,16 +20,20 @@ pub(super) struct Tree {
     pub collections: Vec<ImportedCollection>,
     pub pre_request_script: String,
     pub test_script: String,
+    pub specs: Vec<vcs::SpecFile>,
 }
 
 impl Tree {
     fn write(&self) -> Result<Skipped, GitError> {
-        vcs::write_working_tree(
+        let skipped = vcs::write_working_tree(
             &self.path,
             &self.collections,
             &self.pre_request_script,
             &self.test_script,
-        )
+        )?;
+        let owned: Vec<String> = self.collections.iter().map(|c| c.collection.id.clone()).collect();
+        vcs::write_specs(&self.path, &self.specs, &owned)?;
+        Ok(skipped)
     }
 }
 

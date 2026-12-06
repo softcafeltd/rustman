@@ -81,19 +81,31 @@ fn contracts(
         let contract = rustman_formats::import::swagger::contract(&text)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         for imported in collections {
-            contracts.insert(imported.collection.id.clone(), ContractHandle::new(contract.clone()));
+            contracts.insert(
+                imported.collection.id.clone(),
+                ContractHandle::new(contract.clone()),
+            );
         }
         return Ok(contracts);
     }
-    for spec in workspace.map(|ws| ws.api_specs.as_slice()).unwrap_or_default() {
-        if !collections.iter().any(|c| c.collection.id == spec.collection_id) {
+    for spec in workspace
+        .map(|ws| ws.api_specs.as_slice())
+        .unwrap_or_default()
+    {
+        if !collections
+            .iter()
+            .any(|c| c.collection.id == spec.collection_id)
+        {
             continue;
         }
         match rustman_formats::import::swagger::contract(&spec.source) {
             Ok(contract) => {
                 contracts.insert(spec.collection_id.clone(), ContractHandle::new(contract));
             }
-            Err(e) => eprintln!("rustman-cli: the API spec {} is unusable, so no contract check: {e}", spec.name),
+            Err(e) => eprintln!(
+                "rustman-cli: the API spec {} is unusable, so no contract check: {e}",
+                spec.name
+            ),
         }
     }
     Ok(contracts)

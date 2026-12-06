@@ -35,6 +35,7 @@ fn tree(path: &Path, collections: Vec<ImportedCollection>) -> Tree {
         collections,
         pre_request_script: String::new(),
         test_script: String::new(),
+        specs: Vec::new(),
     }
 }
 
@@ -223,6 +224,7 @@ fn an_unreadable_file_keeps_its_collection_while_a_deleted_one_goes() {
             file: format!("{COLLECTION_ID}.json"),
             problem: FileProblem::Malformed("EOF while parsing".into()),
         }],
+        specs: Vec::new(),
     };
 
     settle(&mut state, synced(repos::LOCAL_ID, loaded));
@@ -238,6 +240,31 @@ fn an_unreadable_file_keeps_its_collection_while_a_deleted_one_goes() {
         status.contains("col-storefront.json") && status.contains("left as it was"),
         "{status}"
     );
+}
+
+#[test]
+fn a_pulled_spec_attaches_to_its_collection_and_a_pull_without_one_keeps_it() {
+    let (mut state, _dir) = app("git-spec-pull");
+    with_collections(&mut state, vec![sample_collection()]);
+    let source = r#"{"openapi":"3.0.0","paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
+    let pulled = |specs: Vec<vcs::SpecFile>| LoadedCollections {
+        collections: vec![sample_collection()],
+        unreadable: Vec::new(),
+        specs,
+    };
+    let spec = vcs::SpecFile { collection_id: COLLECTION_ID.into(), extension: "json".into(), source: source.into() };
+
+    settle(&mut state, synced(repos::LOCAL_ID, pulled(vec![spec])));
+    assert_eq!(state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()), Some(source));
+    assert!(state.contracts.contains_key(COLLECTION_ID));
+
+    settle(&mut state, synced(repos::LOCAL_ID, pulled(Vec::new())));
+    assert!(state.spec_of(COLLECTION_ID).is_some(), "a pull that carries no spec keeps the one we have");
+
+    let broken = vcs::SpecFile { collection_id: COLLECTION_ID.into(), extension: "json".into(), source: "{}".into() };
+    settle(&mut state, synced(repos::LOCAL_ID, pulled(vec![broken])));
+    assert_eq!(state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()), Some(source), "an unusable spec never replaces a good one");
+    assert!(state.status_message.as_deref().unwrap().contains("not a usable API spec"));
 }
 
 #[test]
@@ -382,6 +409,7 @@ fn pulled_rename(state: &mut AppState) -> (String, GitMsg) {
     let loaded = LoadedCollections {
         collections: vec![pulled],
         unreadable: Vec::new(),
+        specs: Vec::new(),
     };
     (tab, synced(repos::LOCAL_ID, loaded))
 }

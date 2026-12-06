@@ -30,7 +30,10 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<ApiSpec>, DbError> {
                 spec.format = format;
                 specs.push(spec);
             }
-            None => eprintln!("rustman: API spec {} has an unknown format {format:?}", spec.id),
+            None => eprintln!(
+                "rustman: API spec {} has an unknown format {format:?}",
+                spec.id
+            ),
         }
     }
     Ok(specs)
@@ -97,7 +100,7 @@ mod tests {
         let second = ApiSpec::new("c1", "b.json", SpecFormat::Swagger2, "{}", 2);
         put(&conn, &first).unwrap();
         put(&conn, &second).unwrap();
-        assert_eq!(all(&conn).unwrap(), [second.clone()]);
+        assert_eq!(all(&conn).unwrap(), std::slice::from_ref(&second));
         put(&conn, &second).unwrap();
         assert_eq!(all(&conn).unwrap().len(), 1);
         delete(&conn, &second.id).unwrap();
@@ -108,7 +111,11 @@ mod tests {
     fn deleting_the_collection_deletes_its_spec() {
         let conn = crate::schema::open_in_memory().unwrap();
         collection(&conn, "c1");
-        put(&conn, &ApiSpec::new("c1", "a", SpecFormat::OpenApi3, "x", 1)).unwrap();
+        put(
+            &conn,
+            &ApiSpec::new("c1", "a", SpecFormat::OpenApi3, "x", 1),
+        )
+        .unwrap();
         crate::collections::delete(&conn, "c1").unwrap();
         assert!(all(&conn).unwrap().is_empty());
     }
@@ -116,6 +123,12 @@ mod tests {
     #[test]
     fn a_spec_needs_an_existing_collection() {
         let conn = crate::schema::open_in_memory().unwrap();
-        assert!(put(&conn, &ApiSpec::new("nope", "a", SpecFormat::OpenApi3, "x", 1)).is_err());
+        assert!(
+            put(
+                &conn,
+                &ApiSpec::new("nope", "a", SpecFormat::OpenApi3, "x", 1)
+            )
+            .is_err()
+        );
     }
 }

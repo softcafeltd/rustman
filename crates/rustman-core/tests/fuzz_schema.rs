@@ -36,25 +36,69 @@ fn cases() -> usize {
 }
 
 const KEYWORDS: &[&str] = &[
-    "type", "properties", "required", "items", "enum", "const", "minimum", "maximum",
-    "minLength", "maxLength", "pattern", "format", "allOf", "anyOf", "oneOf", "not", "$ref",
-    "additionalProperties", "minItems", "maxItems", "uniqueItems", "multipleOf", "if", "then",
-    "else", "$defs", "dependentRequired", "patternProperties", "$schema", "contains",
+    "type",
+    "properties",
+    "required",
+    "items",
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "format",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "not",
+    "$ref",
+    "additionalProperties",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "multipleOf",
+    "if",
+    "then",
+    "else",
+    "$defs",
+    "dependentRequired",
+    "patternProperties",
+    "$schema",
+    "contains",
 ];
 
-const TYPES: &[&str] = &["string", "number", "integer", "boolean", "null", "array", "object", "nope"];
+const TYPES: &[&str] = &[
+    "string", "number", "integer", "boolean", "null", "array", "object", "nope",
+];
 
-const PATTERNS: &[&str] = &["^a+$", "(", "[", "(a+)+$", r"\d{3}", r"^\p{L}+$", r"(?<n>x)\k<n>", "*"];
+const PATTERNS: &[&str] = &[
+    "^a+$",
+    "(",
+    "[",
+    "(a+)+$",
+    r"\d{3}",
+    r"^\p{L}+$",
+    r"(?<n>x)\k<n>",
+    "*",
+];
 
 const REFS: &[&str] = &[
-    "#", "#/$defs/a", "#/nope", "http://127.0.0.1:1/x", "file:///x", "other.json", "#/properties/p", "",
+    "#",
+    "#/$defs/a",
+    "#/nope",
+    "http://127.0.0.1:1/x",
+    "file:///x",
+    "other.json",
+    "#/properties/p",
+    "",
 ];
 
 fn scalar(rng: &mut Rng) -> Value {
     match rng.below(8) {
         0 => Value::Null,
         1 => json!(rng.below(100)),
-        2 => json!(-(rng.below(100) as i64)),
+        2 => json!(-(i64::try_from(rng.below(100)).unwrap_or(0))),
         3 => json!(rng.below(1000) as f64 / 7.0),
         4 => json!(rng.below(2) == 0),
         5 => json!(u64::MAX),
@@ -68,11 +112,18 @@ fn instance(rng: &mut Rng, depth: usize) -> Value {
         return scalar(rng);
     }
     if rng.below(2) == 0 {
-        Value::Array((0..rng.below(4)).map(|_| instance(rng, depth - 1)).collect())
+        Value::Array(
+            (0..rng.below(4))
+                .map(|_| instance(rng, depth - 1))
+                .collect(),
+        )
     } else {
         let mut map = Map::new();
         for _ in 0..rng.below(4) {
-            map.insert((*rng.pick(&["p", "a", "id", "x"])).to_owned(), instance(rng, depth - 1));
+            map.insert(
+                (*rng.pick(&["p", "a", "id", "x"])).to_owned(),
+                instance(rng, depth - 1),
+            );
         }
         Value::Object(map)
     }
@@ -93,13 +144,18 @@ fn keyword_value(rng: &mut Rng, key: &str, depth: usize) -> Value {
         "properties" | "patternProperties" | "$defs" | "dependentRequired" => {
             let mut map = Map::new();
             for _ in 0..rng.below(3) {
-                map.insert((*rng.pick(&["p", "a", "id", "^a"])).to_owned(), schema(rng, depth.saturating_sub(1)));
+                map.insert(
+                    (*rng.pick(&["p", "a", "id", "^a"])).to_owned(),
+                    schema(rng, depth.saturating_sub(1)),
+                );
             }
             Value::Object(map)
         }
-        "allOf" | "anyOf" | "oneOf" => {
-            Value::Array((0..rng.below(3)).map(|_| schema(rng, depth.saturating_sub(1))).collect())
-        }
+        "allOf" | "anyOf" | "oneOf" => Value::Array(
+            (0..rng.below(3))
+                .map(|_| schema(rng, depth.saturating_sub(1)))
+                .collect(),
+        ),
         "items" | "not" | "if" | "then" | "else" | "contains" | "additionalProperties" => {
             schema(rng, depth.saturating_sub(1))
         }
@@ -132,13 +188,19 @@ fn random_schemas_and_instances_never_panic_or_hang() {
         let instance = instance(&mut rng, 3);
         let _ = validate(&schema, &instance);
     }
-    assert!(started.elapsed() < Duration::from_secs(120), "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(120),
+        "took {:?}",
+        started.elapsed()
+    );
 }
 
 #[test]
 fn random_text_never_panics() {
     let mut rng = Rng::new(0xFEED_0002);
-    let alphabet = ['{', '}', '[', ']', '"', ':', ',', 'a', '1', ' ', '$', '\\', 'é', '\0'];
+    let alphabet = [
+        '{', '}', '[', ']', '"', ':', ',', 'a', '1', ' ', '$', '\\', 'é', '\0',
+    ];
     for _ in 0..cases() {
         let mut text = || -> String { (0..rng.below(40)).map(|_| *rng.pick(&alphabet)).collect() };
         let (schema_text, body) = (text(), text());
@@ -151,5 +213,9 @@ fn a_catastrophic_pattern_is_bounded() {
     let schema = json!({"pattern": "(a+)+$"});
     let started = Instant::now();
     let _ = validate(&schema, &json!(format!("{}!", "a".repeat(40))));
-    assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "took {:?}",
+        started.elapsed()
+    );
 }

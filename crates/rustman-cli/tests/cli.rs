@@ -58,7 +58,11 @@ fn answer(mut stream: TcpStream, heads: &Sender<String>) {
     } else {
         "200 OK"
     };
-    let body = if head.starts_with("GET /token ") { r#"{"token":"fetched-1"}"# } else { "ok" };
+    let body = if head.starts_with("GET /token ") {
+        r#"{"token":"fetched-1"}"#
+    } else {
+        "ok"
+    };
     heads.send(head).unwrap();
     let reply = format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -128,10 +132,19 @@ fn stderr(output: &Output) -> String {
 fn collection_file_with_variables(dir: &TempDir, base: &str) -> String {
     let (mut collection, requests) = collection();
     collection.variables = [("base", base), ("token", "from-collection")]
-        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
+        .map(|(key, value)| Variable {
+            id: key.into(),
+            key: key.into(),
+            value: value.into(),
+            ..Variable::new_empty()
+        })
         .to_vec();
     let path = dir.path().join("shop-with-variables.json");
-    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
 }
@@ -143,14 +156,36 @@ fn collection_variables_fill_in_and_a_var_flag_overrides_them() {
     let file = collection_file_with_variables(&dir, &base);
 
     let output = cli(&["run", &file, "--request", "Healthy"]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let sent = heads(&server);
-    assert!(sent[0].to_ascii_lowercase().contains("x-token: from-collection"), "{}", sent[0]);
+    assert!(
+        sent[0]
+            .to_ascii_lowercase()
+            .contains("x-token: from-collection"),
+        "{}",
+        sent[0]
+    );
 
     let output = cli(&["run", &file, "--request", "Healthy", "--var", "token=cli"]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let sent = heads(&server);
-    assert!(sent[0].to_ascii_lowercase().contains("x-token: cli"), "{}", sent[0]);
+    assert!(
+        sent[0].to_ascii_lowercase().contains("x-token: cli"),
+        "{}",
+        sent[0]
+    );
 }
 
 #[test]
@@ -444,7 +479,9 @@ fn an_imported_collection_runs_its_collection_folder_and_request_scripts_in_orde
     let dir = TempDir::new("cli-postman-scripts");
     let file = dir.path().join("scripts.json");
     let script = |listen: &str, line: &str| {
-        format!(r#"{{ "listen": "{listen}", "script": {{ "type": "text/javascript", "exec": [{line:?}] }} }}"#)
+        format!(
+            r#"{{ "listen": "{listen}", "script": {{ "type": "text/javascript", "exec": [{line:?}] }} }}"#
+        )
     };
     let text = format!(
         r#"{{
@@ -465,17 +502,37 @@ fn an_imported_collection_runs_its_collection_folder_and_request_scripts_in_orde
             }}]
         }}"#,
         root = script("prerequest", "pm.environment.set('trace', 'c');"),
-        folder = script("prerequest", "pm.environment.set('trace', pm.environment.get('trace') + 'f');"),
-        own = script("prerequest", "pm.environment.set('trace', pm.environment.get('trace') + 'r');"),
+        folder = script(
+            "prerequest",
+            "pm.environment.set('trace', pm.environment.get('trace') + 'f');"
+        ),
+        own = script(
+            "prerequest",
+            "pm.environment.set('trace', pm.environment.get('trace') + 'r');"
+        ),
         own_test = script("test", "pm.collectionVariables.set('seen', 'yes');"),
     );
     std::fs::write(&file, text).unwrap();
     let (base, server) = serve();
 
-    let output = cli(&["run", &file.to_string_lossy(), "--var", &format!("base={base}")]);
+    let output = cli(&[
+        "run",
+        &file.to_string_lossy(),
+        "--var",
+        &format!("base={base}"),
+    ]);
 
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
-    let sent: Vec<String> = heads(&server).iter().map(|h| h.to_ascii_lowercase()).collect();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    let sent: Vec<String> = heads(&server)
+        .iter()
+        .map(|h| h.to_ascii_lowercase())
+        .collect();
     assert!(sent[0].contains("x-trace: cfr"), "{}", sent[0]);
     assert!(sent[1].contains("x-seen: yes"), "{}", sent[1]);
 }
@@ -604,15 +661,60 @@ fn a_variable_nothing_defines_is_reported_and_fails_the_run_only_under_strict() 
     let base_var = format!("base={base}");
 
     let lenient = cli(&["run", &file, "--request", "Healthy", "--var", &base_var]);
-    assert_eq!(lenient.status.code(), Some(0), "{}{}", stdout(&lenient), stderr(&lenient));
-    assert!(stdout(&lenient).contains("not defined: {{token}}"), "{}", stdout(&lenient));
+    assert_eq!(
+        lenient.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&lenient),
+        stderr(&lenient)
+    );
+    assert!(
+        stdout(&lenient).contains("not defined: {{token}}"),
+        "{}",
+        stdout(&lenient)
+    );
 
-    let strict = cli(&["run", &file, "--request", "Healthy", "--var", &base_var, "--strict"]);
-    assert_eq!(strict.status.code(), Some(1), "{}{}", stdout(&strict), stderr(&strict));
+    let strict = cli(&[
+        "run",
+        &file,
+        "--request",
+        "Healthy",
+        "--var",
+        &base_var,
+        "--strict",
+    ]);
+    assert_eq!(
+        strict.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&strict),
+        stderr(&strict)
+    );
 
-    let defined = cli(&["run", &file, "--request", "Healthy", "--var", &base_var, "--var", "token=t", "--strict", "--json"]);
-    assert_eq!(defined.status.code(), Some(0), "{}{}", stdout(&defined), stderr(&defined));
-    assert!(!stdout(&defined).contains("unresolved"), "{}", stdout(&defined));
+    let defined = cli(&[
+        "run",
+        &file,
+        "--request",
+        "Healthy",
+        "--var",
+        &base_var,
+        "--var",
+        "token=t",
+        "--strict",
+        "--json",
+    ]);
+    assert_eq!(
+        defined.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&defined),
+        stderr(&defined)
+    );
+    assert!(
+        !stdout(&defined).contains("unresolved"),
+        "{}",
+        stdout(&defined)
+    );
 }
 
 #[test]
@@ -629,14 +731,35 @@ fn a_request_s_own_timeout_beats_the_flag() {
     requests.truncate(1);
     requests[0].timeout_ms = Some(1000);
     let path = dir.path().join("slow.json");
-    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
 
     let started = std::time::Instant::now();
-    let output = cli(&["run", &path.to_string_lossy(), "--var", &format!("base={base}"), "--timeout", "60000"]);
+    let output = cli(&[
+        "run",
+        &path.to_string_lossy(),
+        "--var",
+        &format!("base={base}"),
+        "--timeout",
+        "60000",
+    ]);
 
-    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
-    assert_eq!(output.status.code(), Some(1), "{}{}", stdout(&output), stderr(&output));
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     assert!(stdout(&output).starts_with("ERR"), "{}", stdout(&output));
     server.join().unwrap();
 }
@@ -648,36 +771,76 @@ fn proxy_and_certificate_flags_shape_the_client() {
     let file = collection_file(&dir);
 
     let output = cli(&[
-        "run", &file, "--request", "Healthy", "--var", "base=http://api.example.invalid", "--var", "token=t", "--proxy", &proxy,
+        "run",
+        &file,
+        "--request",
+        "Healthy",
+        "--var",
+        "base=http://api.example.invalid",
+        "--var",
+        "token=t",
+        "--proxy",
+        &proxy,
     ]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let sent = heads(&heads_seen);
-    assert!(sent[0].starts_with("GET http://api.example.invalid/ok HTTP/1.1"), "{}", sent[0]);
+    assert!(
+        sent[0].starts_with("GET http://api.example.invalid/ok HTTP/1.1"),
+        "{}",
+        sent[0]
+    );
 
     let half = cli(&["run", &file, "--cert", "client.pem"]);
     assert_eq!(half.status.code(), Some(2));
-    assert!(stderr(&half).contains("--cert and --key go together"), "{}", stderr(&half));
+    assert!(
+        stderr(&half).contains("--cert and --key go together"),
+        "{}",
+        stderr(&half)
+    );
 
     let missing = cli(&["run", &file, "--cacert", "no-such-ca.pem"]);
     assert_eq!(missing.status.code(), Some(2));
-    assert!(stderr(&missing).contains("no-such-ca.pem"), "{}", stderr(&missing));
+    assert!(
+        stderr(&missing).contains("no-such-ca.pem"),
+        "{}",
+        stderr(&missing)
+    );
 }
 
 fn checks_collection_file(dir: &TempDir, base: &str, expected_status: &str) -> String {
     use rustman_core::checks::{Check, Extractor, Op, Subject, VariableScope};
     let (mut collection, _) = collection();
     collection.variables = [("base", base)]
-        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
+        .map(|(key, value)| Variable {
+            id: key.into(),
+            key: key.into(),
+            value: value.into(),
+            ..Variable::new_empty()
+        })
         .to_vec();
     let mut first = request(&collection, "First", "/ok", 0);
     first.checks.rules = vec![
         Check::new(Subject::Status, Op::Equals, expected_status),
         Check::new(Subject::Body, Op::Equals, "ok"),
     ];
-    first.checks.extractors = vec![Extractor::new(Subject::Body, VariableScope::Collection, "token")];
+    first.checks.extractors = vec![Extractor::new(
+        Subject::Body,
+        VariableScope::Collection,
+        "token",
+    )];
     let second = request(&collection, "Second", "/ok", 1);
     let path = dir.path().join("checks.json");
-    let file = ImportedCollection { collection, requests: vec![first, second], groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests: vec![first, second],
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
 }
@@ -688,10 +851,20 @@ fn checks_run_without_scripts_and_what_they_extract_reaches_the_next_request() {
     let (base, sent) = serve();
     let file = checks_collection_file(&dir, &base, "200");
     let output = cli(&["run", &file, "--no-scripts"]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let heads = heads(&sent);
     assert_eq!(heads.len(), 2);
-    assert!(heads[1].to_ascii_lowercase().contains("x-token: ok"), "{}", heads[1]);
+    assert!(
+        heads[1].to_ascii_lowercase().contains("x-token: ok"),
+        "{}",
+        heads[1]
+    );
 }
 
 #[test]
@@ -701,16 +874,29 @@ fn a_failed_check_fails_the_run_and_names_the_actual_value() {
     let file = checks_collection_file(&dir, &base, "500");
     let output = cli(&["run", &file, "--no-scripts"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stdout(&output).contains("status equals 500 (got 200)"), "{}", stdout(&output));
+    assert!(
+        stdout(&output).contains("status equals 500 (got 200)"),
+        "{}",
+        stdout(&output)
+    );
 }
 
 fn healthy_only(dir: &TempDir, base: &str) -> String {
     let (mut collection, requests) = collection();
     collection.variables = [("base", base)]
-        .map(|(key, value)| Variable { id: key.into(), key: key.into(), value: value.into(), ..Variable::new_empty() })
+        .map(|(key, value)| Variable {
+            id: key.into(),
+            key: key.into(),
+            value: value.into(),
+            ..Variable::new_empty()
+        })
         .to_vec();
     let path = dir.path().join("healthy.json");
-    let file = ImportedCollection { collection, requests: requests[..1].to_vec(), groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests: requests[..1].to_vec(),
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
 }
@@ -723,13 +909,28 @@ fn a_data_file_runs_the_collection_once_per_row_with_its_columns_as_variables() 
     let data = dir.path().join("rows.csv");
     std::fs::write(&data, "token,note\nalpha,one\n\"be,ta\",two\ngamma,three\n").unwrap();
     let output = cli(&["run", &file, "--data", &data.to_string_lossy()]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let printed = stdout(&output);
-    assert!(printed.contains("Iteration 1 of 3") && printed.contains("Iteration 3 of 3"), "{printed}");
+    assert!(
+        printed.contains("Iteration 1 of 3") && printed.contains("Iteration 3 of 3"),
+        "{printed}"
+    );
     assert!(printed.ends_with("3 requests, 0 failed\n"), "{printed}");
     let tokens: Vec<String> = heads(&sent)
         .iter()
-        .map(|h| h.lines().find(|l| l.to_ascii_lowercase().starts_with("x-token:")).unwrap()[8..].trim().to_owned())
+        .map(|h| {
+            h.lines()
+                .find(|l| l.to_ascii_lowercase().starts_with("x-token:"))
+                .unwrap()[8..]
+                .trim()
+                .to_owned()
+        })
         .collect();
     assert_eq!(tokens, ["alpha", "be,ta", "gamma"]);
 }
@@ -741,11 +942,24 @@ fn n_limits_the_rows_and_json_output_numbers_each_pass() {
     let file = healthy_only(&dir, &base);
     let data = dir.path().join("rows.json");
     std::fs::write(&data, r#"[{"token":"a"},{"token":"b"},{"token":"c"}]"#).unwrap();
-    let output = cli(&["run", &file, "--json", "--data", &data.to_string_lossy(), "-n", "2"]);
+    let output = cli(&[
+        "run",
+        &file,
+        "--json",
+        "--data",
+        &data.to_string_lossy(),
+        "-n",
+        "2",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(heads(&sent).len(), 2);
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let passes: Vec<u64> = report["requests"].as_array().unwrap().iter().map(|r| r["iteration"].as_u64().unwrap()).collect();
+    let passes: Vec<u64> = report["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["iteration"].as_u64().unwrap())
+        .collect();
     assert_eq!(passes, [1, 2]);
 }
 
@@ -754,10 +968,23 @@ fn n_without_data_repeats_the_run_and_a_failure_anywhere_fails_it() {
     let dir = TempDir::new("cli-repeat");
     let file = collection_file(&dir);
     let (base, sent) = serve();
-    let output = cli(&["run", &file, "-n", "2", "--var", &format!("base={base}"), "--var", "token=t"]);
+    let output = cli(&[
+        "run",
+        &file,
+        "-n",
+        "2",
+        "--var",
+        &format!("base={base}"),
+        "--var",
+        "token=t",
+    ]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(heads(&sent).len(), 4);
-    assert!(stdout(&output).ends_with("4 requests, 2 failed\n"), "{}", stdout(&output));
+    assert!(
+        stdout(&output).ends_with("4 requests, 2 failed\n"),
+        "{}",
+        stdout(&output)
+    );
 }
 
 #[test]
@@ -770,7 +997,12 @@ fn a_bad_data_file_is_a_usage_error_and_sends_nothing() {
     let output = cli(&["run", &file, "--data", &data.to_string_lossy()]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("row 1"), "{}", stderr(&output));
-    let missing = cli(&["run", &file, "--data", &dir.path().join("nope.csv").to_string_lossy()]);
+    let missing = cli(&[
+        "run",
+        &file,
+        "--data",
+        &dir.path().join("nope.csv").to_string_lossy(),
+    ]);
     assert_eq!(missing.status.code(), Some(2));
     assert!(heads(&sent).is_empty());
 }
@@ -792,14 +1024,23 @@ fn flow_file(dir: &TempDir, scripts: [(&str, &str); 3]) -> String {
         .iter()
         .enumerate()
         .map(|(order, (name, script))| {
-            let mut saved = request(&collection, name, &format!("/{name}"), order as i64);
+            let mut saved = request(
+                &collection,
+                name,
+                &format!("/{name}"),
+                i64::try_from(order).unwrap_or(0),
+            );
             saved.headers.clear();
             saved.pre_request_script = (*script).into();
             saved
         })
         .collect();
     let path = dir.path().join("flow.json");
-    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
 }
@@ -811,29 +1052,69 @@ fn set_next_request_jumps_and_null_stops_and_skip_sends_nothing() {
     let (base, server) = serve();
     let var = format!("base={base}");
 
-    let jump = flow_file(&dir, [("A", "pm.execution.setNextRequest('C')"), ("B", ""), ("C", "")]);
+    let jump = flow_file(
+        &dir,
+        [
+            ("A", "pm.execution.setNextRequest('C')"),
+            ("B", ""),
+            ("C", ""),
+        ],
+    );
     let output = cli(&["run", &jump, "--var", &var]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let sent: Vec<String> = heads(&server).iter().map(|h| h.lines().next().unwrap().to_owned()).collect();
-    assert!(sent[0].starts_with("GET /A ") && sent[1].starts_with("GET /C "), "{sent:?}");
+    let sent: Vec<String> = heads(&server)
+        .iter()
+        .map(|h| h.lines().next().unwrap().to_owned())
+        .collect();
+    assert!(
+        sent[0].starts_with("GET /A ") && sent[1].starts_with("GET /C "),
+        "{sent:?}"
+    );
     assert_eq!(sent.len(), 2);
 
-    let stop = flow_file(&dir, [("A", "pm.execution.setNextRequest(null)"), ("B", ""), ("C", "")]);
+    let stop = flow_file(
+        &dir,
+        [
+            ("A", "pm.execution.setNextRequest(null)"),
+            ("B", ""),
+            ("C", ""),
+        ],
+    );
     let output = cli(&["run", &stop, "--var", &var]);
-    assert!(stdout(&output).ends_with("1 request, 0 failed
-"), "{}", stdout(&output));
+    assert!(
+        stdout(&output).ends_with(
+            "1 request, 0 failed
+"
+        ),
+        "{}",
+        stdout(&output)
+    );
 
-    let skip = flow_file(&dir, [("A", "pm.execution.skipRequest()"), ("B", ""), ("C", "")]);
+    let skip = flow_file(
+        &dir,
+        [("A", "pm.execution.skipRequest()"), ("B", ""), ("C", "")],
+    );
     heads(&server);
     let output = cli(&["run", &skip, "--var", &var]);
     let printed = stdout(&output);
     assert!(printed.contains("SKIP"), "{printed}");
     assert_eq!(heads(&server).len(), 2, "A was not sent, B and C were");
 
-    let again = flow_file(&dir, [("A", "pm.execution.setNextRequest('A')"), ("B", ""), ("C", "")]);
+    let again = flow_file(
+        &dir,
+        [
+            ("A", "pm.execution.setNextRequest('A')"),
+            ("B", ""),
+            ("C", ""),
+        ],
+    );
     let output = cli(&["run", &again, "--var", &var]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("stopped after 30 requests"), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("stopped after 30 requests"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[cfg(feature = "js-scripts")]
@@ -850,7 +1131,11 @@ fn a_pre_request_script_fetches_a_token_with_send_request_and_the_request_sends_
     "#
     .into();
     let path = dir.path().join("fetch.json");
-    let file = ImportedCollection { collection, requests: vec![request], groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests: vec![request],
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     let (base, server) = serve();
 
@@ -864,10 +1149,21 @@ fn a_pre_request_script_fetches_a_token_with_send_request_and_the_request_sends_
     ]);
 
     let heads = heads(&server);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     assert!(heads[0].starts_with("GET /token "), "{heads:?}");
     assert!(heads[1].starts_with("GET /ok "), "{heads:?}");
-    assert!(heads[1].to_ascii_lowercase().contains("x-fetched: fetched-1"), "{heads:?}");
+    assert!(
+        heads[1]
+            .to_ascii_lowercase()
+            .contains("x-fetched: fetched-1"),
+        "{heads:?}"
+    );
 }
 
 fn spec_file(dir: &TempDir, responses: &str) -> String {
@@ -886,22 +1182,57 @@ fn a_spec_checks_every_response_and_a_mismatch_fails_the_run() {
     let (collection, _) = collection();
     let requests = vec![request(&collection, "Healthy", "/ok", 0)];
     let path = dir.path().join("c.json");
-    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    let file = ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+    };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     let path = path.to_string_lossy().into_owned();
     let (base, server) = serve();
     let base_var = format!("base={base}");
 
     let matching = spec_file(&dir, r#"{"200":{"description":"ok"}}"#);
-    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &matching]);
-    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    let output = cli(&[
+        "run", &path, "--var", &base_var, "--var", "token=t", "--spec", &matching,
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
 
     let wrong_status = spec_file(&dir, r#"{"201":{"description":"made"}}"#);
-    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &wrong_status]);
+    let output = cli(&[
+        "run",
+        &path,
+        "--var",
+        &base_var,
+        "--var",
+        "token=t",
+        "--spec",
+        &wrong_status,
+    ]);
     assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
-    assert!(stdout(&output).contains("contract: GET /ok does not declare status 200"), "{}", stdout(&output));
+    assert!(
+        stdout(&output).contains("contract: GET /ok does not declare status 200"),
+        "{}",
+        stdout(&output)
+    );
 
-    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &wrong_status, "--no-contract"]);
+    let output = cli(&[
+        "run",
+        &path,
+        "--var",
+        &base_var,
+        "--var",
+        "token=t",
+        "--spec",
+        &wrong_status,
+        "--no-contract",
+    ]);
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
 
     let output = cli(&["run", &path, "--var", &base_var, "--spec", "missing.json"]);

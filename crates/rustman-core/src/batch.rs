@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::contract::ContractHandle;
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::{AppEnvironment, layered_with_globals};
 use crate::domain::group::{Group, inherited_auth};
@@ -15,7 +16,6 @@ use crate::domain::model::{Request, Scripts};
 use crate::domain::variable::{Variable, apply_script_changes};
 use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
-use crate::contract::ContractHandle;
 use crate::script::{FetchHandle, Next, ScriptHost};
 use crate::script_chain::{Listen, build_chain, variable_pairs};
 

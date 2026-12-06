@@ -13,14 +13,14 @@ use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::iteration::{self, Iteration, Row};
 use rustman_core::run::{Runner, SendOptions};
+#[cfg(not(feature = "js-scripts"))]
+use rustman_core::script::DisabledHost as Engine;
 use rustman_core::script::{Effect, FetchHandle, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{
     ClientCert, ClientOptions, ProxyOptions, ReqwestTransport, TlsOptions, try_build_client_with,
 };
 #[cfg(feature = "js-scripts")]
 use rustman_js::JsHost as Engine;
-#[cfg(not(feature = "js-scripts"))]
-use rustman_core::script::DisabledHost as Engine;
 
 use crate::args::{Command, RunOptions, USAGE};
 
@@ -123,8 +123,11 @@ fn passes(options: &RunOptions) -> Result<Vec<Option<Row>>, String> {
     }
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let mut rows = iteration::parse(&name, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let mut rows =
+        iteration::parse(&name, &text).map_err(|e| format!("{}: {e}", path.display()))?;
     if let Some(count) = options.iterations {
         rows.truncate(count);
     }
@@ -184,7 +187,10 @@ fn run(options: &RunOptions) -> Result<usize, String> {
             }
         }
         let mut plan = Plan::new(
-            requests.iter().map(|(saved, _)| (saved.id.clone(), saved.name.clone())).collect(),
+            requests
+                .iter()
+                .map(|(saved, _)| (saved.id.clone(), saved.name.clone()))
+                .collect(),
         );
         while let Some(position) = plan.advance()? {
             let (saved, ic) = requests[position];
@@ -192,7 +198,11 @@ fn run(options: &RunOptions) -> Result<usize, String> {
             let step =
                 runtime.block_on(batch.run_step(&runner, &host, &ic.collection, &groups, saved));
             let next = step.run.next().cloned();
-            let outcome = if options.strict { step.outcome.strict() } else { step.outcome };
+            let outcome = if options.strict {
+                step.outcome.strict()
+            } else {
+                step.outcome
+            };
             if !options.json {
                 report::line(&mut out, &outcome).map_err(output_error)?;
             }

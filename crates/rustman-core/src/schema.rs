@@ -72,7 +72,10 @@ mod tests {
         let errors = validate(&schema, &json!({"tags": ["a", 2]}));
         let paths: Vec<&str> = errors.iter().map(|e| e.path.as_str()).collect();
         assert!(paths.contains(&"/tags/1"), "{errors:?}");
-        assert!(paths.contains(&""), "required is reported at the root: {errors:?}");
+        assert!(
+            paths.contains(&""),
+            "required is reported at the root: {errors:?}"
+        );
     }
 
     #[test]
@@ -116,8 +119,16 @@ mod tests {
 
     #[test]
     fn text_forms_report_bad_json_on_either_side() {
-        assert!(parse_and_validate("{", "{}")[0].message.contains("schema is not JSON"));
-        assert!(parse_and_validate("{}", "nope")[0].message.contains("body is not JSON"));
+        assert!(
+            parse_and_validate("{", "{}")[0]
+                .message
+                .contains("schema is not JSON")
+        );
+        assert!(
+            parse_and_validate("{}", "nope")[0]
+                .message
+                .contains("body is not JSON")
+        );
         assert!(parse_and_validate(r#"{"type":"object"}"#, "{}").is_empty());
     }
 }

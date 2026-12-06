@@ -48,6 +48,7 @@ pub(super) fn synced(state: &mut AppState, payload: SyncPayload) -> Task<Message
     ids.extend(kept);
     let before = open_requests(state);
     apply(state, collections);
+    apply_specs(state, loaded.specs, &ids, &mut notes);
     super::apply_global_script(state, global_script);
     resync_tabs(state, &before);
     if let Some(repo) = state.git_repos.iter_mut().find(|r| r.id == repo_id) {
@@ -84,6 +85,7 @@ pub(super) fn repo_added(state: &mut AppState, payload: RepoAddPayload) -> Task<
         repos::save_local_only(&state.data_dir, &state.git.local_only);
     }
     apply(state, collections);
+    apply_specs(state, loaded.specs, &ids, &mut notes);
     super::apply_global_script(state, global_script);
     state.git_repos.push(GitRepo {
         id: id.clone(),
@@ -101,6 +103,26 @@ pub(super) fn repo_added(state: &mut AppState, payload: RepoAddPayload) -> Task<
     };
     state.status_message = Some(with_notes(label, &notes));
     super::activate_repo(state, id)
+}
+
+/// Takes the API specs git brought in for `collection_ids`. A collection
+/// whose repository holds no spec keeps the one it has: a spec is never
+/// removed because a pull or a checkout didn't carry one.
+fn apply_specs(
+    state: &mut AppState,
+    specs: Vec<vcs::SpecFile>,
+    collection_ids: &[String],
+    notes: &mut Vec<String>,
+) {
+    for spec in specs.into_iter().filter(|s| collection_ids.contains(&s.collection_id)) {
+        if state.spec_of(&spec.collection_id).is_some_and(|own| own.source == spec.source) {
+            continue;
+        }
+        let name = format!("{}.{}", spec.collection_id, spec.extension);
+        if let Err(e) = state.attach_spec(&spec.collection_id, name.clone(), spec.source) {
+            notes.push(format!("{name} is not a usable API spec: {e}"));
+        }
+    }
 }
 
 /// Why a repository at `path`, or cloned from `remote`, can't be added.

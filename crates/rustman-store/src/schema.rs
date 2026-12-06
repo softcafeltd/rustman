@@ -133,13 +133,23 @@ fn history_by_time(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 
 /// A collection's own `{{variables}}`, kept as a JSON list of rows.
 fn collection_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
-    add_column(tx, "collections", "variables_json", "TEXT NOT NULL DEFAULT '[]'")
+    add_column(
+        tx,
+        "collections",
+        "variables_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )
 }
 
 /// What an imported collection file held that Rustman has no field for, as
 /// JSON, so it can be exported again.
 fn collection_passthrough(tx: &Transaction<'_>) -> rusqlite::Result<()> {
-    add_column(tx, "collections", "passthrough_json", "TEXT NOT NULL DEFAULT '{}'")
+    add_column(
+        tx,
+        "collections",
+        "passthrough_json",
+        "TEXT NOT NULL DEFAULT '{}'",
+    )
 }
 
 /// The auth that requests and folders inside a collection or a folder
@@ -164,7 +174,12 @@ fn global_variables(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 /// values stay in `variables`, so a database read by an older build still
 /// finds every one of them.
 fn environment_variable_flags(tx: &Transaction<'_>) -> rusqlite::Result<()> {
-    add_column(tx, "environments", "variable_flags", "TEXT NOT NULL DEFAULT '{}'")
+    add_column(
+        tx,
+        "environments",
+        "variable_flags",
+        "TEXT NOT NULL DEFAULT '{}'",
+    )
 }
 
 /// The OpenAPI or Swagger document a collection's responses are checked

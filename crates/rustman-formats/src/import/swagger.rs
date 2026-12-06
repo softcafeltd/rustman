@@ -72,7 +72,9 @@ pub fn read_spec(input: &str) -> Result<(SpecFormat, Value), String> {
     } else if value.get("swagger").is_some() {
         SpecFormat::Swagger2
     } else {
-        return Err("not an OpenAPI or Swagger spec (missing 'openapi' or 'swagger' key)".to_owned());
+        return Err(
+            "not an OpenAPI or Swagger spec (missing 'openapi' or 'swagger' key)".to_owned(),
+        );
     };
     if !value.get("paths").is_some_and(Value::is_object) {
         return Err("the spec has no 'paths'".to_owned());
@@ -728,10 +730,25 @@ paths:
         let (format, value) = read_spec("openapi: 3.0.0\npaths: {}\n").unwrap();
         assert_eq!(format, SpecFormat::OpenApi3);
         assert!(value["paths"].is_object());
-        assert_eq!(read_spec(r#"{"swagger":"2.0","paths":{}}"#).unwrap().0, SpecFormat::Swagger2);
-        assert!(read_spec(r#"{"paths":{}}"#).unwrap_err().contains("missing 'openapi'"));
-        assert!(read_spec("openapi: 3.0.0\n").unwrap_err().contains("no 'paths'"));
+        assert_eq!(
+            read_spec(r#"{"swagger":"2.0","paths":{}}"#).unwrap().0,
+            SpecFormat::Swagger2
+        );
+        assert!(
+            read_spec(r#"{"paths":{}}"#)
+                .unwrap_err()
+                .contains("missing 'openapi'")
+        );
+        assert!(
+            read_spec("openapi: 3.0.0\n")
+                .unwrap_err()
+                .contains("no 'paths'")
+        );
         assert!(read_spec("{").is_err());
-        assert!(read_spec(&" ".repeat(MAX_SPEC_BYTES + 1)).unwrap_err().contains("10 MB"));
+        assert!(
+            read_spec(&" ".repeat(MAX_SPEC_BYTES + 1))
+                .unwrap_err()
+                .contains("10 MB")
+        );
     }
 }

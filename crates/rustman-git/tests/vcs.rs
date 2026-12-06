@@ -822,14 +822,25 @@ fn a_pull_keeps_the_local_current_and_secret_values_of_variables() {
     ];
     let mut incoming = sample_collection();
     incoming.collection.variables = vec![
-        Variable { value: String::new(), current: None, ..local[0].clone() },
-        Variable { value: "git initial".into(), current: None, ..local[1].clone() },
+        Variable {
+            value: String::new(),
+            current: None,
+            ..local[0].clone()
+        },
+        Variable {
+            value: "git initial".into(),
+            current: None,
+            ..local[1].clone()
+        },
     ];
 
     keep_local_secrets(&mut incoming, &[], &local);
 
     let variables = &incoming.collection.variables;
-    assert_eq!((variables[0].value.as_str(), variables[0].current.as_deref()), ("s3cret", Some("mine")));
+    assert_eq!(
+        (variables[0].value.as_str(), variables[0].current.as_deref()),
+        ("s3cret", Some("mine"))
+    );
     assert_eq!(
         (variables[1].value.as_str(), variables[1].current.as_deref()),
         ("git initial", Some("local current")),
@@ -870,4 +881,92 @@ fn collection_and_folder_auth_secrets_stay_local_and_come_back_on_a_pull() {
     keep_local_auth(&mut pulled, &local.collection.auth, &local_groups);
     assert_eq!(pulled.collection.auth.bearer.token, "root-secret");
     assert_eq!(pulled.groups[0].auth.basic.pass, "folder-secret");
+}
+
+fn spec(id: &str, extension: &str, source: &str) -> SpecFile {
+    SpecFile {
+        collection_id: id.into(),
+        extension: extension.into(),
+        source: source.into(),
+    }
+}
+
+#[test]
+fn specs_round_trip_through_the_working_tree_and_a_commit() {
+    let dir = repo("vcs-specs");
+    write_working_tree(dir.path(), &renamed("A"), "", "").unwrap();
+    let owned = [COLLECTION_ID.to_owned()];
+    let yaml = "openapi: 3.0.0
+paths: {}
+";
+    write_specs(dir.path(), &[spec(COLLECTION_ID, "yaml", yaml)], &owned).unwrap();
+    assert!(
+        dir.path()
+            .join(format!("specs/{COLLECTION_ID}.yaml"))
+            .is_file()
+    );
+
+    let loaded = load_collections_from(dir.path()).unwrap();
+    assert_eq!(loaded.specs, [spec(COLLECTION_ID, "yaml", yaml)]);
+
+    let id = commit(dir.path(), &me(), "with spec").unwrap();
+    let committed = read_commit_collections(dir.path(), &id).unwrap();
+    assert_eq!(committed.specs, [spec(COLLECTION_ID, "yaml", yaml)]);
+}
+
+#[test]
+fn a_replaced_spec_drops_the_old_extension_and_a_removed_one_goes() {
+    let dir = repo("vcs-specs-replace");
+    write_working_tree(dir.path(), &renamed("A"), "", "").unwrap();
+    let owned = [COLLECTION_ID.to_owned()];
+    write_specs(
+        dir.path(),
+        &[spec(
+            COLLECTION_ID,
+            "yaml",
+            "openapi: 3.0.0
+",
+        )],
+        &owned,
+    )
+    .unwrap();
+    write_specs(dir.path(), &[spec(COLLECTION_ID, "json", "{}")], &owned).unwrap();
+    let specs = dir.path().join("specs");
+    assert!(specs.join(format!("{COLLECTION_ID}.json")).is_file());
+    assert!(!specs.join(format!("{COLLECTION_ID}.yaml")).exists());
+
+    write_specs(dir.path(), &[], &owned).unwrap();
+    assert!(!specs.join(format!("{COLLECTION_ID}.json")).exists());
+    assert!(load_collections_from(dir.path()).unwrap().specs.is_empty());
+}
+
+#[test]
+fn specs_of_collections_not_owned_and_odd_files_are_left_alone() {
+    let dir = repo("vcs-specs-foreign");
+    let specs = dir.path().join("specs");
+    std::fs::create_dir_all(&specs).unwrap();
+    std::fs::write(specs.join("someone-else.json"), "{}").unwrap();
+    std::fs::write(specs.join("notes.txt"), "keep").unwrap();
+    std::fs::write(specs.join("..evil.json"), "{}").unwrap();
+    write_specs(
+        dir.path(),
+        &[
+            spec("../escape", "json", "{}"),
+            spec("global", "json", "{}"),
+        ],
+        &[COLLECTION_ID.to_owned()],
+    )
+    .unwrap();
+    assert!(specs.join("someone-else.json").is_file());
+    assert!(specs.join("notes.txt").is_file());
+    assert!(!dir.path().join("escape.json").exists());
+    let loaded = load_collections_from(dir.path()).unwrap();
+    assert_eq!(
+        loaded
+            .specs
+            .iter()
+            .map(|s| s.collection_id.as_str())
+            .collect::<Vec<_>>(),
+        ["someone-else"]
+    );
 }

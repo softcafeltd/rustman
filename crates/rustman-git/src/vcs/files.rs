@@ -21,6 +21,9 @@ use crate::atomic;
 /// told apart from them by name.
 const GLOBAL_SCRIPT_FILE: &str = "global.json";
 const GLOBAL_SCRIPT_STEM: &str = "global";
+const SPEC_DIR: &str = "specs";
+const SPEC_EXTENSIONS: [&str; 3] = ["json", "yaml", "yml"];
+const MAX_SPEC_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct CollectionFile {
@@ -62,6 +65,17 @@ pub struct LoadedCollections {
     /// Files named like a collection that don't hold it. A collection whose
     /// file is listed here must be kept as it is, never treated as deleted.
     pub unreadable: Vec<UnreadableFile>,
+    /// The API specs in `specs/`, by the collection they belong to.
+    pub specs: Vec<SpecFile>,
+}
+
+/// An API spec as it sits in a repository: `specs/{collection_id}.{ext}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecFile {
+    pub collection_id: String,
+    /// `json` or `yaml`.
+    pub extension: String,
+    pub source: String,
 }
 
 /// A file Rustman can't read as its own, so never overwrites or deletes.
@@ -179,6 +193,7 @@ pub fn load_collections_from(dir: &Path) -> Result<LoadedCollections, GitError> 
             out.add(id, &std::fs::read(&path)?);
         }
     }
+    out.specs = read_specs(dir);
     Ok(out)
 }
 
@@ -199,6 +214,17 @@ pub fn read_commit_collections(
         {
             out.add(id, blob.content());
         }
+        if entry.name() == Ok(SPEC_DIR)
+            && let Some(specs) = entry.to_object(&repo)?.as_tree()
+        {
+            out.specs = specs
+                .iter()
+                .filter_map(|file| {
+                    let blob = file.to_object(&repo).ok()?.into_blob().ok()?;
+                    spec_from(file.name().ok()?, blob.content())
+                })
+                .collect();
+        }
     }
     Ok(out)
 }
@@ -213,6 +239,98 @@ impl LoadedCollections {
             }),
         }
     }
+}
+
+/// The spec named `file_name`, if it is `{collection_id}.{ext}` with a valid
+/// id, a known extension and readable, not oversized, text.
+fn spec_from(file_name: &str, bytes: &[u8]) -> Option<SpecFile> {
+    let (id, extension) = file_name.rsplit_once('.')?;
+    if !is_valid_collection_id(id)
+        || id == GLOBAL_SCRIPT_STEM
+        || !SPEC_EXTENSIONS.contains(&extension)
+        || u64::try_from(bytes.len()).ok()? > MAX_SPEC_BYTES
+    {
+        return None;
+    }
+    Some(SpecFile {
+        collection_id: id.to_owned(),
+        extension: if extension == "json" { "json" } else { "yaml" }.to_owned(),
+        source: String::from_utf8(bytes.to_vec()).ok()?,
+    })
+}
+
+fn spec_dir(workdir: &Path) -> Option<PathBuf> {
+    let dir = workdir.join(SPEC_DIR);
+    std::fs::symlink_metadata(&dir)
+        .ok()
+        .filter(|m| m.file_type().is_dir())
+        .map(|_| dir)
+}
+
+fn read_specs(workdir: &Path) -> Vec<SpecFile> {
+    let Some(dir) = spec_dir(workdir) else {
+        return Vec::new();
+    };
+    let Ok(files) = regular_files(&dir) else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?;
+            let size = std::fs::metadata(path).ok()?.len();
+            if size > MAX_SPEC_BYTES {
+                return None;
+            }
+            spec_from(name, &std::fs::read(path).ok()?)
+        })
+        .collect()
+}
+
+/// Writes `specs` to `specs/` in the repository at `data_dir`, and removes
+/// the spec files of `owned` collections that have none now. Files of other
+/// collections, and anything not named like a spec, are left alone.
+pub fn write_specs(data_dir: &Path, specs: &[SpecFile], owned: &[String]) -> Result<(), GitError> {
+    let repo = open(data_dir)?;
+    let workdir = workdir(&repo)?;
+    let dir = workdir.join(SPEC_DIR);
+    let mut written = HashSet::new();
+    for spec in specs {
+        if !is_valid_collection_id(&spec.collection_id)
+            || spec.collection_id == GLOBAL_SCRIPT_STEM
+            || !matches!(spec.extension.as_str(), "json" | "yaml")
+        {
+            continue;
+        }
+        if std::fs::symlink_metadata(&dir).is_err() {
+            std::fs::create_dir_all(&dir)?;
+        } else if spec_dir(workdir).is_none() {
+            continue;
+        }
+        let path = dir.join(format!("{}.{}", spec.collection_id, spec.extension));
+        if std::fs::read(&path).ok().as_deref() != Some(spec.source.as_bytes()) {
+            atomic::write(&path, spec.source.as_bytes())?;
+        }
+        written.insert(path);
+    }
+    let Some(dir) = spec_dir(workdir) else {
+        return Ok(());
+    };
+    for path in regular_files(&dir)? {
+        let stale = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.rsplit_once('.'))
+            .is_some_and(|(id, ext)| {
+                SPEC_EXTENSIONS.contains(&ext)
+                    && owned.iter().any(|owned| owned == id)
+                    && !written.contains(&path)
+            });
+        if stale {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// The global (pre-request, test) scripts in `dir`, if saved there.

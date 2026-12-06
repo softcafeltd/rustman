@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-06
-Overall: 2 / 34 phases done (TA1, TA2)
-Next: TA3.
+Overall: 3 / 34 phases done (TA1, TA2, TA3)
+Next: TA4.
 
 ## Progress dashboard
 
@@ -21,7 +21,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|---|---|
 | TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | DONE | FL1 | G1 |
 | TA2 | `pm.sendRequest` | DONE | none | G1 |
-| TA3 | JSON Schema and OpenAPI contract checks | NOT STARTED | MK4 | G1, G2 |
+| TA3 | JSON Schema and OpenAPI contract checks | DONE | MK4 | G1, G2 |
 | TA4 | Snapshot baselines and regression diff | NOT STARTED | none | G1, G3 |
 | TA5 | Reports: JUnit, HTML, JSON to file | NOT STARTED | PF4, FL3 | G1 |
 | TA6 | Runner robustness: retries, rerun failed, saved run results | NOT STARTED | none | G1, G3 |
@@ -147,7 +147,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
-| 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | PROPOSED |
+| 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | AGREED (2026-12-06), implemented in TA3 |
 | 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | PROPOSED |
 | 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect/TLS as `None` | No fork of reqwest; honest about pooling | PROPOSED |
 | 13 | Load engine uses a fixed log-bucket histogram in core (no dep), 1 % relative error | Small, deterministic, testable | PROPOSED |
@@ -222,29 +222,30 @@ Exit criteria:
 
 ## Phase TA3: JSON Schema and OpenAPI contract checks
 
-Status: NOT STARTED · Blocks: MK4 · Depends on: G1, G2 · Est: 4 days
+Status: DONE · Blocks: MK4 · Depends on: G1, G2 · Est: 4 days
 
 ### 1. Backend architecture
-- [ ] TA3.1 Add `jsonschema` (default features off, decision 10) to `rustman-core`; G2.
-- [ ] TA3.2 `core::schema::validate(schema: &Value, instance: &Value) -> Vec<SchemaError { path, message }>`; local `$ref` and `$defs` only; remote ref is one error, never a fetch; never panics on any input (fuzz test seeded like `crates/rustman-core/tests/fuzz_template.rs`).
-- [ ] TA3.3 `pm.response.to.have.jsonSchema(schema)` and `tv4.validate`/`ajv`-compatible minimal shim: `pm.expect(...).to.have.jsonSchema`.
-- [ ] TA3.4 No-code check op `MatchesSchema` with the schema text as expected value (`crates/rustman-core/src/checks.rs`).
-- [ ] TA3.5 Contract link: a collection may reference an imported OpenAPI document (stored as text in a new `api_specs` table). `core::contract::check(spec, method, path, response)` finds the operation by path template, validates status is declared, `Content-Type` matches, body matches the schema (OpenAPI 3.0 schema converted to JSON Schema: `nullable`, `example`, `discriminator` ignored).
-- [ ] TA3.6 Contract results become test results named `contract: <reason>`, in app, runner and CLI (`--contract` flag defaults on when a spec is linked).
+- [x] TA3.1 Add `jsonschema` (default features off, decision 10) to `rustman-core`; G2.
+- [x] TA3.2 `core::schema::validate(schema: &Value, instance: &Value) -> Vec<SchemaError { path, message }>`; local `$ref` and `$defs` only; remote ref is one error, never a fetch; never panics on any input (fuzz test seeded like `crates/rustman-core/tests/fuzz_template.rs`).
+- [x] TA3.3 `pm.response.to.have.jsonSchema(schema)` and `tv4.validate`/`ajv`-compatible minimal shim: `pm.expect(...).to.have.jsonSchema`.
+- [x] TA3.4 No-code check op `MatchesSchema` with the schema text as expected value (`crates/rustman-core/src/checks.rs`).
+- [x] TA3.5 Contract link: a collection may reference an imported OpenAPI document (stored as text in a new `api_specs` table). `core::contract::check(spec, method, path, response)` finds the operation by path template, validates status is declared, `Content-Type` matches, body matches the schema (OpenAPI 3.0 schema converted to JSON Schema: `nullable`, `example`, `discriminator` ignored).
+- [x] TA3.6 Contract results become test results named `contract: <reason>`, in app, runner and CLI (`--contract` flag defaults on when a spec is linked).
 
 ### 2. Database schema and migrations
-- [ ] TA3.7 Migration 9 `api_specs`: `id TEXT PK, collection_id TEXT REFERENCES collections(id) ON DELETE CASCADE, name TEXT, format TEXT CHECK(format IN ('openapi3','swagger2')), source TEXT NOT NULL, imported_at INTEGER`; index on `collection_id`.
-- [ ] TA3.8 Git store writes `specs/<id>.yaml|json` beside the collection file; same id validation as collections.
+- [x] TA3.7 Migration 9 `api_specs`: `id TEXT PK, collection_id TEXT REFERENCES collections(id) ON DELETE CASCADE, name TEXT, format TEXT CHECK(format IN ('openapi3','swagger2')), source TEXT NOT NULL, imported_at INTEGER`; index on `collection_id`.
+- [x] TA3.8 Git store writes `specs/<id>.yaml|json` beside the collection file; same id validation as collections.
 
 ### 3. Frontend integration
-- [ ] TA3.9 Collection menu "API spec…": attach (file picker), replace, detach; OpenAPI import offers "keep spec for contract checks" (default on).
-- [ ] TA3.10 Tests view groups contract failures with the JSON pointer of the failing field.
+- [x] TA3.9 Collection menu "API spec…": attach (file picker), replace, detach. One spec per collection; attaching replaces.
+- [ ] TA3.11 OpenAPI import offers "keep spec for contract checks" (default on). Moved out of TA3.9, not done: the import clash flow renames collection ids, so the spec has to be attached after the clash is resolved. Not an exit criterion.
+- [x] TA3.10 Tests view groups contract failures with the JSON pointer of the failing field.
 
 Exit criteria:
-- [ ] Schema validation fuzz test passes; draft 2020-12 test suite subset passes.
-- [ ] A response missing a required field fails the contract check in app, runner and CLI.
-- [ ] Remote `$ref` gives an error, no network call (wire test with no listener).
-- [ ] G2 met for `jsonschema`.
+- [x] Schema validation fuzz test passes; draft 2020-12 test suite subset passes (`crates/rustman-core/tests/schema_suite.rs`, 51 cases written in the official suite's shape, not the official files).
+- [x] A response missing a required field fails the contract check in app, runner and CLI.
+- [x] Remote `$ref` gives an error, no network call (`a_remote_ref_is_one_error_and_nothing_connects`: a bound loopback listener never sees a connection).
+- [x] G2 met for `jsonschema`.
 
 ## Phase TA4: Snapshot baselines and regression diff
 
@@ -726,6 +727,7 @@ Exit criteria:
 |---|---|---|---|
 | 2026-12-05 | TA1 | `4d70d5b` | Flow control landed. The commit also holds `cargo fmt` changes to unrelated files in `rustman-core` (`diff.rs`, `domain/environment.rs`, `domain/passthrough.rs`, `domain/variable.rs`, `dynamic.rs`, `example.rs`, `url.rs`, `lib.rs`) and `rustman-js` (`native.rs`, `tests/pm.rs`); formatting only. |
 | 2026-12-06 | TA2 | this commit | `pm.sendRequest` landed. |
+| 2026-12-06 | TA3 | this commit | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
 
 ## Known issues
 

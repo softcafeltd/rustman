@@ -94,8 +94,20 @@ fn collections_round_trip_in_creation_order() {
 fn collection_variables_are_saved_and_replaced() {
     let mut collection = Collection::new("Vars".into());
     collection.variables = vec![
-        Variable { id: "1".into(), key: "base".into(), value: "https://a.test".into(), enabled: true, ..Variable::new_empty() },
-        Variable { id: "2".into(), key: "off".into(), value: "x".into(), enabled: false, ..Variable::new_empty() },
+        Variable {
+            id: "1".into(),
+            key: "base".into(),
+            value: "https://a.test".into(),
+            enabled: true,
+            ..Variable::new_empty()
+        },
+        Variable {
+            id: "2".into(),
+            key: "off".into(),
+            value: "x".into(),
+            enabled: false,
+            ..Variable::new_empty()
+        },
         Variable {
             id: "3".into(),
             key: "token".into(),
@@ -107,12 +119,22 @@ fn collection_variables_are_saved_and_replaced() {
         },
     ];
     let mut store = SqliteStore::open_in_memory().unwrap();
-    store.apply(&[Change::PutCollection(collection.clone())]).unwrap();
-    assert_eq!(store.load_workspace().unwrap().collections[0].variables, collection.variables);
+    store
+        .apply(&[Change::PutCollection(collection.clone())])
+        .unwrap();
+    assert_eq!(
+        store.load_workspace().unwrap().collections[0].variables,
+        collection.variables
+    );
 
     collection.variables.truncate(1);
-    store.apply(&[Change::PutCollection(collection.clone())]).unwrap();
-    assert_eq!(store.load_workspace().unwrap().collections[0].variables, collection.variables);
+    store
+        .apply(&[Change::PutCollection(collection.clone())])
+        .unwrap();
+    assert_eq!(
+        store.load_workspace().unwrap().collections[0].variables,
+        collection.variables
+    );
 }
 
 #[test]
@@ -155,14 +177,25 @@ fn disabled_and_secret_variables_round_trip_and_keep_their_values_in_variables()
     env.set_enabled("token", false);
     env.secret.insert("base_url".into());
     save_environment(&conn, &env).unwrap();
-    let back = get_environments(&conn).unwrap().into_iter().find(|e| e.id == env.id).unwrap();
+    let back = get_environments(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == env.id)
+        .unwrap();
     assert_eq!(back.variables, env.variables);
     assert_eq!(back.disabled, env.disabled);
     assert_eq!(back.secret, env.secret);
     let stored: String = conn
-        .query_row("SELECT variables FROM environments WHERE id = ?1", [&env.id], |r| r.get(0))
+        .query_row(
+            "SELECT variables FROM environments WHERE id = ?1",
+            [&env.id],
+            |r| r.get(0),
+        )
         .unwrap();
-    assert!(stored.contains("vault_token"), "a disabled value stays where older builds read it: {stored}");
+    assert!(
+        stored.contains("vault_token"),
+        "a disabled value stays where older builds read it: {stored}"
+    );
 }
 
 #[test]

@@ -809,18 +809,34 @@ pub(crate) mod tests {
         let outcome = run_tests(&FakeHost::default(), &chain, &sent, &response, None);
         assert_eq!(outcome.tests.len(), 1);
         assert!(!outcome.tests[0].passed);
-        assert!(outcome.tests[0].name.starts_with("contract: GET /pets: /: "), "{}", outcome.tests[0].name);
+        assert!(
+            outcome.tests[0]
+                .name
+                .starts_with("contract: GET /pets: /: "),
+            "{}",
+            outcome.tests[0].name
+        );
 
         response.body = r#"{"id": 1}"#.into();
         let outcome = run_tests(&FakeHost::default(), &chain, &sent, &response, None);
-        assert!(outcome.tests.iter().all(|t| t.passed), "{:?}", outcome.tests);
+        assert!(
+            outcome.tests.iter().all(|t| t.passed),
+            "{:?}",
+            outcome.tests
+        );
 
         let outcome = run_tests(&FakeHost::default(), &tst(""), &sent, &response, None);
         assert!(outcome.tests.is_empty(), "no contract, no tests");
 
-        let failed = HttpResponse { error: Some("refused".into()), ..HttpResponse::default() };
+        let failed = HttpResponse {
+            error: Some("refused".into()),
+            ..HttpResponse::default()
+        };
         let outcome = run_tests(&FakeHost::default(), &chain, &sent, &failed, None);
-        assert!(outcome.tests.is_empty(), "a request without a response has nothing to check");
+        assert!(
+            outcome.tests.is_empty(),
+            "a request without a response has nothing to check"
+        );
     }
 
     #[test]
