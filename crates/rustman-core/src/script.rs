@@ -174,6 +174,8 @@ pub struct ScriptChain {
     pub globals: Vec<(String, String)>,
     pub iteration: Option<crate::iteration::Iteration>,
     pub fetch: FetchHandle,
+    /// Checked against the response by the test phase's last step.
+    pub contract: crate::contract::ContractHandle,
 }
 
 impl ScriptChain {
@@ -188,6 +190,7 @@ impl ScriptChain {
             globals: Vec::new(),
             iteration: None,
             fetch: FetchHandle::default(),
+            contract: crate::contract::ContractHandle::default(),
         }
     }
 }
@@ -439,6 +442,13 @@ pub fn run_tests(
         sent.input(request, env, response)
     });
     crate::checks::apply(&request.checks, response, env, &mut outcome);
+    crate::contract::apply(
+        &chain.contract,
+        request.method.as_str(),
+        &sent.url,
+        response,
+        &mut outcome,
+    );
     outcome
 }
 
@@ -769,6 +779,48 @@ pub(crate) mod tests {
             own.body, "{\"token\": \"old\"}",
             "as sent, before the global test script's change"
         );
+    }
+
+    #[test]
+    fn the_collections_contract_checks_the_response_in_the_test_phase() {
+        use crate::contract::{Contract, ContractHandle};
+        use crate::domain::api_spec::SpecFormat;
+
+        let mut chain = tst("");
+        chain.contract = ContractHandle::new(Contract::new(
+            SpecFormat::OpenApi3,
+            serde_json::json!({"openapi": "3.0.0", "paths": {"/pets": {"get": {"responses": {"200": {
+                "description": "ok",
+                "content": {"application/json": {"schema": {"type": "object", "required": ["id"]}}}
+            }}}}}}),
+        ));
+        let mut sent = request("", "");
+        sent.method = HttpMethod::Get;
+        sent.url = "https://api.test/pets".into();
+        let mut response = HttpResponse {
+            status: 200,
+            body: "{}".into(),
+            ..HttpResponse::default()
+        };
+        response
+            .headers
+            .insert("content-type".into(), "application/json".into());
+
+        let outcome = run_tests(&FakeHost::default(), &chain, &sent, &response, None);
+        assert_eq!(outcome.tests.len(), 1);
+        assert!(!outcome.tests[0].passed);
+        assert!(outcome.tests[0].name.starts_with("contract: GET /pets: /: "), "{}", outcome.tests[0].name);
+
+        response.body = r#"{"id": 1}"#.into();
+        let outcome = run_tests(&FakeHost::default(), &chain, &sent, &response, None);
+        assert!(outcome.tests.iter().all(|t| t.passed), "{:?}", outcome.tests);
+
+        let outcome = run_tests(&FakeHost::default(), &tst(""), &sent, &response, None);
+        assert!(outcome.tests.is_empty(), "no contract, no tests");
+
+        let failed = HttpResponse { error: Some("refused".into()), ..HttpResponse::default() };
+        let outcome = run_tests(&FakeHost::default(), &chain, &sent, &failed, None);
+        assert!(outcome.tests.is_empty(), "a request without a response has nothing to check");
     }
 
     #[test]

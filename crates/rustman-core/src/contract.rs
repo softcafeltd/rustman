@@ -3,8 +3,9 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use crate::domain::api_spec::SpecFormat;
+use crate::domain::response::HttpResponse;
 use crate::schema;
-use crate::script::TestResult;
+use crate::script::{ScriptsOutcome, TestResult};
 
 const MAX_REPORTED_ERRORS: usize = 10;
 const HTTP_METHODS: [&str; 8] = [
@@ -19,7 +20,57 @@ pub struct Contract {
     prefixes: Vec<String>,
 }
 
-pub type SharedContract = Arc<Contract>;
+/// The contract of the collection a request belongs to, if it has a spec.
+/// All handles compare equal: a contract is not part of what a script reads.
+#[derive(Debug, Clone, Default)]
+pub struct ContractHandle(Option<Arc<Contract>>);
+
+impl ContractHandle {
+    pub fn new(contract: Contract) -> Self {
+        Self(Some(Arc::new(contract)))
+    }
+
+    pub fn get(&self) -> Option<&Contract> {
+        self.0.as_deref()
+    }
+}
+
+impl PartialEq for ContractHandle {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ContractHandle {}
+
+/// Adds the contract's results for a request that got `response` to
+/// `outcome`. A request that got no response has nothing to check.
+pub fn apply(
+    contract: &ContractHandle,
+    method: &str,
+    url: &str,
+    response: &HttpResponse,
+    outcome: &mut ScriptsOutcome,
+) {
+    let Some(contract) = contract.get() else {
+        return;
+    };
+    if response.error.is_some() || response.status == 0 {
+        return;
+    }
+    let content_type = response
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.as_str());
+    outcome.tests.extend(contract.check(Observed {
+        method,
+        url,
+        status: response.status,
+        content_type,
+        body: &response.body,
+    }));
+}
 
 /// What came back for a request, as far as the contract cares.
 #[derive(Debug, Clone, Copy)]

@@ -25,6 +25,8 @@ Options:
   --data <FILE>      Run once per row of this CSV or JSON file; columns become variables
   -n <COUNT>         Passes to run: the first COUNT rows of --data, else COUNT repeats
   --strict           Fail a request that sends a {{variable}} nothing defines
+  --spec <FILE>      Check every response against this OpenAPI or Swagger file
+  --no-contract      Don't check responses against the collection's saved API spec
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
   -h, --help         Print this help
@@ -62,6 +64,8 @@ pub(crate) struct RunOptions {
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) data: Option<PathBuf>,
     pub(crate) iterations: Option<usize>,
+    pub(crate) spec: Option<PathBuf>,
+    pub(crate) contract: bool,
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
@@ -95,6 +99,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         data_dir: None,
         data: None,
         iterations: None,
+        spec: None,
+        contract: true,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -146,6 +152,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--no-proxy" => options.no_proxy = value()?,
             "--no-scripts" => options.scripts = false,
             "--strict" => options.strict = true,
+            "--spec" => options.spec = Some(PathBuf::from(value()?)),
+            "--no-contract" => options.contract = false,
             "--json" => options.json = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option '{flag}'")),
             _ if source.is_none() => source = Some(flag),

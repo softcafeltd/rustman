@@ -869,3 +869,42 @@ fn a_pre_request_script_fetches_a_token_with_send_request_and_the_request_sends_
     assert!(heads[1].starts_with("GET /ok "), "{heads:?}");
     assert!(heads[1].to_ascii_lowercase().contains("x-fetched: fetched-1"), "{heads:?}");
 }
+
+fn spec_file(dir: &TempDir, responses: &str) -> String {
+    let path = dir.path().join("spec.json");
+    std::fs::write(
+        &path,
+        format!(r#"{{"openapi":"3.0.0","paths":{{"/ok":{{"get":{{"responses":{responses}}}}}}}}}"#),
+    )
+    .unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_spec_checks_every_response_and_a_mismatch_fails_the_run() {
+    let dir = TempDir::new("cli-contract");
+    let (collection, _) = collection();
+    let requests = vec![request(&collection, "Healthy", "/ok", 0)];
+    let path = dir.path().join("c.json");
+    let file = ImportedCollection { collection, requests, groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    let path = path.to_string_lossy().into_owned();
+    let (base, server) = serve();
+    let base_var = format!("base={base}");
+
+    let matching = spec_file(&dir, r#"{"200":{"description":"ok"}}"#);
+    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &matching]);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+
+    let wrong_status = spec_file(&dir, r#"{"201":{"description":"made"}}"#);
+    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &wrong_status]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(stdout(&output).contains("contract: GET /ok does not declare status 200"), "{}", stdout(&output));
+
+    let output = cli(&["run", &path, "--var", &base_var, "--var", "token=t", "--spec", &wrong_status, "--no-contract"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+
+    let output = cli(&["run", &path, "--var", &base_var, "--spec", "missing.json"]);
+    assert_eq!(output.status.code(), Some(2));
+    heads(&server);
+}

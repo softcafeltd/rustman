@@ -15,6 +15,7 @@ use crate::domain::model::{Request, Scripts};
 use crate::domain::variable::{Variable, apply_script_changes};
 use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
+use crate::contract::ContractHandle;
 use crate::script::{FetchHandle, Next, ScriptHost};
 use crate::script_chain::{Listen, build_chain, variable_pairs};
 
@@ -36,6 +37,8 @@ pub struct Batch {
     pub iteration: Option<Iteration>,
     /// What scripts send `pm.sendRequest` through.
     pub fetch: FetchHandle,
+    /// Each collection's API contract, by collection id.
+    pub contracts: HashMap<String, ContractHandle>,
 }
 
 /// One request's run, and how it is reported.
@@ -56,6 +59,7 @@ impl Batch {
             global_scripts: Scripts::default(),
             iteration: None,
             fetch: FetchHandle::default(),
+            contracts: HashMap::new(),
         }
     }
 
@@ -90,6 +94,7 @@ impl Batch {
             chain.globals = variable_pairs(&self.globals);
             chain.iteration.clone_from(&self.iteration);
             chain.fetch = self.fetch.clone();
+            chain.contract = self.contracts.get(&current.id).cloned().unwrap_or_default();
             chain
         };
         let pre = chain(&self.global_scripts.pre_request, Listen::PreRequest);

@@ -55,6 +55,12 @@ pub fn import(input: &str) -> Result<ImportOutcome, String> {
 
 const MAX_SPEC_BYTES: usize = 10 * 1024 * 1024;
 
+/// A spec document ready to check responses against.
+pub fn contract(input: &str) -> Result<rustman_core::contract::Contract, String> {
+    let (format, value) = read_spec(input)?;
+    Ok(rustman_core::contract::Contract::new(format, value))
+}
+
 /// A spec document read for contract checks: its format and its content.
 pub fn read_spec(input: &str) -> Result<(SpecFormat, Value), String> {
     if input.len() > MAX_SPEC_BYTES {

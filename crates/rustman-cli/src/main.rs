@@ -170,6 +170,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     };
     let mut batch = Batch::new(loaded.env);
     batch.fetch = fetch;
+    batch.contracts = loaded.contracts;
     batch.globals = loaded.globals;
     batch.global_scripts = loaded.global;
     let mut out = io::stdout().lock();

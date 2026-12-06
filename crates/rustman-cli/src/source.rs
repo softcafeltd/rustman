@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use rustman_core::contract::ContractHandle;
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::ImportedCollection;
 use rustman_core::domain::model::Scripts;
@@ -21,6 +23,9 @@ pub(crate) struct Loaded {
     pub(crate) env: AppEnvironment,
     /// The app's global variables, for a run that reads the app's data.
     pub(crate) globals: Vec<rustman_core::domain::variable::Variable>,
+    /// The API contract to check each collection's responses against, by
+    /// collection id.
+    pub(crate) contracts: HashMap<String, ContractHandle>,
 }
 
 pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
@@ -49,12 +54,49 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
         },
     };
     env.variables.extend(options.vars.iter().cloned());
+    let contracts = contracts(options, workspace, &collections)?;
     Ok(Loaded {
+        contracts,
         collections,
         global,
         env,
         globals: workspace.map(|ws| ws.globals.clone()).unwrap_or_default(),
     })
+}
+
+/// `--spec` for every collection, else the specs saved with the collections
+/// in the app. Nothing with `--no-contract`.
+fn contracts(
+    options: &RunOptions,
+    workspace: Option<&Workspace>,
+    collections: &[ImportedCollection],
+) -> Result<HashMap<String, ContractHandle>, String> {
+    let mut contracts = HashMap::new();
+    if !options.contract {
+        return Ok(contracts);
+    }
+    if let Some(path) = &options.spec {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let contract = rustman_formats::import::swagger::contract(&text)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        for imported in collections {
+            contracts.insert(imported.collection.id.clone(), ContractHandle::new(contract.clone()));
+        }
+        return Ok(contracts);
+    }
+    for spec in workspace.map(|ws| ws.api_specs.as_slice()).unwrap_or_default() {
+        if !collections.iter().any(|c| c.collection.id == spec.collection_id) {
+            continue;
+        }
+        match rustman_formats::import::swagger::contract(&spec.source) {
+            Ok(contract) => {
+                contracts.insert(spec.collection_id.clone(), ContractHandle::new(contract));
+            }
+            Err(e) => eprintln!("rustman-cli: the API spec {} is unusable, so no contract check: {e}", spec.name),
+        }
+    }
+    Ok(contracts)
 }
 
 fn data_dir(options: &RunOptions) -> PathBuf {

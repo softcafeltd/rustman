@@ -182,6 +182,7 @@ pub fn build_chain(
         globals: Vec::new(),
         iteration: None,
         fetch: crate::script::FetchHandle::default(),
+        contract: crate::contract::ContractHandle::default(),
     }
 }
 
