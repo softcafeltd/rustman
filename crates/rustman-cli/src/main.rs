@@ -13,7 +13,7 @@ use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::iteration::{self, Iteration, Row};
 use rustman_core::run::{Runner, SendOptions};
-use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
+use rustman_core::script::{Effect, FetchHandle, ScriptError, ScriptHost, ScriptInput};
 use rustman_http::{
     ClientCert, ClientOptions, ProxyOptions, ReqwestTransport, TlsOptions, try_build_client_with,
 };
@@ -91,15 +91,17 @@ fn client_options(options: &RunOptions) -> Result<ClientOptions, String> {
 }
 
 /// The runner every request goes through unless it has its own timeout.
-fn runner(options: &RunOptions) -> Result<Runner<ReqwestTransport>, String> {
+fn runner(options: &RunOptions) -> Result<(Runner<ReqwestTransport>, FetchHandle), String> {
     let client = try_build_client_with(&client_options(options)?)?;
-    Ok(Runner::new(
+    let fetch = rustman_http::TransportFetch::handle(client.clone());
+    let runner = Runner::new(
         ReqwestTransport::new(client),
         SendOptions {
             timeout: options.timeout,
             ..SendOptions::default()
         },
-    ))
+    );
+    Ok((runner, fetch))
 }
 
 const MAX_DATA_FILE: u64 = 64 * 1024 * 1024;
@@ -156,7 +158,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     }
 
     let passes = passes(options)?;
-    let runner = runner(options)?;
+    let (runner, fetch) = runner(options)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -167,6 +169,7 @@ fn run(options: &RunOptions) -> Result<usize, String> {
         enabled: options.scripts,
     };
     let mut batch = Batch::new(loaded.env);
+    batch.fetch = fetch;
     batch.globals = loaded.globals;
     batch.global_scripts = loaded.global;
     let mut out = io::stdout().lock();

@@ -7,6 +7,7 @@ mod client;
 mod cookies;
 mod digest;
 mod error;
+mod fetch;
 mod redirect;
 mod request;
 mod response;
@@ -15,9 +16,10 @@ mod transport;
 pub mod websocket;
 
 pub use client::{
-    ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with, try_build_client,
-    try_build_client_with,
+    ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with,
+    try_build_client, try_build_client_with,
 };
 pub use cookies::{CookieJar, StoredCookie};
+pub use fetch::TransportFetch;
 pub use rustman_core::jwt::{make_jwt, make_jwt_at};
 pub use transport::ReqwestTransport;

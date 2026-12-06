@@ -288,7 +288,7 @@ fn legacy_postman_globals_still_work() {
 }
 
 #[test]
-fn unsupported_apis_warn_and_the_script_goes_on() {
+fn send_request_without_a_fetch_port_fails_the_callback_and_the_script_goes_on() {
     let effects = pre_request(
         r#"
         pm.sendRequest("https://x.test", function (err, res) { console.log("callback", err.message); });
@@ -299,12 +299,7 @@ fn unsupported_apis_warn_and_the_script_goes_on() {
     let logs = logs(&effects);
     assert!(
         logs.iter()
-            .any(|l| l == "pm.sendRequest is not supported and was ignored"),
-        "{logs:?}"
-    );
-    assert!(
-        logs.iter()
-            .any(|l| l.starts_with("callback pm.sendRequest is not available")),
+            .any(|l| l == "callback pm.sendRequest is not available here"),
         "{logs:?}"
     );
     assert_eq!(logs.last().unwrap(), "after");
@@ -562,4 +557,140 @@ fn without_a_data_file_info_reports_one_pass_and_the_data_is_empty() {
     )
     .unwrap();
     assert_eq!(effects, vec![Effect::Log("0 1 false".into())]);
+}
+
+mod send_request {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use rustman_core::script::{
+        Effect, FetchHandle, FetchRequest, ScriptFetch, ScriptHost, ScriptInput, ScriptResponse,
+    };
+    use rustman_js::JsHost;
+
+    #[derive(Default)]
+    struct Recorder {
+        seen: Mutex<Vec<FetchRequest>>,
+    }
+
+    impl ScriptFetch for Recorder {
+        fn fetch(&self, request: FetchRequest) -> Result<ScriptResponse, String> {
+            let failing = request.url.contains("fail");
+            self.seen.lock().unwrap().push(request);
+            if failing {
+                return Err("connection refused".into());
+            }
+            Ok(ScriptResponse {
+                status: 200,
+                reason: "OK".into(),
+                time_ms: 35,
+                body: r#"{"token":"abc"}"#.into(),
+                headers: vec![("Content-Type".into(), "application/json".into())],
+            })
+        }
+    }
+
+    fn run(source: &str, recorder: &Arc<Recorder>) -> Vec<String> {
+        let input = ScriptInput {
+            fetch: FetchHandle::new(recorder.clone()),
+            ..ScriptInput::default()
+        };
+        JsHost
+            .run(source, input)
+            .unwrap()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Log(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_string_is_a_get_and_the_response_reads_like_pm_response() {
+        let recorder = Arc::new(Recorder::default());
+        let logs = run(
+            r#"pm.sendRequest("https://auth.test/token", function (err, res) {
+                console.log(err, res.code, res.status, res.json().token, res.headers.get("content-type"), res.responseTime);
+                res.to.have.status(200);
+            });"#,
+            &recorder,
+        );
+        assert_eq!(logs[0], "→ GET https://auth.test/token 200 (35 ms)");
+        assert_eq!(logs[1], "null 200 OK abc application/json 35");
+        let seen = recorder.seen.lock().unwrap();
+        assert_eq!(seen[0].method, "GET");
+        assert!(
+            seen[0].timeout <= Duration::from_secs(15) && seen[0].timeout > Duration::from_secs(10)
+        );
+    }
+
+    #[test]
+    fn raw_urlencoded_and_formdata_bodies_are_built_like_postman() {
+        let recorder = Arc::new(Recorder::default());
+        run(
+            r#"
+            pm.sendRequest({ url: "https://a.test", method: "post", header: { "X-A": "1" },
+              body: { mode: "raw", raw: "{}", options: { raw: { language: "json" } } } }, () => {});
+            pm.sendRequest({ url: "https://a.test", method: "POST",
+              body: { mode: "urlencoded", urlencoded: [{ key: "a b", value: "c&d" }, { key: "off", value: "x", disabled: true }] } }, () => {});
+            pm.sendRequest({ url: "https://a.test", method: "POST",
+              body: { mode: "formdata", formdata: [{ key: "k", value: "v" }] } }, () => {});
+            "#,
+            &recorder,
+        );
+        let seen = recorder.seen.lock().unwrap();
+        assert_eq!(seen[0].method, "POST");
+        assert_eq!(
+            seen[0].headers,
+            [
+                ("X-A".to_owned(), "1".to_owned()),
+                ("Content-Type".to_owned(), "application/json".to_owned())
+            ]
+        );
+        assert_eq!(seen[1].body.as_deref(), Some("a+b=c%26d"));
+        assert_eq!(seen[1].headers[0].1, "application/x-www-form-urlencoded");
+        let multipart = seen[2].body.as_deref().unwrap();
+        assert!(
+            multipart.contains("name=\"k\"\r\n\r\nv\r\n"),
+            "{multipart:?}"
+        );
+        assert!(
+            seen[2].headers[0]
+                .1
+                .starts_with("multipart/form-data; boundary=")
+        );
+    }
+
+    #[test]
+    fn a_transport_failure_reaches_the_callback_as_an_error() {
+        let recorder = Arc::new(Recorder::default());
+        let logs = run(
+            r#"pm.sendRequest("https://fail.test", (err, res) => console.log(err.message, res));"#,
+            &recorder,
+        );
+        assert_eq!(
+            logs[0],
+            "→ GET https://fail.test failed: connection refused"
+        );
+        assert_eq!(logs[1], "connection refused undefined");
+    }
+
+    #[test]
+    fn the_twenty_first_call_fails_with_a_clear_error() {
+        let recorder = Arc::new(Recorder::default());
+        let logs = run(
+            r#"
+            let last;
+            for (let i = 0; i < 21; i++) pm.sendRequest("https://a.test/" + i, (err) => { last = err; });
+            console.log(last.message);
+            "#,
+            &recorder,
+        );
+        assert_eq!(recorder.seen.lock().unwrap().len(), 20);
+        assert_eq!(
+            logs.last().unwrap(),
+            "pm.sendRequest was called more than 20 times in one script"
+        );
+    }
 }

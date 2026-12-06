@@ -7,9 +7,9 @@
 
 Location: `docs/plan/advanced-users.md`.
 
-Last updated: 2026-12-05
-Overall: 1 / 34 phases done (TA1)
-Next: TA2.
+Last updated: 2026-12-06
+Overall: 2 / 34 phases done (TA1, TA2)
+Next: TA3.
 
 ## Progress dashboard
 
@@ -20,7 +20,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | DONE | FL1 | G1 |
-| TA2 | `pm.sendRequest` | NOT STARTED | none | G1 |
+| TA2 | `pm.sendRequest` | DONE | none | G1 |
 | TA3 | JSON Schema and OpenAPI contract checks | NOT STARTED | MK4 | G1, G2 |
 | TA4 | Snapshot baselines and regression diff | NOT STARTED | none | G1, G3 |
 | TA5 | Reports: JUnit, HTML, JSON to file | NOT STARTED | PF4, FL3 | G1 |
@@ -118,7 +118,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 ### Audit findings
 
 - Flow control was stubbed: `pm.execution.setNextRequest`, `skipRequest`, `postman.setNextRequest` called `unsupported`, and `Batch::run_step` ran requests strictly in order. RESOLVED by TA1 (`crates/rustman-core/src/batch.rs` `Plan`, `crates/rustman-js/src/prelude.js` `setNextRequest`).
-- `pm.sendRequest` fails with "not available offline" (`crates/rustman-js/src/prelude.js:708-711`). `ScriptHost::run` is synchronous with no fetch port (`crates/rustman-core/src/script.rs:115-117`).
+- `pm.sendRequest` failed with "not available offline" and `ScriptHost::run` had no fetch port. RESOLVED by TA2 (`crates/rustman-core/src/script.rs` `ScriptFetch`/`FetchHandle`, `crates/rustman-http/src/fetch.rs`, `crates/rustman-js/src/native.rs` `__fetch`).
 - `pm.response.to.have.jsonSchema` fails (`crates/rustman-js/src/prelude.js:610-611`). No-code checks have 8 ops, none for schemas (`crates/rustman-core/src/checks.rs:81-103`).
 - CLI output is table or `--json` to stdout only (`crates/rustman-cli/src/report.rs:9-53`, flags `crates/rustman-cli/src/args.rs:14-31`): no JUnit for CI, no file output.
 - No retries, no persisted run results: `RunnerState` lives in memory (`src/state/runner.rs:10-23`).
@@ -145,7 +145,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 5 | Load testing in app and CLI, engine shared in `rustman-core` | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05) |
 | 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | PROPOSED |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
-| 8 | `pm.sendRequest` uses a synchronous `ScriptFetch` port passed to `ScriptHost::run`; the app implements it with `Handle::block_on` over the shared `ReqwestTransport`; max 20 calls per script, inside the 15 s deadline | Scripts run on blocking threads already; no async inside boa | PROPOSED |
+| 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
 | 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | PROPOSED |
 | 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | PROPOSED |
@@ -195,26 +195,30 @@ Exit criteria:
 
 ## Phase TA2: `pm.sendRequest`
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: G1 · Est: 3 days
 
 ### 1. Backend architecture
-- [ ] TA2.1 Core port `ScriptFetch { fn fetch(&self, request: FetchRequest) -> Result<ScriptResponse, String> }`; `FetchRequest` from a URL string or `{url, method, header, body}` (Postman shapes: raw, urlencoded, formdata text).
-- [ ] TA2.2 `ScriptHost::run` gains `fetch: &dyn ScriptFetch`; `DisabledHost` and tests pass a `NoFetch` that errors.
-- [ ] TA2.3 `rustman-js`: native `__fetch` bound per run; `pm.sendRequest(req, cb)` calls it synchronously and invokes `cb(err, res)` with a response object that supports `.json()`, `.text()`, `.code`, `.status`, `.headers`, `.responseTime`; counter limits 20 calls (decision 8); counts against the 15 s deadline.
-- [ ] TA2.4 App fetch: `TransportFetch { runner, handle }` uses `tokio::runtime::Handle::block_on` from the blocking script thread, same client, TLS, proxy and cookie jar as normal sends; body capped by `SendOptions::body_limit`.
-- [ ] TA2.5 CLI wires the same `TransportFetch`.
-- [ ] TA2.6 Sub-requests are listed in the parent's console as `→ GET url 200 (35 ms)`; not written to history.
+- [x] TA2.1 Core port `ScriptFetch { fn fetch(&self, request: FetchRequest) -> Result<ScriptResponse, String> }`; `FetchRequest` from a URL string or `{url, method, header, body}` (Postman shapes: raw, urlencoded, formdata text).
+- [x] TA2.2 `ScriptInput` and `ScriptChain` carry a `fetch: FetchHandle` (default: none, calls fail with "not available here"); `ScriptHost::run` is unchanged (decision 8).
+- [x] TA2.3 `rustman-js`: native `__fetch` bound per run; `pm.sendRequest(req, cb)` calls it synchronously and invokes `cb(err, res)` with a response object that supports `.json()`, `.text()`, `.code`, `.status`, `.headers`, `.responseTime`; counter limits 20 calls (decision 8); counts against the 15 s deadline.
+- [x] TA2.4 App fetch: `rustman-http::TransportFetch` blocks on its own runtime from the script thread, same client, TLS, proxy and cookie jar as normal sends; body capped by `SendOptions::body_limit`.
+- [x] TA2.5 CLI wires the same `TransportFetch` (`Batch::fetch`); so does the app runner.
+- [x] TA2.6 Sub-requests are listed in the parent's console as `→ GET url 200 (35 ms)`; not written to history.
 
 ### 2. Database schema and migrations
 - None.
 
 ### 3. Frontend integration
-- [ ] TA2.7 Console view shows sub-requests; script help gets a `pm.sendRequest` token-refresh example.
+- [x] TA2.7 Console view shows sub-requests; script help gets a `pm.sendRequest` token-refresh example.
+
+Notes:
+- Sub-requests are listed in the script's logs (shown in the console). A binary response body reaches the script as an empty string.
+- Tests: `crates/rustman-js/tests/pm.rs` (`send_request`), `crates/rustman-http/tests/fetch.rs`, `crates/rustman-cli/tests/cli.rs` (token fetch end to end).
 
 Exit criteria:
-- [ ] A pre-request script fetches a token from a local test server and the main request sends it (integration test with the one-shot server in `crates/rustman-http/tests/wire.rs` style).
-- [ ] The 21st call fails with a clear error; a fetch that would pass the deadline is cut off.
-- [ ] Without `js-scripts` everything compiles and tests pass.
+- [x] A pre-request script fetches a token from a local test server and the main request sends it (integration test with the one-shot server in `crates/rustman-http/tests/wire.rs` style).
+- [x] The 21st call fails with a clear error; a fetch that would pass the deadline is cut off.
+- [x] Without `js-scripts` everything compiles and tests pass.
 
 ## Phase TA3: JSON Schema and OpenAPI contract checks
 
@@ -721,6 +725,7 @@ Exit criteria:
 | Date | Phase | Commit | Notes |
 |---|---|---|---|
 | 2026-12-05 | TA1 | `4d70d5b` | Flow control landed. The commit also holds `cargo fmt` changes to unrelated files in `rustman-core` (`diff.rs`, `domain/environment.rs`, `domain/passthrough.rs`, `domain/variable.rs`, `dynamic.rs`, `example.rs`, `url.rs`, `lib.rs`) and `rustman-js` (`native.rs`, `tests/pm.rs`); formatting only. |
+| 2026-12-06 | TA2 | this commit | `pm.sendRequest` landed. |
 
 ## Known issues
 
@@ -728,6 +733,7 @@ Exit criteria:
 |---|---|---|---|
 | `the_identity_is_the_one_git_itself_would_commit_with` fails | `crates/rustman-git/tests/vcs.rs:743`, `:764` | `cargo test --workspace` is red on this machine; not caused by this plan; likely the machine's git identity config | open, not investigated |
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
+| `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |
 | A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 
 ## Critical files

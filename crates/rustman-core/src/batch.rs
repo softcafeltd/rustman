@@ -15,7 +15,7 @@ use crate::domain::model::{Request, Scripts};
 use crate::domain::variable::{Variable, apply_script_changes};
 use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
-use crate::script::{Next, ScriptHost};
+use crate::script::{FetchHandle, Next, ScriptHost};
 use crate::script_chain::{Listen, build_chain, variable_pairs};
 
 /// The shortest timeout a request may set for itself; shorter ones use the
@@ -34,6 +34,8 @@ pub struct Batch {
     pub global_scripts: Scripts,
     /// The data row this pass reads, over the environment's variables.
     pub iteration: Option<Iteration>,
+    /// What scripts send `pm.sendRequest` through.
+    pub fetch: FetchHandle,
 }
 
 /// One request's run, and how it is reported.
@@ -53,6 +55,7 @@ impl Batch {
             collection_vars: HashMap::new(),
             global_scripts: Scripts::default(),
             iteration: None,
+            fetch: FetchHandle::default(),
         }
     }
 
@@ -86,6 +89,7 @@ impl Batch {
             let mut chain = build_chain(global, &current, groups, group_id, listen);
             chain.globals = variable_pairs(&self.globals);
             chain.iteration.clone_from(&self.iteration);
+            chain.fetch = self.fetch.clone();
             chain
         };
         let pre = chain(&self.global_scripts.pre_request, Listen::PreRequest);

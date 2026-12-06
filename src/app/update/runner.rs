@@ -365,6 +365,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         }
     }
     let mut batch = Batch::new(env);
+    batch.fetch = rustman_http::TransportFetch::handle(client.clone());
     batch.globals = globals;
     batch.global_scripts = global_scripts;
     let job = Job {

@@ -328,7 +328,7 @@
       <li>5,000,000 loop iterations and 256 levels of recursion per script; past either the script stops with an error.</li>
       <li>A script that runs longer than 15 seconds is abandoned and reported as timed out.</li>
       <li>No memory cap: the interpreter has none.</li>
-      <li>No file access and no network access. Nothing a script does can reach a host.</li>
+      <li>No file access. The only network a script has is <code>pm.sendRequest</code>: at most 20 calls per script, all inside the 15 seconds.</li>
     </ul>
 
     <h2 id="flow">Flow control</h2>
@@ -341,10 +341,20 @@
       with a console note.
     </p>
 
+    <h2 id="send-request">pm.sendRequest</h2>
+    <p>
+      <code>pm.sendRequest(request, callback)</code> sends one request from a script and waits for it. The request is a URL
+      string or <code>{ url, method, header, body }</code> in Postman's shape (<code>body.mode</code> is <code>raw</code>,
+      <code>urlencoded</code> or <code>formdata</code>). The callback gets <code>(error, response)</code>; the response has
+      <code>code</code>, <code>status</code>, <code>headers</code>, <code>responseTime</code>, <code>text()</code>,
+      <code>json()</code> and <code>to.have.status(...)</code>. It goes through the same client as a normal send, so TLS settings,
+      proxy and cookies apply. A script may call it 20 times, and a call is cut off when the script's 15 seconds run out. Each call is
+      listed in the console as <code>→ GET url 200 (35 ms)</code> and is not saved to history.
+    </p>
+
     <h2 id="unsupported">What's not here</h2>
     <p>
-      Not available: <code>pm.sendRequest</code> (it warns and calls back with an error, because a script that sends requests would
-      break the app's promise to contact only the URLs you enter), <code>pm.response.to.have.jsonSchema</code>, <code>pm.iterationData</code>,
+      Not available: <code>pm.response.to.have.jsonSchema</code>, <code>pm.iterationData</code>,
       <code>pm.vault</code>, <code>pm.visualizer</code>, cookie writes, <code>setTimeout</code>, <code>Buffer</code>,
       <code>TextEncoder</code>, <code>URL</code>, <code>URLSearchParams</code>, <code>Intl</code>,
       <code>structuredClone</code>, and the libraries Postman bundles other than the two above (lodash <code>_</code>,

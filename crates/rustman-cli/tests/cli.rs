@@ -58,8 +58,12 @@ fn answer(mut stream: TcpStream, heads: &Sender<String>) {
     } else {
         "200 OK"
     };
+    let body = if head.starts_with("GET /token ") { r#"{"token":"fetched-1"}"# } else { "ok" };
     heads.send(head).unwrap();
-    let reply = format!("HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    let reply = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
     stream.write_all(reply.as_bytes()).unwrap();
 }
 
@@ -830,4 +834,38 @@ fn set_next_request_jumps_and_null_stops_and_skip_sends_nothing() {
     let output = cli(&["run", &again, "--var", &var]);
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("stopped after 30 requests"), "{}", stderr(&output));
+}
+
+#[cfg(feature = "js-scripts")]
+#[test]
+fn a_pre_request_script_fetches_a_token_with_send_request_and_the_request_sends_it() {
+    let dir = TempDir::new("cli-fetch");
+    let (collection, _) = collection();
+    let mut request = request(&collection, "Needs token", "/ok", 0);
+    request.pre_request_script = r#"
+        pm.sendRequest(pm.environment.get("base") + "/token", (err, res) => {
+            if (err) throw err;
+            pm.request.headers.upsert({ key: "X-Fetched", value: res.json().token });
+        });
+    "#
+    .into();
+    let path = dir.path().join("fetch.json");
+    let file = ImportedCollection { collection, requests: vec![request], groups: Vec::new() };
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+    let (base, server) = serve();
+
+    let output = cli(&[
+        "run",
+        &path.to_string_lossy(),
+        "--var",
+        &format!("base={base}"),
+        "--var",
+        "token=t1",
+    ]);
+
+    let heads = heads(&server);
+    assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+    assert!(heads[0].starts_with("GET /token "), "{heads:?}");
+    assert!(heads[1].starts_with("GET /ok "), "{heads:?}");
+    assert!(heads[1].to_ascii_lowercase().contains("x-fetched: fetched-1"), "{heads:?}");
 }

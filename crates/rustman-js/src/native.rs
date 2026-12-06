@@ -1,8 +1,37 @@
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
 use boa_engine::{Context, JsResult, JsString, JsValue, NativeFunction, js_string};
 use hmac::{Hmac, KeyInit, Mac};
 use md5::Md5;
+use rustman_core::script::{FetchHandle, FetchRequest};
+use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use sha2::{Sha224, Sha256, Sha384, Sha512};
+
+pub(crate) const MAX_FETCHES: u32 = 20;
+
+struct FetchState {
+    handle: FetchHandle,
+    started: Instant,
+    deadline: Duration,
+    calls: u32,
+}
+
+thread_local! {
+    static FETCH: RefCell<Option<FetchState>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn install_fetch(handle: FetchHandle, started: Instant, deadline: Duration) {
+    FETCH.with(|state| {
+        *state.borrow_mut() = Some(FetchState {
+            handle,
+            started,
+            deadline,
+            calls: 0,
+        });
+    });
+}
 
 pub(crate) fn register(context: &mut Context) -> JsResult<()> {
     context.register_global_callable(
@@ -16,7 +45,84 @@ pub(crate) fn register(context: &mut Context) -> JsResult<()> {
         0,
         NativeFunction::from_fn_ptr(uuid4),
     )?;
+    context.register_global_callable(
+        js_string!("__fetch"),
+        1,
+        NativeFunction::from_fn_ptr(fetch),
+    )?;
     Ok(())
+}
+
+fn fetch(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let spec = text_arg(args, 0, context)?;
+    Ok(JsValue::from(JsString::from(
+        fetch_outcome(&spec).to_string(),
+    )))
+}
+
+fn fetch_outcome(spec: &str) -> Value {
+    let failed = |message: &str| json!({ "ok": false, "error": message });
+    let Ok(spec) = serde_json::from_str::<Value>(spec) else {
+        return failed("the request is not valid");
+    };
+    FETCH.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(state) = state.as_mut() else {
+            return failed("pm.sendRequest is not available here");
+        };
+        let Some(port) = state.handle.get().cloned() else {
+            return failed("pm.sendRequest is not available here");
+        };
+        if state.calls >= MAX_FETCHES {
+            return failed(&format!(
+                "pm.sendRequest was called more than {MAX_FETCHES} times in one script"
+            ));
+        }
+        state.calls += 1;
+        let remaining = state.deadline.saturating_sub(state.started.elapsed());
+        if remaining.is_zero() {
+            return failed("the script ran out of time before the request could be sent");
+        }
+        let text = |key: &str| {
+            spec.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let headers = spec
+            .get("headers")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| {
+                        let row = row.as_array()?;
+                        Some((
+                            row.first()?.as_str()?.to_owned(),
+                            row.get(1)?.as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let request = FetchRequest {
+            method: text("method"),
+            url: text("url"),
+            headers,
+            body: spec.get("body").and_then(Value::as_str).map(str::to_owned),
+            timeout: remaining,
+        };
+        match port.fetch(request) {
+            Ok(response) => json!({
+                "ok": true,
+                "status": response.status,
+                "reason": response.reason,
+                "timeMs": response.time_ms,
+                "body": response.body,
+                "headers": response.headers.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>(),
+            }),
+            Err(message) => failed(&message),
+        }
+    })
 }
 
 fn digest(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {

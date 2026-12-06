@@ -5,9 +5,11 @@
   const nativeDigest = global.__digest;
   const nativeHmac = global.__hmac;
   const nativeUuid4 = global.__uuid4;
+  const nativeFetch = global.__fetch;
   delete global.__digest;
   delete global.__hmac;
   delete global.__uuid4;
+  delete global.__fetch;
   const effects = [];
   const legacyTests = {};
 
@@ -691,6 +693,91 @@
     emit({ t: "next", name: name === null || name === undefined ? null : String(name) });
   }
 
+  function fetchRows(source) {
+    if (!source) return [];
+    if (Array.isArray(source)) {
+      return source
+        .filter((row) => row && !row.disabled)
+        .map((row) => [String(row.key), String(row.value === undefined ? "" : row.value)]);
+    }
+    if (typeof source === "object") {
+      return Object.entries(source).map(([key, value]) => [String(key), String(value)]);
+    }
+    return [];
+  }
+
+  function formEncode(rows) {
+    const encode = (text) => encodeURIComponent(text).replace(/%20/g, "+");
+    return rows.map(([key, value]) => `${encode(key)}=${encode(value)}`).join("&");
+  }
+
+  function multipartBody(rows) {
+    const boundary = "----rustman" + nativeUuid4().replace(/-/g, "");
+    let text = "";
+    for (const [key, value] of rows) {
+      text += `--${boundary}\r\nContent-Disposition: form-data; name="${key.replace(/"/g, "%22")}"\r\n\r\n${value}\r\n`;
+    }
+    return { text: text + `--${boundary}--\r\n`, type: `multipart/form-data; boundary=${boundary}` };
+  }
+
+  function fetchSpec(options) {
+    const request = typeof options === "string" ? { url: options } : options || {};
+    let url = request.url;
+    if (url && typeof url === "object") url = url.raw !== undefined ? url.raw : String(url);
+    const headers = fetchRows(request.header || request.headers);
+    const hasHeader = (name) => headers.some(([key]) => key.toLowerCase() === name);
+    const body = request.body;
+    let text;
+    let type;
+    if (typeof body === "string") {
+      text = body;
+    } else if (body && typeof body === "object") {
+      if (body.mode === "raw") {
+        text = String(body.raw === undefined ? "" : body.raw);
+        const language = body.options && body.options.raw && body.options.raw.language;
+        if (language === "json") type = "application/json";
+      } else if (body.mode === "urlencoded") {
+        text = formEncode(fetchRows(body.urlencoded));
+        type = "application/x-www-form-urlencoded";
+      } else if (body.mode === "formdata") {
+        const form = multipartBody(fetchRows(body.formdata));
+        text = form.text;
+        type = form.type;
+      }
+    }
+    if (type && !hasHeader("content-type")) headers.push(["Content-Type", type]);
+    const method = String(request.method || "GET").toUpperCase();
+    return { method, url: String(url === undefined ? "" : url), headers, body: text };
+  }
+
+  function fetchOutcome(options) {
+    let spec;
+    try {
+      spec = fetchSpec(options);
+    } catch (error) {
+      return { error: `pm.sendRequest: ${error && error.message !== undefined ? error.message : error}` };
+    }
+    const result = JSON.parse(nativeFetch(JSON.stringify(spec)));
+    if (!result.ok) {
+      emit({ t: "log", text: `→ ${spec.method} ${spec.url} failed: ${result.error}` });
+      return { error: result.error };
+    }
+    emit({ t: "log", text: `→ ${spec.method} ${spec.url} ${result.status} (${result.timeMs} ms)` });
+    const response = {
+      code: result.status,
+      status: result.reason,
+      responseTime: result.timeMs,
+      responseSize: result.body.length,
+      headers: headerList(result.headers),
+      text: () => result.body,
+      json() {
+        return JSON.parse(result.body);
+      },
+    };
+    response.to = responseAssertions(response);
+    return { response };
+  }
+
   const pm = {
     info: {
       eventName: input.phase,
@@ -710,9 +797,12 @@
     expect,
     test: runTest,
     sendRequest(options, callback) {
-      unsupported("pm.sendRequest");
-      if (typeof callback === "function") {
-        callback(new Error("pm.sendRequest is not available offline"), undefined);
+      const outcome = fetchOutcome(options);
+      if (typeof callback !== "function") return;
+      if (outcome.error) {
+        callback(new Error(outcome.error), undefined);
+      } else {
+        callback(null, outcome.response);
       }
     },
     execution: {

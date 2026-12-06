@@ -181,6 +181,7 @@ pub fn build_chain(
         collection_vars: variable_pairs(&collection.variables),
         globals: Vec::new(),
         iteration: None,
+        fetch: crate::script::FetchHandle::default(),
     }
 }
 

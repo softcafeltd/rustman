@@ -2,7 +2,7 @@ mod native;
 
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use boa_engine::{Context, Source};
 use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
@@ -19,13 +19,17 @@ pub struct JsHost;
 
 impl ScriptHost for JsHost {
     fn run(&self, source: &str, input: ScriptInput) -> Result<Vec<Effect>, ScriptError> {
+        let input_fetch = input.fetch.clone();
         let input = input_json(&input).to_string();
         let source = source.to_owned();
+        let fetch = input_fetch.clone();
+        let started = Instant::now();
         let (sender, receiver) = mpsc::channel();
         thread::Builder::new()
             .name("rustman-js".to_owned())
             .stack_size(WORKER_STACK_BYTES)
             .spawn(move || {
+                native::install_fetch(fetch, started, DEADLINE);
                 let _ = sender.send(evaluate(&source, &input));
             })
             .map_err(|e| ScriptError::new(format!("cannot start the script thread: {e}")))?;

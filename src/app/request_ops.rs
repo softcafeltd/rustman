@@ -220,6 +220,9 @@ impl AppState {
             ScriptChain::single(label, &global)
         });
         chain.globals = rustman_core::script_chain::variable_pairs(&self.globals);
+        if let Ok(client) = self.http() {
+            chain.fetch = rustman_http::TransportFetch::handle(client.clone());
+        }
         chain
     }
 

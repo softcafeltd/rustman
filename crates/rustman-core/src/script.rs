@@ -7,6 +7,8 @@
 
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
 
 use crate::domain::environment::AppEnvironment;
 use crate::domain::model::{BodyKind, Request};
@@ -31,7 +33,58 @@ pub struct ScriptInput {
     pub collection_vars: Vec<(String, String)>,
     pub globals: Vec<(String, String)>,
     pub iteration: Option<crate::iteration::Iteration>,
+    pub fetch: FetchHandle,
 }
+
+/// A request a script sends with `pm.sendRequest`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<String>,
+    /// How long the exchange may take: what is left of the script's own deadline.
+    pub timeout: Duration,
+}
+
+/// Sends the requests scripts make, blocking until the response is in.
+/// Scripts run on their own threads, so blocking is fine.
+pub trait ScriptFetch: Send + Sync {
+    fn fetch(&self, request: FetchRequest) -> Result<ScriptResponse, String>;
+}
+
+/// The fetch port a script run may use, if any. All handles compare equal:
+/// what a script can do is not part of what it reads.
+#[derive(Clone, Default)]
+pub struct FetchHandle(Option<Arc<dyn ScriptFetch>>);
+
+impl FetchHandle {
+    pub fn new(fetch: Arc<dyn ScriptFetch>) -> Self {
+        Self(Some(fetch))
+    }
+
+    pub fn get(&self) -> Option<&Arc<dyn ScriptFetch>> {
+        self.0.as_ref()
+    }
+}
+
+impl fmt::Debug for FetchHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "FetchHandle(set)"
+        } else {
+            "FetchHandle(none)"
+        })
+    }
+}
+
+impl PartialEq for FetchHandle {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for FetchHandle {}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScriptResponse {
@@ -120,6 +173,7 @@ pub struct ScriptChain {
     pub collection_vars: Vec<(String, String)>,
     pub globals: Vec<(String, String)>,
     pub iteration: Option<crate::iteration::Iteration>,
+    pub fetch: FetchHandle,
 }
 
 impl ScriptChain {
@@ -133,6 +187,7 @@ impl ScriptChain {
             collection_vars: Vec::new(),
             globals: Vec::new(),
             iteration: None,
+            fetch: FetchHandle::default(),
         }
     }
 }
@@ -270,6 +325,7 @@ impl ScriptInput {
             collection_vars: Vec::new(),
             globals: Vec::new(),
             iteration: None,
+            fetch: FetchHandle::default(),
         }
     }
 
@@ -327,6 +383,7 @@ impl Sent {
             collection_vars: Vec::new(),
             globals: Vec::new(),
             iteration: None,
+            fetch: FetchHandle::default(),
         }
     }
 }
@@ -401,6 +458,7 @@ fn run_scripts(
         script_input.collection_vars = vars_after(&chain.collection_vars, &outcome.collection_vars);
         script_input.globals = vars_after(&chain.globals, &outcome.globals);
         script_input.iteration.clone_from(&chain.iteration);
+        script_input.fetch = chain.fetch.clone();
         let effects = match host.run(source, script_input) {
             Ok(effects) => effects,
             Err(e) => {
