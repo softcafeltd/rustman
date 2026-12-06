@@ -6,6 +6,7 @@ use std::fmt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::baseline::StoredBaseline;
 use crate::domain::api_spec::ApiSpec;
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::AppEnvironment;
@@ -28,10 +29,12 @@ pub struct Workspace {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// By import time.
     pub api_specs: Vec<ApiSpec>,
+    pub baselines: Vec<StoredBaseline>,
 }
 
 /// One write to a workspace.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum Change {
     /// Adds a collection, or renames the one with its id.
     PutCollection(Collection),
@@ -96,6 +99,9 @@ pub enum Change {
     DeleteApiSpec {
         id: String,
     },
+    /// Records baselines, replacing the ones for the same request and
+    /// environment.
+    PutBaselines(Vec<StoredBaseline>),
 }
 
 /// Why a read or write failed, worded for the user.

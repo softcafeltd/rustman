@@ -88,6 +88,7 @@ fn request(collection: &Collection, name: &str, path: &str, order: i64) -> Saved
 
 fn collection() -> (Collection, Vec<SavedRequest>) {
     let collection = Collection {
+        baseline_rules: Default::default(),
         id: "col-cli".into(),
         name: "Shop".into(),
         created_at: 0,
@@ -1238,4 +1239,114 @@ fn a_spec_checks_every_response_and_a_mismatch_fails_the_run() {
     let output = cli(&["run", &path, "--var", &base_var, "--spec", "missing.json"]);
     assert_eq!(output.status.code(), Some(2));
     heads(&server);
+}
+
+fn data_dir_arg(dir: &TempDir) -> String {
+    dir.path().to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_recorded_baseline_passes_unchanged_and_fails_when_the_response_changes() {
+    let dir = TempDir::new("cli-baseline");
+    let (base, _server) = serve();
+    saved_workspace(dir.path(), &base);
+    let data_dir = data_dir_arg(&dir);
+    let args = |mode: &'static str| {
+        [
+            "run",
+            "Shop",
+            "--data-dir",
+            data_dir.as_str(),
+            "--env",
+            "Staging",
+            "--request",
+            "Healthy",
+            "--baseline",
+            mode,
+        ]
+        .map(str::to_owned)
+    };
+    let run = |mode| {
+        let args = args(mode);
+        cli(&args.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+
+    let unrecorded = run("check");
+    assert_eq!(unrecorded.status.code(), Some(1), "{}", stderr(&unrecorded));
+    assert!(stdout(&unrecorded).contains("none recorded"));
+
+    let recorded = run("record");
+    assert_eq!(recorded.status.code(), Some(0), "{}", stderr(&recorded));
+    assert!(stderr(&recorded).contains("recorded 1 baseline"));
+
+    let same = run("check");
+    assert_eq!(same.status.code(), Some(0), "{}", stdout(&same));
+
+    let mut store = SqliteStore::open(dir.path()).unwrap();
+    let mut moved = store
+        .load_workspace()
+        .unwrap()
+        .requests
+        .into_iter()
+        .find(|r| r.name == "Healthy")
+        .unwrap();
+    moved.url = "{{base}}/fail".into();
+    store.apply(&[Change::PutRequest(Box::new(moved))]).unwrap();
+    let changed = run("check");
+    assert_eq!(changed.status.code(), Some(1));
+    assert!(
+        stdout(&changed).contains("baseline: status 200 became 500"),
+        "{}",
+        stdout(&changed)
+    );
+}
+
+#[test]
+fn baselines_are_kept_per_environment_with_baseline_env() {
+    let dir = TempDir::new("cli-baseline-env");
+    let (base, _server) = serve();
+    saved_workspace(dir.path(), &base);
+    let data_dir = data_dir_arg(&dir);
+    let run = |extra: &[&str]| {
+        let mut args = vec![
+            "run",
+            "Shop",
+            "--data-dir",
+            data_dir.as_str(),
+            "--request",
+            "Healthy",
+            "--var",
+            "token=t",
+        ];
+        args.extend_from_slice(extra);
+        cli(&args)
+    };
+    let record = run(&["--env", "Staging", "--baseline", "record", "--baseline-env"]);
+    assert_eq!(record.status.code(), Some(0), "{}", stderr(&record));
+
+    let same_env = run(&["--env", "Staging", "--baseline", "check", "--baseline-env"]);
+    assert_eq!(same_env.status.code(), Some(0), "{}", stdout(&same_env));
+
+    let no_env = run(&["--baseline", "check", "--baseline-env"]);
+    assert_eq!(no_env.status.code(), Some(1), "{}", stdout(&no_env));
+}
+
+#[test]
+fn a_baseline_needs_a_collection_saved_in_the_app() {
+    let dir = TempDir::new("cli-baseline-file");
+    let (base, _server) = serve();
+    let file = collection_file_with_variables(&dir, &base);
+
+    let output = cli(&["run", &file, "--baseline", "check"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("--baseline needs a collection saved in the app"));
+}
+
+#[test]
+fn a_bad_baseline_mode_is_a_usage_error() {
+    let output = cli(&["run", "Shop", "--baseline", "keep"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("--baseline takes record or check"));
 }

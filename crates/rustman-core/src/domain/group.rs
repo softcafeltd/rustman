@@ -308,6 +308,7 @@ mod tests {
         ];
 
         let collection = Collection {
+            baseline_rules: Default::default(),
             id: "c".into(),
             name: "c".into(),
             created_at: 0,

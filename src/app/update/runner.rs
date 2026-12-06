@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use iced::Task;
 use iced::futures::SinkExt;
-use rustman_core::batch::{Batch, Plan, Report};
+use rustman_core::batch::{BaselineMode, Batch, Plan, Report};
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{Group, ImportedGroup};
@@ -108,6 +108,17 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             runner.options.data = None;
             runner.relist();
         }),
+        RunnerMsg::BaselineChosen(mode) => edit_options(state, |o| o.baseline = mode),
+        RunnerMsg::BaselineAccepted(index) => accept_baseline(state, index),
+        RunnerMsg::IgnorePathsChanged(text) => {
+            edit_runner(state, |runner| runner.ignore_paths_text.clone_from(&text));
+            edit_rules(state, |rules| rules.ignore_paths = split_list(&text));
+        }
+        RunnerMsg::IgnoreHeadersChanged(text) => {
+            edit_runner(state, |runner| runner.ignore_headers_text.clone_from(&text));
+            edit_rules(state, |rules| rules.ignore_headers = split_list(&text));
+        }
+        RunnerMsg::CompareHeadersToggled => edit_rules(state, |rules| rules.compare_headers = !rules.compare_headers),
         RunnerMsg::Exported(result) => {
             state.status_message = Some(match result {
                 Ok(path) => format!("Saved the run's results to {path}"),
@@ -252,6 +263,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
             format!("{} / {}", collection.name, group.name)
         }
     };
+    let rules = collection.baseline_rules.clone();
     let templates: Vec<RunItem> = requests
         .into_iter()
         .map(|r| RunItem {
@@ -276,7 +288,10 @@ fn open(state: &mut AppState, target: AuthTarget) {
             filter: String::new(),
             env_id: state.active_env().map(|e| e.id.clone()),
             data: None,
+            baseline: BaselineMode::Off,
         },
+        ignore_paths_text: rules.ignore_paths.join(", "),
+        ignore_headers_text: rules.ignore_headers.join(", "),
         phase: RunPhase::Ready,
         generation: 0,
         cancel: None,
@@ -367,6 +382,14 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
     let mut batch = Batch::new(env);
     batch.fetch = rustman_http::TransportFetch::handle(client.clone());
     batch.contracts.clone_from(&state.contracts);
+    batch.baseline = runner_state.options.baseline;
+    let baseline_env = runner_state.options.env_id.clone().unwrap_or_default();
+    batch.baselines = state
+        .baselines
+        .values()
+        .filter(|stored| stored.env_id == baseline_env)
+        .map(|stored| (stored.snapshot.request_id.clone(), stored.snapshot.clone()))
+        .collect();
     batch.globals = globals;
     batch.global_scripts = global_scripts;
     let job = Job {
@@ -495,6 +518,7 @@ fn changes(job: &Job) -> RunChanges {
         globals: job.batch.globals.clone(),
         collection_vars: job.batch.collection_vars.get(&job.collection.id).cloned(),
         note: job.note.clone(),
+        recorded: job.batch.recorded.clone(),
     }
 }
 
@@ -507,7 +531,7 @@ fn result_of(step: rustman_core::batch::Step) -> RunResult {
         (kept.to_owned(), kept.len() < response.body.len())
     };
     let logs = step.run.pre_request.logs.into_iter().chain(step.run.tests.logs).collect();
-    RunResult { outcome: step.outcome, body, body_cut, logs }
+    RunResult { outcome: step.outcome, body, body_cut, logs, baseline: step.baseline }
 }
 
 /// Ends the run `generation` and, when asked, keeps what its scripts set:
@@ -524,11 +548,19 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
     if runner.phase == RunPhase::Running {
         runner.phase = RunPhase::Finished;
     }
-    if !runner.options.keep_changes {
-        return;
-    }
+    let env_id = runner.options.env_id.clone().unwrap_or_default();
     let collection_id = runner.collection_id.clone();
     let mut writes = Vec::new();
+    let keep_changes = runner.options.keep_changes;
+    if !changes.recorded.is_empty() {
+        writes.push(Change::PutBaselines(store_baselines(state, &env_id, changes.recorded.clone())));
+    }
+    if !keep_changes {
+        if !writes.is_empty() {
+            state.write(writes);
+        }
+        return;
+    }
     if let Some(env) = state.environments.iter_mut().find(|e| !changes.env.id.is_empty() && e.id == changes.env.id)
         && env.variables != changes.env.variables
     {
@@ -550,6 +582,64 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
         state.sidebar.sync_env_rows(&state.environments);
         state.write(writes);
     }
+}
+
+fn store_baselines(
+    state: &mut AppState,
+    env_id: &str,
+    snapshots: Vec<rustman_core::baseline::Snapshot>,
+) -> Vec<rustman_core::baseline::StoredBaseline> {
+    let recorded_at = rustman_core::time::now_millis();
+    snapshots
+        .into_iter()
+        .map(|snapshot| {
+            let stored = rustman_core::baseline::StoredBaseline { env_id: env_id.to_owned(), recorded_at, snapshot };
+            state.baselines.insert((stored.snapshot.request_id.clone(), env_id.to_owned()), stored.clone());
+            stored
+        })
+        .collect()
+}
+
+fn accept_baseline(state: &mut AppState, index: usize) {
+    let Some(runner) = state.runner.as_mut() else {
+        return;
+    };
+    let env_id = runner.options.env_id.clone().unwrap_or_default();
+    let Some(result) = runner.items.get_mut(index).and_then(|item| item.result.as_mut()) else {
+        return;
+    };
+    let Some(step) = result.baseline.as_mut() else {
+        return;
+    };
+    let current = step.current.clone();
+    step.result = Some(rustman_core::baseline::BaselineResult::default());
+    if let Some(test) = result.outcome.tests.iter_mut().find(|t| t.name.starts_with("baseline:")) {
+        test.name = rustman_core::baseline::BaselineResult::default().summary();
+        test.passed = true;
+    }
+    result.outcome.passed = result.outcome.error.is_none()
+        && result.outcome.status < 400
+        && result.outcome.tests.iter().all(|t| t.passed);
+    let stored = store_baselines(state, &env_id, vec![current]);
+    state.status_message = Some("Baseline updated to this response".to_owned());
+    state.write(vec![Change::PutBaselines(stored)]);
+}
+
+fn split_list(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|part| !part.is_empty()).map(str::to_owned).collect()
+}
+
+fn edit_rules(state: &mut AppState, edit: impl FnOnce(&mut rustman_core::baseline::BaselineRules)) {
+    let Some(runner) = state.runner.as_ref().filter(|r| !r.is_running()) else {
+        return;
+    };
+    let collection_id = runner.collection_id.clone();
+    let Some(collection) = state.collections.iter_mut().find(|c| c.id == collection_id) else {
+        return;
+    };
+    edit(&mut collection.baseline_rules);
+    let saved = collection.clone();
+    state.write(vec![Change::PutCollection(saved)]);
 }
 
 fn export(state: &AppState) -> Task<Message> {
@@ -688,6 +778,58 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_baseline_is_compared_on_the_next_run_and_can_be_accepted() {
+        let (base, server) = serve(&[200, 201, 201]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with(&base, vec![request(&collection, "One", "/one", 0)], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+
+        send(&mut state, RunnerMsg::BaselineChosen(BaselineMode::Record));
+        send(&mut state, RunnerMsg::Started);
+        assert_eq!(state.baselines.len(), 1);
+        let recorded = state.baselines.values().next().unwrap();
+        assert_eq!((recorded.env_id.as_str(), recorded.snapshot.status), ("env", 200));
+
+        send(&mut state, RunnerMsg::BaselineChosen(BaselineMode::Check));
+        send(&mut state, RunnerMsg::Started);
+        let item = &state.runner.as_ref().unwrap().items[0];
+        let result = item.result.as_ref().unwrap();
+        assert!(!result.outcome.passed);
+        assert_eq!(result.outcome.tests[0].name, "baseline: status 200 became 201");
+        assert!(!result.baseline.as_ref().unwrap().result.as_ref().unwrap().is_match());
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        send(&mut state, RunnerMsg::BaselineAccepted(0));
+        let item = &state.runner.as_ref().unwrap().items[0];
+        assert!(item.result.as_ref().unwrap().outcome.passed);
+        assert_eq!(state.baselines.values().next().unwrap().snapshot.status, 201);
+
+        send(&mut state, RunnerMsg::Started);
+        let item = &state.runner.as_ref().unwrap().items[0];
+        assert!(item.result.as_ref().unwrap().outcome.passed);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn ignore_rules_typed_in_the_runner_are_saved_on_the_collection() {
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with("http://127.0.0.1:1", vec![request(&collection, "One", "/one", 0)], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+
+        send(&mut state, RunnerMsg::IgnorePathsChanged("$.id, $.at,".into()));
+        send(&mut state, RunnerMsg::IgnoreHeadersChanged("x-trace".into()));
+        send(&mut state, RunnerMsg::CompareHeadersToggled);
+
+        let rules = &state.collections[0].baseline_rules;
+        assert_eq!(rules.ignore_paths, ["$.id", "$.at"]);
+        assert_eq!(rules.ignore_headers, ["x-trace"]);
+        assert!(rules.compare_headers);
+        assert_eq!(state.runner.as_ref().unwrap().ignore_paths_text, "$.id, $.at,");
+    }
+
+    #[test]
     fn stop_at_first_failure_sends_nothing_after_it_and_failed_ones_run_again() {
         let (base, server) = serve(&[500]);
         let collection = Collection::new("Shop".into());
@@ -754,6 +896,7 @@ mod tests {
             body: String::new(),
             body_cut: false,
             logs: Vec::new(),
+            baseline: None,
         };
         send(&mut state, RunnerMsg::StepDone { generation: 1, index: 0, result: Box::new(stale) });
         assert_eq!(statuses(&state), [None]);

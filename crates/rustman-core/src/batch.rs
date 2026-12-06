@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::baseline::{BaselineResult, Snapshot, compare, snapshot};
 use crate::contract::ContractHandle;
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::{AppEnvironment, layered_with_globals};
@@ -22,6 +23,15 @@ use crate::script_chain::{Listen, build_chain, variable_pairs};
 /// The shortest timeout a request may set for itself; shorter ones use the
 /// run's.
 const MIN_OWN_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// What a run does with each response besides checking it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BaselineMode {
+    #[default]
+    Off,
+    Record,
+    Check,
+}
 
 /// What lives for a whole run: the environment, the globals, each
 /// collection's variables, and the global scripts.
@@ -39,6 +49,11 @@ pub struct Batch {
     pub fetch: FetchHandle,
     /// Each collection's API contract, by collection id.
     pub contracts: HashMap<String, ContractHandle>,
+    pub baseline: BaselineMode,
+    /// The recorded responses to compare with, by request id.
+    pub baselines: HashMap<String, Snapshot>,
+    /// What a recording run took, in the order the requests ran.
+    pub recorded: Vec<Snapshot>,
 }
 
 /// One request's run, and how it is reported.
@@ -46,6 +61,14 @@ pub struct Batch {
 pub struct Step {
     pub outcome: Outcome,
     pub run: Run,
+    pub baseline: Option<BaselineStep>,
+}
+
+/// How a response stood against its baseline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselineStep {
+    pub result: Option<BaselineResult>,
+    pub current: Snapshot,
 }
 
 impl Batch {
@@ -60,6 +83,9 @@ impl Batch {
             iteration: None,
             fetch: FetchHandle::default(),
             contracts: HashMap::new(),
+            baseline: BaselineMode::Off,
+            baselines: HashMap::new(),
+            recorded: Vec::new(),
         }
     }
 
@@ -133,7 +159,50 @@ impl Batch {
         let mut outcome = Outcome::new(&saved.name, url, &run);
         outcome.unresolved = unresolved;
         outcome.iteration = self.iteration.as_ref().map(|i| i.index + 1);
-        Step { outcome, run }
+        let baseline = self.baseline_step(collection, saved, &run, &mut outcome);
+        Step {
+            outcome,
+            run,
+            baseline,
+        }
+    }
+
+    fn baseline_step(
+        &mut self,
+        collection: &Collection,
+        saved: &SavedRequest,
+        run: &Run,
+        outcome: &mut Outcome,
+    ) -> Option<BaselineStep> {
+        let response = run.response.as_ref()?;
+        if self.baseline == BaselineMode::Off
+            || run.skipped()
+            || response.error.is_some()
+            || response.status == 0
+        {
+            return None;
+        }
+        let current = snapshot(&saved.id, response, &collection.baseline_rules);
+        if self.baseline == BaselineMode::Record {
+            self.recorded.push(current.clone());
+            return Some(BaselineStep {
+                result: None,
+                current,
+            });
+        }
+        let result = self
+            .baselines
+            .get(&saved.id)
+            .map(|recorded| compare(recorded, response, &collection.baseline_rules));
+        let (name, passed) = match &result {
+            Some(result) => (result.summary(), result.is_match()),
+            None => ("baseline: none recorded for this request".to_owned(), false),
+        };
+        if !passed {
+            outcome.passed = false;
+        }
+        outcome.tests.push(TestOutcome { name, passed });
+        Some(BaselineStep { result, current })
     }
 }
 
@@ -440,6 +509,57 @@ mod tests {
         assert_eq!(batch.env.variables["code"], "401");
         assert!(!third.outcome.passed);
         assert_eq!(third.outcome.tests[0].name, "status equals 500 (got 200)");
+    }
+
+    #[test]
+    fn a_recording_run_takes_snapshots_and_a_checking_run_compares_with_them() {
+        let collection = Collection::new("c".into());
+        let same = saved(&collection, "same", "a");
+        let changed = saved(&collection, "changed", "b");
+        let unrecorded = saved(&collection, "unrecorded", "c");
+        let runner = Runner::with_clock(Echo, Still::default(), SendOptions::default());
+        let host = FakeHost::default();
+
+        let mut recording = Batch::new(env());
+        recording.baseline = BaselineMode::Record;
+        for request in [&same, &changed] {
+            let step = block_on(recording.run_step(&runner, &host, &collection, &[], request));
+            assert!(step.outcome.passed);
+            assert!(step.outcome.tests.is_empty());
+            assert!(step.baseline.unwrap().result.is_none());
+        }
+        assert_eq!(recording.recorded.len(), 2);
+
+        let mut checking = Batch::new(env());
+        checking.baseline = BaselineMode::Check;
+        checking.baselines = recording
+            .recorded
+            .iter()
+            .map(|snapshot| (snapshot.request_id.clone(), snapshot.clone()))
+            .collect();
+        let mut drifted = changed.clone();
+        drifted.headers[0].value = "z".into();
+
+        let kept = block_on(checking.run_step(&runner, &host, &collection, &[], &same));
+        let moved = block_on(checking.run_step(&runner, &host, &collection, &[], &drifted));
+        let none = block_on(checking.run_step(&runner, &host, &collection, &[], &unrecorded));
+
+        assert!(kept.outcome.passed);
+        assert_eq!(
+            kept.outcome.tests[0].name,
+            "baseline: matches the recorded response"
+        );
+        assert!(!moved.outcome.passed);
+        assert_eq!(
+            moved.outcome.tests[0].name,
+            "baseline: body changed (+1 -1 lines)"
+        );
+        assert!(!moved.baseline.unwrap().result.unwrap().is_match());
+        assert!(!none.outcome.passed);
+        assert_eq!(
+            none.outcome.tests[0].name,
+            "baseline: none recorded for this request"
+        );
     }
 
     fn plan(names: &[&str]) -> Plan {

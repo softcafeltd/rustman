@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-06
-Overall: 3 / 34 phases done (TA1, TA2, TA3)
-Next: TA4.
+Overall: 4 / 34 phases done (TA1, TA2, TA3, TA4)
+Next: TA5.
 
 ## Progress dashboard
 
@@ -22,7 +22,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | TA1 | Flow control in scripts: `setNextRequest`, `skipRequest` | DONE | FL1 | G1 |
 | TA2 | `pm.sendRequest` | DONE | none | G1 |
 | TA3 | JSON Schema and OpenAPI contract checks | DONE | MK4 | G1, G2 |
-| TA4 | Snapshot baselines and regression diff | NOT STARTED | none | G1, G3 |
+| TA4 | Snapshot baselines and regression diff | DONE | none | G1, G3 |
 | TA5 | Reports: JUnit, HTML, JSON to file | NOT STARTED | PF4, FL3 | G1 |
 | TA6 | Runner robustness: retries, rerun failed, saved run results | NOT STARTED | none | G1, G3 |
 
@@ -148,7 +148,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
 | 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | AGREED (2026-12-06), implemented in TA3 |
-| 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | PROPOSED |
+| 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | AGREED (2026-12-06), implemented in TA4 |
 | 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect/TLS as `None` | No fork of reqwest; honest about pooling | PROPOSED |
 | 13 | Load engine uses a fixed log-bucket histogram in core (no dep), 1 % relative error | Small, deterministic, testable | PROPOSED |
 | 14 | Keyring unavailable (headless Linux without Secret Service): secrets stay plaintext, a persistent warning shows, setting "Require vault" refuses to start instead | Never lose data; user chooses strictness | PROPOSED |
@@ -249,24 +249,24 @@ Exit criteria:
 
 ## Phase TA4: Snapshot baselines and regression diff
 
-Status: NOT STARTED · Blocks: none · Depends on: G1, G3 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: G1, G3 · Est: 3 days
 
 ### 1. Backend architecture
-- [ ] TA4.1 `core::baseline`: `Snapshot { request_id, status, headers: kept subset, body_normalized, content_type }`; normalization: JSON pretty with sorted keys, values at ignore JSONPaths replaced by `"<ignored>"` (reuse `crates/rustman-core/src/json_path.rs`).
-- [ ] TA4.2 `Collection.baseline_rules { ignore_paths: Vec<String>, ignore_headers: Vec<String>, compare_headers: bool }` (`skip_serializing_if` default, G3).
-- [ ] TA4.3 `compare(snapshot, response, rules) -> BaselineResult { status_changed, header_diffs, body_diff }` reusing `crates/rustman-core/src/diff.rs`; a mismatch is a failed test `baseline`.
-- [ ] TA4.4 CLI: `--baseline record|check` (record overwrites; check fails on mismatch); `--baseline-env` keys baselines by environment.
+- [x] TA4.1 `core::baseline`: `Snapshot { request_id, status, headers: kept subset, body_normalized, content_type }`; normalization: JSON pretty with sorted keys, values at ignore JSONPaths replaced by `"<ignored>"` (reuse `crates/rustman-core/src/json_path.rs`).
+- [x] TA4.2 `Collection.baseline_rules { ignore_paths: Vec<String>, ignore_headers: Vec<String>, compare_headers: bool }` (`skip_serializing_if` default, G3).
+- [x] TA4.3 `compare(snapshot, response, rules) -> BaselineResult { status_changed, header_diffs, body_diff }` reusing `crates/rustman-core/src/diff.rs`; a mismatch is a failed test `baseline`.
+- [x] TA4.4 CLI: `--baseline record|check` (record overwrites; check fails on mismatch); `--baseline-env` keys baselines by environment.
 
 ### 2. Database schema and migrations
-- [ ] TA4.5 Migration 10 `baselines`: `request_id TEXT, env_id TEXT NOT NULL DEFAULT '', recorded_at INTEGER, snapshot_json TEXT, PRIMARY KEY(request_id, env_id)`, FK to requests ON DELETE CASCADE. Never in git (decision 11).
+- [x] TA4.5 Migration 10 `baselines`: `request_id TEXT, env_id TEXT NOT NULL DEFAULT '', recorded_at INTEGER, snapshot_json TEXT, PRIMARY KEY(request_id, env_id)`, FK to requests ON DELETE CASCADE. Never in git (decision 11).
 
 ### 3. Frontend integration
-- [ ] TA4.6 Runner toolbar: "Record baseline" / "Compare with baseline"; row badge `=` or `≠`; detail pane shows the diff with the existing diff view (`src/ui/response/diff.rs`); "Accept new" per row updates the baseline.
-- [ ] TA4.7 Collection settings: ignore paths and headers editor.
+- [x] TA4.6 Runner toolbar: "Record baseline" / "Compare with baseline"; row badge `=` or `≠`; detail pane shows the diff with the existing diff view (`src/ui/response/diff.rs`); "Accept new" per row updates the baseline.
+- [x] TA4.7 Ignore paths and headers editor, plus a compare-headers switch. It sits in the runner, under the options, while a baseline mode is on, not in a separate collection settings dialog; edits save to the collection at once.
 
 Exit criteria:
-- [ ] Record then check with an unchanged server passes; a changed field fails; an ignored field changing passes.
-- [ ] Golden fixture for a collection with `baseline_rules` reviewed (G3).
+- [x] Record then check with an unchanged server passes; a changed field fails; an ignored field changing passes (`core::baseline` tests, `batch` test, `cli` tests, app runner test).
+- [x] Golden fixture for a collection with `baseline_rules` reviewed (G3): the testkit collection carries rules, so `native_export`, `native_export_all`, `git_working_tree/col-storefront`, `db_rows` and `db_schema` changed; old `db_rows` and `db_schema` kept as `legacy/*_2026_12_ta4.json`.
 
 ## Phase TA5: Reports
 
@@ -727,7 +727,8 @@ Exit criteria:
 |---|---|---|---|
 | 2026-12-05 | TA1 | `4d70d5b` | Flow control landed. The commit also holds `cargo fmt` changes to unrelated files in `rustman-core` (`diff.rs`, `domain/environment.rs`, `domain/passthrough.rs`, `domain/variable.rs`, `dynamic.rs`, `example.rs`, `url.rs`, `lib.rs`) and `rustman-js` (`native.rs`, `tests/pm.rs`); formatting only. |
 | 2026-12-06 | TA2 | this commit | `pm.sendRequest` landed. |
-| 2026-12-06 | TA3 | this commit | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
+| 2026-12-06 | TA3 | d9b225e | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
+| 2026-12-06 | TA4 | this commit | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
 
 ## Known issues
 

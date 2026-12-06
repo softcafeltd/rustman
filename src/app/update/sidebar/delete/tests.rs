@@ -22,6 +22,7 @@ fn send(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
 fn workspace(state: &mut AppState) -> (String, String) {
     let db = &state.db();
     let acme = Collection {
+        baseline_rules: Default::default(),
         id: "acme".into(),
         name: "Acme API".into(),
         created_at: 0,

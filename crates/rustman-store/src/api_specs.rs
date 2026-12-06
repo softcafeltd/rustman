@@ -81,6 +81,7 @@ mod tests {
         crate::collections::insert(
             conn,
             &Collection {
+                baseline_rules: Default::default(),
                 id: id.into(),
                 name: id.into(),
                 created_at: 0,

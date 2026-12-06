@@ -257,6 +257,7 @@ fn snapshot_of(req: &SavedRequest) -> TabSnapshot {
 fn make_synthetic(dir: &Path) -> String {
     let conn = storage::open(dir).unwrap();
     let col = Collection {
+        baseline_rules: Default::default(),
         id: "synthetic".to_owned(),
         name: "Synthetic".to_owned(),
         created_at: 1,

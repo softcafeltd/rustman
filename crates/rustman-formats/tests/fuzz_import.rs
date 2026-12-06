@@ -980,6 +980,7 @@ fn random_request(rng: &mut Rng, i: usize) -> SavedRequest {
 
 fn random_collection(rng: &mut Rng) -> ImportedCollection {
     let collection = Collection {
+        baseline_rules: Default::default(),
         id: "col".into(),
         name: plain(rng),
         created_at: 1,

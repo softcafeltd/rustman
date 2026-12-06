@@ -10,6 +10,7 @@ use rustman_testkit::TempDir;
 
 fn collection(id: &str) -> Collection {
     Collection {
+        baseline_rules: Default::default(),
         id: id.into(),
         name: id.into(),
         created_at: 0,

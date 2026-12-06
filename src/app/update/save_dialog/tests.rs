@@ -10,6 +10,7 @@ fn app() -> (AppState, TempDir) {
     let mut state = crate::app::boot::load(dir.path().to_path_buf());
     for id in ["api", "other"] {
         let collection = Collection {
+            baseline_rules: Default::default(),
             id: id.into(),
             name: id.into(),
             created_at: 0,

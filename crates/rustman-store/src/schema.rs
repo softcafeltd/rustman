@@ -20,6 +20,7 @@ const MIGRATIONS: &[Migration] = &[
     global_variables,
     environment_variable_flags,
     api_specs,
+    baselines,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -195,6 +196,26 @@ fn api_specs(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              imported_at INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS api_specs_by_collection ON api_specs (collection_id);",
+    )
+}
+
+/// The responses a collection's requests are compared with, one per request
+/// and environment, and the rules for what to leave out of the comparison.
+fn baselines(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(
+        tx,
+        "collections",
+        "baseline_rules_json",
+        "TEXT NOT NULL DEFAULT '{}'",
+    )?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS baselines (
+             request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+             env_id TEXT NOT NULL DEFAULT '',
+             recorded_at INTEGER NOT NULL,
+             snapshot_json TEXT NOT NULL,
+             PRIMARY KEY (request_id, env_id)
+         );",
     )
 }
 

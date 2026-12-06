@@ -6,7 +6,8 @@
       "created_at": 1785000000000,
       "variables_json": "[]",
       "passthrough_json": "{}",
-      "auth_json": "{\"active\":\"None\",\"basic\":{\"user\":\"\",\"pass\":\"\"},\"bearer\":{\"token\":\"\"},\"api_key\":{\"name\":\"\",\"value\":\"\",\"location\":\"Header\"},\"cookie\":{\"cookies\":\"\"},\"jwt\":{\"secret\":\"\",\"subject\":\"\"},\"oauth2\":{\"grant\":\"Manual\",\"access_token\":\"\",\"header_prefix\":\"Bearer\",\"token_url\":\"\",\"client_id\":\"\",\"client_secret\":\"\",\"scope\":\"\",\"username\":\"\",\"password\":\"\"}}"
+      "auth_json": "{\"active\":\"None\",\"basic\":{\"user\":\"\",\"pass\":\"\"},\"bearer\":{\"token\":\"\"},\"api_key\":{\"name\":\"\",\"value\":\"\",\"location\":\"Header\"},\"cookie\":{\"cookies\":\"\"},\"jwt\":{\"secret\":\"\",\"subject\":\"\"},\"oauth2\":{\"grant\":\"Manual\",\"access_token\":\"\",\"header_prefix\":\"Bearer\",\"token_url\":\"\",\"client_id\":\"\",\"client_secret\":\"\",\"scope\":\"\",\"username\":\"\",\"password\":\"\"}}",
+      "baseline_rules_json": "{\"ignore_paths\":[\"$.id\",\"$.items[*].updatedAt\"],\"ignore_headers\":[\"x-trace-id\"],\"compare_headers\":true}"
     }
   ],
   "groups": [

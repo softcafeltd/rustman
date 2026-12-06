@@ -14,6 +14,7 @@ fn app() -> (AppState, TempDir) {
     let mut state = crate::app::boot::load(dir.path().to_path_buf());
     for (cid, ids) in [("a", vec!["r1", "r2"]), ("b", vec!["r3"])] {
         let collection = Collection {
+            baseline_rules: Default::default(),
             id: cid.into(),
             name: cid.into(),
             created_at: 0,
@@ -365,6 +366,7 @@ fn bench_tree_view() {
     for c in 0..10 {
         let cid = format!("c{c}");
         state.collections.push(Collection {
+            baseline_rules: Default::default(),
             id: cid.clone(),
             name: format!("Collection {c}"),
             created_at: 0,

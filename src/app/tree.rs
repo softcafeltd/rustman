@@ -500,6 +500,7 @@ mod drop_tests {
 
     fn col(id: &str) -> Collection {
         Collection {
+            baseline_rules: Default::default(),
             id: id.to_owned(),
             name: id.to_owned(),
             created_at: 0,

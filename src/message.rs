@@ -64,6 +64,8 @@ pub struct RunChanges {
     pub collection_vars: Option<Vec<crate::domain::variable::Variable>>,
     /// Why the run ended early on a script's word, or the guard's.
     pub note: Option<String>,
+    /// What a recording run took.
+    pub recorded: Vec<rustman_core::baseline::Snapshot>,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +106,11 @@ pub enum RunnerMsg {
     DataPick,
     DataLoaded(Result<crate::state::runner::DataFile, String>),
     DataCleared,
+    BaselineChosen(rustman_core::batch::BaselineMode),
+    BaselineAccepted(usize),
+    IgnorePathsChanged(String),
+    IgnoreHeadersChanged(String),
+    CompareHeadersToggled,
 }
 
 #[derive(Debug, Clone)]

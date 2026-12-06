@@ -158,6 +158,7 @@ mod tests {
         for c in 0..10 {
             let cid = format!("c{c}");
             state.collections.push(Collection {
+                baseline_rules: Default::default(),
                 id: cid.clone(),
                 name: format!("Collection {c}"),
                 created_at: 0,

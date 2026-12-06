@@ -1,4 +1,5 @@
 use rusqlite::{Connection, params};
+use rustman_core::baseline::BaselineRules;
 use rustman_core::domain::collection::Collection;
 use rustman_core::domain::model::AuthSettings;
 use rustman_core::domain::passthrough::Passthrough;
@@ -9,13 +10,14 @@ use crate::groups;
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<Collection>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, created_at, variables_json, passthrough_json, auth_json \
+        "SELECT id, name, created_at, variables_json, passthrough_json, auth_json, baseline_rules_json \
          FROM collections ORDER BY created_at ASC",
     )?;
     let rows = stmt.query_map([], |r| {
         let variables_json: String = r.get(3)?;
         let passthrough_json: String = r.get(4)?;
         let auth_json: String = r.get(5)?;
+        let baseline_rules_json: String = r.get(6)?;
         Ok(Collection {
             id: r.get(0)?,
             name: r.get(1)?,
@@ -23,6 +25,7 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<Collection>, DbError> {
             variables: serde_json::from_str(&variables_json).unwrap_or_default(),
             auth: serde_json::from_str(&auth_json).unwrap_or_default(),
             passthrough: serde_json::from_str(&passthrough_json).unwrap_or_default(),
+            baseline_rules: serde_json::from_str(&baseline_rules_json).unwrap_or_default(),
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -36,21 +39,26 @@ fn variables_json(variables: &[Variable]) -> Result<String, DbError> {
     Ok(serde_json::to_string(variables)?)
 }
 
+fn baseline_rules_json(rules: &BaselineRules) -> Result<String, DbError> {
+    Ok(serde_json::to_string(rules)?)
+}
+
 fn passthrough_json(passthrough: &Passthrough) -> Result<String, DbError> {
     Ok(serde_json::to_string(passthrough)?)
 }
 
 pub(crate) fn insert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json, auth_json) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json, auth_json, baseline_rules_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             c.id,
             c.name,
             c.created_at,
             variables_json(&c.variables)?,
             passthrough_json(&c.passthrough)?,
-            auth_json(&c.auth)?
+            auth_json(&c.auth)?,
+            baseline_rules_json(&c.baseline_rules)?
         ],
     )?;
     Ok(())
@@ -60,18 +68,19 @@ pub(crate) fn insert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
 /// variables and auth.
 pub(crate) fn upsert(conn: &Connection, c: &Collection) -> Result<(), DbError> {
     conn.execute(
-        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json, auth_json) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+        "INSERT INTO collections (id, name, created_at, variables_json, passthrough_json, auth_json, baseline_rules_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, \
          variables_json = excluded.variables_json, passthrough_json = excluded.passthrough_json, \
-         auth_json = excluded.auth_json",
+         auth_json = excluded.auth_json, baseline_rules_json = excluded.baseline_rules_json",
         params![
             c.id,
             c.name,
             c.created_at,
             variables_json(&c.variables)?,
             passthrough_json(&c.passthrough)?,
-            auth_json(&c.auth)?
+            auth_json(&c.auth)?,
+            baseline_rules_json(&c.baseline_rules)?
         ],
     )?;
     Ok(())

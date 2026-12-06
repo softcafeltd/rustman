@@ -99,6 +99,7 @@ mod tests {
 
     fn collection(state: &mut AppState, id: &str) {
         state.collections.push(Collection {
+            baseline_rules: Default::default(),
             id: id.into(),
             name: id.into(),
             created_at: 0,

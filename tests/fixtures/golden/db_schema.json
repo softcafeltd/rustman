@@ -43,6 +43,36 @@
       "primary_key": false
     }
   ],
+  "baselines": [
+    {
+      "name": "request_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "env_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": true
+    },
+    {
+      "name": "recorded_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "snapshot_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
   "collections": [
     {
       "name": "id",
@@ -84,6 +114,13 @@
       "type": "TEXT",
       "not_null": true,
       "default": "''",
+      "primary_key": false
+    },
+    {
+      "name": "baseline_rules_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
       "primary_key": false
     }
   ],

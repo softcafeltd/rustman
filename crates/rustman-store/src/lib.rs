@@ -9,6 +9,7 @@
 //! whole or not at all.
 
 mod api_specs;
+mod baselines;
 mod collections;
 mod data_dir;
 mod environments;

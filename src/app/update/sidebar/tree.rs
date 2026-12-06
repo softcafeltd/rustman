@@ -184,6 +184,7 @@ pub(super) const NEW_FOLDER: &str = "New Folder";
 /// Adds a collection and returns its id.
 pub(in crate::app::update) fn new_collection(state: &mut AppState, name: &str) -> String {
     let collection = Collection {
+        baseline_rules: Default::default(),
         id: uuid::Uuid::new_v4().to_string(),
         name: name.to_owned(),
         created_at: chrono::Utc::now().timestamp_millis(),

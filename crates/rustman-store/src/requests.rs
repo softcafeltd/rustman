@@ -52,8 +52,10 @@ fn request_row(r: &Row<'_>) -> rusqlite::Result<Option<SavedRequest>> {
 pub(crate) fn upsert(conn: &Connection, req: &SavedRequest) -> Result<(), DbError> {
     let data = serde_json::to_string(req)?;
     conn.execute(
-        "INSERT OR REPLACE INTO requests (id, collection_id, group_id, sort_order, data) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO requests (id, collection_id, group_id, sort_order, data) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(id) DO UPDATE SET collection_id = excluded.collection_id, \
+         group_id = excluded.group_id, sort_order = excluded.sort_order, data = excluded.data",
         params![
             req.id,
             req.collection_id,

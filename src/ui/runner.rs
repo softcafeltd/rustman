@@ -6,6 +6,9 @@ use std::fmt;
 use iced::widget::{Space, button, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Background, Border, Element, Length, Padding};
 
+use rustman_core::batch::BaselineMode;
+use rustman_core::diff::Change;
+
 use crate::app::AppState;
 use crate::message::{Message, RunnerMsg};
 use crate::state::runner::{RunItem, RunPhase, RunResult, RunnerState};
@@ -27,6 +30,9 @@ const LIST_WIDTH: f32 = 380.0;
 const SMALL_FIELD: f32 = 90.0;
 const FILTER_FIELD: f32 = 180.0;
 const ENV_PICKER: f32 = 180.0;
+const BASELINE_PICKER: f32 = 190.0;
+const RULE_FIELD: f32 = 230.0;
+const DIFF_LINES_SHOWN: usize = 120;
 
 fn send(msg: RunnerMsg) -> Message {
     Message::Runner(msg)
@@ -45,6 +51,25 @@ impl fmt::Display for EnvChoice {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BaselineChoice(BaselineMode);
+
+impl fmt::Display for BaselineChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            BaselineMode::Off => "Off",
+            BaselineMode::Record => "Record responses",
+            BaselineMode::Check => "Compare with recorded",
+        })
+    }
+}
+
+const BASELINE_CHOICES: [BaselineChoice; 3] = [
+    BaselineChoice(BaselineMode::Off),
+    BaselineChoice(BaselineMode::Record),
+    BaselineChoice(BaselineMode::Check),
+];
+
 pub fn view(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
     let Some(runner) = &state.runner else {
@@ -61,6 +86,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         column![
             head,
             options_bar(state, runner, t),
+            baseline_rules_bar(state, runner, t),
             actions_bar(runner, t),
             row![list(runner, t), detail(runner, t)].spacing(SPACE_LG).height(Length::Fill),
         ]
@@ -102,6 +128,15 @@ fn options_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tok
         .padding([5, 10])
         .style(styles::pick_list)
         .width(ENV_PICKER);
+    let baseline = pick_list(
+        BASELINE_CHOICES,
+        Some(BaselineChoice(runner.options.baseline)),
+        |c: BaselineChoice| send(RunnerMsg::BaselineChosen(c.0)),
+    )
+    .text_size(TEXT_SM)
+    .padding([5, 10])
+    .style(styles::pick_list)
+    .width(BASELINE_PICKER);
     let field_style = move |_: &iced::Theme, s| field::field_on(t, s, Surface::Raised);
     let delay = text_input("0", &runner.options.delay_text)
         .on_input_maybe(editable.then_some(|v| send(RunnerMsg::DelayChanged(v))))
@@ -130,11 +165,46 @@ fn options_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tok
     };
     row![
         labelled(t, "Environment", environment),
+        labelled(t, "Baseline", baseline),
         labelled(t, "Data file (CSV or JSON)", data),
         labelled(t, "Delay (ms)", delay),
         labelled(t, "Only", filter),
         labelled(t, "Stop at first failure", switch(t, runner.options.stop_on_failure, send(RunnerMsg::StopOnFailureToggled))),
         labelled(t, "Keep variable changes", switch(t, runner.options.keep_changes, send(RunnerMsg::KeepChangesToggled))),
+    ]
+    .spacing(SPACE_XL)
+    .align_y(Alignment::Center)
+    .wrap()
+    .into()
+}
+
+fn baseline_rules_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message> {
+    if runner.options.baseline == BaselineMode::Off {
+        return Space::new().into();
+    }
+    let editable = !runner.is_running();
+    let field_style = move |_: &iced::Theme, s| field::field_on(t, s, Surface::Raised);
+    let paths = text_input("$.id, $.items[*].createdAt", &runner.ignore_paths_text)
+        .on_input_maybe(editable.then_some(|v| send(RunnerMsg::IgnorePathsChanged(v))))
+        .size(TEXT_SM)
+        .padding([SPACE_XS + 1.0, SPACE_MD])
+        .width(RULE_FIELD)
+        .style(field_style);
+    let headers = text_input("x-trace-id, etag", &runner.ignore_headers_text)
+        .on_input_maybe(editable.then_some(|v| send(RunnerMsg::IgnoreHeadersChanged(v))))
+        .size(TEXT_SM)
+        .padding([SPACE_XS + 1.0, SPACE_MD])
+        .width(RULE_FIELD)
+        .style(field_style);
+    let compare_headers = state
+        .collections
+        .iter()
+        .find(|c| c.id == runner.collection_id)
+        .is_some_and(|c| c.baseline_rules.compare_headers);
+    row![
+        labelled(t, "Ignore body paths", paths),
+        labelled(t, "Ignore headers", headers),
+        labelled(t, "Compare headers", switch(t, compare_headers, send(RunnerMsg::CompareHeadersToggled))),
     ]
     .spacing(SPACE_XL)
     .align_y(Alignment::Center)
@@ -193,10 +263,29 @@ fn status_color(t: &Tokens, result: Option<&RunResult>, running: bool) -> iced::
     }
 }
 
+fn baseline_color(t: &Tokens, item: &RunItem) -> iced::Color {
+    match item.result.as_ref().and_then(|r| r.baseline.as_ref()).map(|step| &step.result) {
+        Some(Some(result)) if result.is_match() => t.status.success,
+        Some(Some(_) | None) if baseline_badge(item) == "≠" => t.status.error,
+        _ => t.text_muted,
+    }
+}
+
 fn item_name(item: &RunItem) -> String {
     match item.iteration {
         Some(row) => format!("#{} {}", row + 1, item.name),
         None => item.name.clone(),
+    }
+}
+
+fn baseline_badge(item: &RunItem) -> &'static str {
+    match item.result.as_ref().and_then(|r| r.baseline.as_ref()) {
+        Some(step) => match &step.result {
+            Some(result) if result.is_match() => "=",
+            Some(_) => "≠",
+            None => "·",
+        },
+        None => "",
     }
 }
 
@@ -229,6 +318,7 @@ fn list<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message>
             container(text(status_label(item)).size(TEXT_SM).font(MONO).color(color)).width(36),
             text(item.method).size(TEXT_CAPTION).font(MONO).color(t.text_muted).width(52),
             text(item_name(item)).size(TEXT_SM).color(t.text).width(Length::Fill),
+            text(baseline_badge(item)).size(TEXT_SM).font(MONO).color(baseline_color(t, item)),
             text(meta).size(TEXT_CAPTION).color(t.text_muted),
         ]
         .spacing(SPACE_XS)
@@ -261,6 +351,43 @@ fn block<'a>(t: &'static Tokens, heading: &'static str, body: Element<'a, Messag
 
 fn mono<'a>(t: &'static Tokens, s: impl text::IntoFragment<'a>) -> Element<'a, Message> {
     text(s).size(TEXT_SM).line_height(line(LINE_MD)).font(MONO).color(t.text).into()
+}
+
+fn baseline_block<'a>(t: &'static Tokens, index: usize, result: &'a RunResult) -> Option<Element<'a, Message>> {
+    let step = result.baseline.as_ref()?;
+    let Some(found) = &step.result else {
+        return Some(block(t, "Baseline", text("Recorded as the baseline for this request.").size(TEXT_SM).color(t.text).into()));
+    };
+    if found.is_match() {
+        return Some(block(t, "Baseline", text("Matches the recorded response.").size(TEXT_SM).color(t.status.success).into()));
+    }
+    let mut body = column![text(found.summary()).size(TEXT_SM).color(t.status.error)].spacing(SPACE_XS);
+    for diff in &found.header_diffs {
+        let was = diff.expected.as_deref().unwrap_or("(missing)");
+        let now = diff.actual.as_deref().unwrap_or("(missing)");
+        body = body.push(mono(t, format!("{}: {was} -> {now}", diff.name)));
+    }
+    if let Some(diff) = &found.body_diff {
+        let mut lines = column![].spacing(0);
+        let changed = diff.lines.iter().filter(|l| l.change != Change::Equal);
+        for line in changed.take(DIFF_LINES_SHOWN) {
+            let (mark, color) = match line.change {
+                Change::Insert => ('+', t.status.success),
+                _ => ('-', t.status.error),
+            };
+            lines = lines.push(text(format!("{mark} {}", line.text)).size(TEXT_SM).font(MONO).color(color));
+        }
+        let hidden = diff.added + diff.removed;
+        if hidden > DIFF_LINES_SHOWN {
+            lines = lines.push(text(format!("… {} more changed lines", hidden - DIFF_LINES_SHOWN)).size(TEXT_SM).color(t.text_muted));
+        }
+        body = body.push(lines);
+    }
+    body = body.push(
+        button_on(t, Surface::Raised, "Accept this response as the baseline", Variant::Secondary, Size::Regular)
+            .on_press(send(RunnerMsg::BaselineAccepted(index))),
+    );
+    Some(block(t, "Baseline", body.into()))
 }
 
 fn detail<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message> {
@@ -301,6 +428,11 @@ fn detail<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Messag
             );
         }
         content = content.push(block(t, "Tests", tests.into()));
+    }
+    if let Some(selected) = runner.selected
+        && let Some(section) = baseline_block(t, selected, result)
+    {
+        content = content.push(section);
     }
     if !result.logs.is_empty() {
         content = content.push(block(t, "Console", mono(t, result.logs.join("\n"))));

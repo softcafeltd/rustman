@@ -8,7 +8,7 @@ mod source;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use rustman_core::batch::{Batch, Plan};
+use rustman_core::batch::{BaselineMode, Batch, Plan};
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::group::{Group, ImportedCollection};
 use rustman_core::iteration::{self, Iteration, Row};
@@ -174,6 +174,8 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     let mut batch = Batch::new(loaded.env);
     batch.fetch = fetch;
     batch.contracts = loaded.contracts;
+    batch.baseline = options.baseline;
+    batch.baselines = loaded.baselines;
     batch.globals = loaded.globals;
     batch.global_scripts = loaded.global;
     let mut out = io::stdout().lock();
@@ -217,5 +219,12 @@ fn run(options: &RunOptions) -> Result<usize, String> {
     }
     .map_err(output_error)?;
     out.flush().map_err(output_error)?;
+    if options.baseline == BaselineMode::Record {
+        let count = source::record_baselines(options, &loaded.baseline_env_id, batch.recorded)?;
+        eprintln!(
+            "rustman-cli: recorded {count} baseline{}",
+            if count == 1 { "" } else { "s" }
+        );
+    }
     Ok(report::failures(&outcomes))
 }

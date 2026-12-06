@@ -8,6 +8,7 @@ use super::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
 };
 use super::variable::Variable;
+use crate::baseline::BaselineRules;
 use crate::checks::Checks;
 use crate::example::SavedExample;
 
@@ -33,6 +34,8 @@ pub struct Collection {
     /// Rustman models, written back on export.
     #[serde(default, skip_serializing_if = "Passthrough::is_empty")]
     pub passthrough: Passthrough,
+    #[serde(default, skip_serializing_if = "BaselineRules::is_default")]
+    pub baseline_rules: BaselineRules,
 }
 
 /// Whether `id` may identify a collection. Ids name files in git
@@ -56,6 +59,7 @@ impl Collection {
             variables: Vec::new(),
             auth: AuthSettings::default(),
             passthrough: Passthrough::default(),
+            baseline_rules: BaselineRules::default(),
         }
     }
 }

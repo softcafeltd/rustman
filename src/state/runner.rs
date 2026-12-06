@@ -22,6 +22,9 @@ pub struct RunnerState {
     pub cancel: Option<CancellationToken>,
     /// Set when a script stopped the run, or the loop guard did.
     pub note: Option<String>,
+    /// The collection's ignore paths and headers as typed, comma separated.
+    pub ignore_paths_text: String,
+    pub ignore_headers_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,7 @@ pub struct RunOptions {
     pub env_id: Option<String>,
     /// Runs the requests once per row of this file.
     pub data: Option<DataFile>,
+    pub baseline: rustman_core::batch::BaselineMode,
 }
 
 /// A CSV or JSON data file, read.
@@ -83,6 +87,7 @@ pub struct RunResult {
     pub body: String,
     pub body_cut: bool,
     pub logs: Vec<String>,
+    pub baseline: Option<rustman_core::batch::BaselineStep>,
 }
 
 impl RunnerState {

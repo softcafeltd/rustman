@@ -64,6 +64,7 @@ fn full_session() -> Session {
 fn collections_round_trip_in_creation_order() {
     let (_dir, conn) = db();
     let newer = Collection {
+        baseline_rules: Default::default(),
         id: "b".into(),
         name: "Newer".into(),
         created_at: 20,
@@ -72,6 +73,7 @@ fn collections_round_trip_in_creation_order() {
         passthrough: Default::default(),
     };
     let older = Collection {
+        baseline_rules: Default::default(),
         id: "a".into(),
         name: "Older".into(),
         created_at: 10,
@@ -134,6 +136,26 @@ fn collection_variables_are_saved_and_replaced() {
     assert_eq!(
         store.load_workspace().unwrap().collections[0].variables,
         collection.variables
+    );
+}
+
+#[test]
+fn baseline_rules_are_saved_with_the_collection() {
+    let mut collection = Collection::new("Rules".into());
+    collection.baseline_rules = rustman_core::baseline::BaselineRules {
+        ignore_paths: vec!["$.id".into(), "$.items[*].at".into()],
+        ignore_headers: vec!["x-trace".into()],
+        compare_headers: true,
+    };
+    let mut store = SqliteStore::open_in_memory().unwrap();
+
+    store
+        .apply(&[Change::PutCollection(collection.clone())])
+        .unwrap();
+
+    assert_eq!(
+        store.load_workspace().unwrap().collections[0].baseline_rules,
+        collection.baseline_rules
     );
 }
 

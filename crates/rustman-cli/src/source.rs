@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use rustman_core::baseline::{Snapshot, StoredBaseline};
+use rustman_core::batch::BaselineMode;
 use rustman_core::contract::ContractHandle;
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::ImportedCollection;
 use rustman_core::domain::model::Scripts;
-use rustman_core::store::{SessionStore, Workspace, WorkspaceStore};
+use rustman_core::store::{Change, SessionStore, Workspace, WorkspaceStore};
 use rustman_formats::import::import_collection;
 use rustman_store::SqliteStore;
 use serde::Deserialize;
@@ -26,6 +28,10 @@ pub(crate) struct Loaded {
     /// The API contract to check each collection's responses against, by
     /// collection id.
     pub(crate) contracts: HashMap<String, ContractHandle>,
+    /// The recorded responses of the run's environment, by request id.
+    pub(crate) baselines: HashMap<String, Snapshot>,
+    /// Which environment's baselines these are; empty for all of them.
+    pub(crate) baseline_env_id: String,
 }
 
 pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
@@ -55,13 +61,69 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
     };
     env.variables.extend(options.vars.iter().cloned());
     let contracts = contracts(options, workspace, &collections)?;
+    let baseline_env_id = if options.baseline_env && options.env.is_some() {
+        env.id.clone()
+    } else {
+        String::new()
+    };
+    let baselines = baselines(options, workspace, from_file, &baseline_env_id)?;
     Ok(Loaded {
         contracts,
+        baselines,
+        baseline_env_id,
         collections,
         global,
         env,
         globals: workspace.map(|ws| ws.globals.clone()).unwrap_or_default(),
     })
+}
+
+fn baselines(
+    options: &RunOptions,
+    workspace: Option<&Workspace>,
+    from_file: bool,
+    env_id: &str,
+) -> Result<HashMap<String, Snapshot>, String> {
+    if options.baseline == BaselineMode::Off {
+        return Ok(HashMap::new());
+    }
+    let Some(workspace) = workspace.filter(|_| !from_file) else {
+        return Err(
+            "--baseline needs a collection saved in the app: baselines are kept with the saved requests"
+                .to_owned(),
+        );
+    };
+    Ok(workspace
+        .baselines
+        .iter()
+        .filter(|stored| stored.env_id == env_id)
+        .map(|stored| (stored.snapshot.request_id.clone(), stored.snapshot.clone()))
+        .collect())
+}
+
+pub(crate) fn record_baselines(
+    options: &RunOptions,
+    env_id: &str,
+    snapshots: Vec<Snapshot>,
+) -> Result<usize, String> {
+    let data = rustman_store::open_app_data(&data_dir(options)).map_err(|e| e.to_string())?;
+    if let Some(why) = data.read_only {
+        return Err(format!("the baselines were not saved: {why}"));
+    }
+    let recorded_at = rustman_core::time::now_millis();
+    let count = snapshots.len();
+    let stored: Vec<StoredBaseline> = snapshots
+        .into_iter()
+        .map(|snapshot| StoredBaseline {
+            env_id: env_id.to_owned(),
+            recorded_at,
+            snapshot,
+        })
+        .collect();
+    SqliteStore::from_connection(data.conn)
+        .apply(&[Change::PutBaselines(stored)])
+        .map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 /// `--spec` for every collection, else the specs saved with the collections

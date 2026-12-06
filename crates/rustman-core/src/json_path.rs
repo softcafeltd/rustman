@@ -361,6 +361,46 @@ impl JsonPath {
         Some(out)
     }
 
+    pub fn replace_all(&self, root: &mut Value, with: &Value) -> usize {
+        let paths: Vec<String> = self
+            .select(root)
+            .items
+            .into_iter()
+            .map(|item| item.path)
+            .collect();
+        let mut replaced = 0;
+        for path in paths {
+            if path == "$" {
+                *root = with.clone();
+                replaced += 1;
+                continue;
+            }
+            let Ok(exact) = Self::parse(&path) else {
+                continue;
+            };
+            if let Some(slot) = exact.slot(root) {
+                *slot = with.clone();
+                replaced += 1;
+            }
+        }
+        replaced
+    }
+
+    fn slot<'a>(&self, root: &'a mut Value) -> Option<&'a mut Value> {
+        let mut current = root;
+        for segment in &self.0 {
+            current = match (&segment.selector, current) {
+                (Selector::Name(name), Value::Object(map)) => map.get_mut(name)?,
+                (Selector::Index(index), Value::Array(items)) => {
+                    let at = usize::try_from(*index).ok()?;
+                    items.get_mut(at)?
+                }
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+
     pub fn select<'a>(&self, root: &'a Value) -> Selection<'a> {
         let mut truncated = false;
         let mut nodes = vec![Selected {

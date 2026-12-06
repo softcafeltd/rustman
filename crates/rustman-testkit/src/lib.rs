@@ -516,6 +516,11 @@ pub fn sample_collection() -> ImportedCollection {
 
     ImportedCollection {
         collection: Collection {
+            baseline_rules: rustman_core::baseline::BaselineRules {
+                ignore_paths: vec!["$.id".into(), "$.items[*].updatedAt".into()],
+                ignore_headers: vec!["x-trace-id".into()],
+                compare_headers: true,
+            },
             id: COLLECTION_ID.into(),
             name: "Storefront API".into(),
             created_at: 1_785_000_000_000,
@@ -564,6 +569,7 @@ pub fn second_collection() -> ImportedCollection {
     req.collection_id = "col-auth".into();
     ImportedCollection {
         collection: Collection {
+            baseline_rules: Default::default(),
             id: "col-auth".into(),
             name: "Auth service".into(),
             created_at: 1_785_000_100_000,

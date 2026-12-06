@@ -91,6 +91,8 @@ pub struct AppState {
     pub api_specs: Vec<crate::domain::api_spec::ApiSpec>,
     /// Each collection's spec, read and ready to check responses with.
     pub contracts: HashMap<String, rustman_core::contract::ContractHandle>,
+    /// The recorded responses runs compare with, by request and environment id.
+    pub baselines: HashMap<(String, String), rustman_core::baseline::StoredBaseline>,
     pub http_client: OnceCell<reqwest::Client>,
     /// The storage thread; `None` when the database couldn't be opened.
     pub store: Option<store::Store>,

@@ -1,4 +1,6 @@
 use std::path::PathBuf;
+
+use rustman_core::batch::BaselineMode;
 use std::time::Duration;
 
 pub(crate) const USAGE: &str = "\
@@ -27,6 +29,9 @@ Options:
   --strict           Fail a request that sends a {{variable}} nothing defines
   --spec <FILE>      Check every response against this OpenAPI or Swagger file
   --no-contract      Don't check responses against the collection's saved API spec
+  --baseline <MODE>  record: save each response as its baseline; check: fail a request
+                     whose response differs from its baseline (saved collections only)
+  --baseline-env     Keep one baseline per --env environment instead of one for all
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
   -h, --help         Print this help
@@ -66,6 +71,8 @@ pub(crate) struct RunOptions {
     pub(crate) iterations: Option<usize>,
     pub(crate) spec: Option<PathBuf>,
     pub(crate) contract: bool,
+    pub(crate) baseline: BaselineMode,
+    pub(crate) baseline_env: bool,
 }
 
 pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
@@ -101,6 +108,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         iterations: None,
         spec: None,
         contract: true,
+        baseline: BaselineMode::Off,
+        baseline_env: false,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -154,6 +163,16 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--strict" => options.strict = true,
             "--spec" => options.spec = Some(PathBuf::from(value()?)),
             "--no-contract" => options.contract = false,
+            "--baseline" => {
+                options.baseline = match value()?.as_str() {
+                    "record" => BaselineMode::Record,
+                    "check" => BaselineMode::Check,
+                    other => {
+                        return Err(format!("--baseline takes record or check, not '{other}'"));
+                    }
+                }
+            }
+            "--baseline-env" => options.baseline_env = true,
             "--json" => options.json = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option '{flag}'")),
             _ if source.is_none() => source = Some(flag),

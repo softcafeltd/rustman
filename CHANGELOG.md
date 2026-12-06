@@ -8,6 +8,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Added
 
+- Baselines in the collection runner and `rustman-cli run`: **Baseline: Record responses** keeps each response of a saved request (status, content type, body, and optionally headers) per environment, and **Compare with recorded** fails a request whose response differs, showing the changed lines, headers and status, with a `=` or `≠` mark on each row and **Accept this response as the baseline** to take a change in. A collection keeps lists of body paths (`$.id`, `$.items[*].updatedAt`) and headers to leave out of the comparison; `Date`, `Set-Cookie`, `Content-Length`, request ids and credential headers are never compared. Baselines live in the local database only (migration 10) and never go to the git store. CLI: `--baseline record|check` and `--baseline-env`, for collections saved in the app.
 - JSON Schema checks: `pm.response.to.have.jsonSchema(schema)`, `tv4` and `ajv` through `require()`, and a no-code **Body matches JSON Schema** check. Failures name the JSON pointer of each wrong value. Local `$ref` and `$defs` work; a remote `$ref` is one error and nothing is fetched.
 - API specs and contract checks: attach an OpenAPI 3 or Swagger 2 file (JSON or YAML, up to 10 MiB) to a collection from its menu, **API spec…**. Every response to a request of that collection is then checked for a declared path and method, a declared status, the content type and the JSON body schema, as tests named `contract: <reason>` in the app, the collection runner and `rustman-cli run` (`--spec FILE` to give one, `--no-contract` to skip). The spec is stored in the database (migration 9) and in the git store under `specs/`.
 - `pm.sendRequest(request, callback)` in pre-request and test scripts, in the app, the runner and `rustman-cli run`: a URL or a Postman-shaped request with raw, urlencoded or form-data body, the response read like `pm.response`. It uses the app's client (TLS, proxy, cookies), allows 20 calls per script inside the 15 second limit, lists each call in the console and writes nothing to history.
@@ -62,6 +63,7 @@ First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rust
 
 ### Fixed
 
+- Saving a request no longer deletes and re-inserts its database row, which would have removed its recorded baselines.
 - Opening or closing a dialog no longer replays the main window's entrance animations or resets its scroll positions.
 - A form-data body with text fields only was sent URL-encoded. Form data is now always multipart; requests saved before this change keep the encoding they were sent with.
 - Dependency advisories in `zip`, `zstd`, `quinn`, `cookie`, `url` and `libsqlite3-sys` and others, by updating the lockfile and moving to `calamine` 0.39, `rusqlite` 0.41 and `zip` 9.
