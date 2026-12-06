@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 hmac.workspace = true
+jsonschema = { version = "0.64", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

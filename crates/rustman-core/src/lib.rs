@@ -13,6 +13,7 @@ pub mod iteration;
 pub mod json_path;
 pub mod jwt;
 pub mod run;
+pub mod schema;
 pub mod script;
 pub mod script_chain;
 pub mod script_snippets;
