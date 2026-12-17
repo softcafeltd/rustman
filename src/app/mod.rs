@@ -118,6 +118,8 @@ pub struct AppState {
     pub runner: Option<crate::state::runner::RunnerState>,
     pub load: Option<crate::state::load::LoadState>,
     pub find: Option<crate::state::find::FindState>,
+    pub env_compare: Option<crate::state::env_tools::EnvCompare>,
+    pub env_matrix: bool,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
@@ -231,6 +233,8 @@ impl AppState {
             || self.runner.is_some()
             || self.load.is_some()
             || self.find.is_some()
+            || self.env_compare.is_some()
+            || self.env_matrix
     }
 
     /// The timeout requests are sent with: the typed one, or the stock one

@@ -1,6 +1,7 @@
 pub mod animation;
 pub mod command_palette;
 pub mod components;
+pub mod envs;
 pub mod find;
 pub mod format;
 pub mod icons;

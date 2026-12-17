@@ -197,6 +197,8 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         runner: None,
         load: None,
         find: None,
+        env_compare: None,
+        env_matrix: false,
         var_card: None,
         export_dialog_collection: None,
         save_dialog: None,

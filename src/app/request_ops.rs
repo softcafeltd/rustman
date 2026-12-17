@@ -207,7 +207,10 @@ pub(crate) fn finish_pre_request(
     )
 }
 
-fn send_options(timeout: Duration, retry: Option<rustman_core::retry::Retry>) -> SendOptions {
+pub(crate) fn send_options(
+    timeout: Duration,
+    retry: Option<rustman_core::retry::Retry>,
+) -> SendOptions {
     SendOptions {
         timeout,
         retry,

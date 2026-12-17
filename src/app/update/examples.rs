@@ -83,7 +83,7 @@ fn comparable_body(tab: &RequestTabState) -> Option<String> {
         .map(|r| r.body.clone())
 }
 
-fn run(tab: &mut RequestTabState) -> Task<Message> {
+pub(super) fn run(tab: &mut RequestTabState) -> Task<Message> {
     let Some(comparison) = tab.comparison.as_mut() else {
         return Task::none();
     };

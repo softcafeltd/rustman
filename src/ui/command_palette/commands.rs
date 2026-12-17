@@ -45,7 +45,7 @@ const fn suggested(command: Command) -> Command {
     }
 }
 
-pub static COMMANDS: [Command; 30] = [
+pub static COMMANDS: [Command; 32] = [
     suggested(command("New Tab", Some("T"), icons::plus, || {
         Message::Request(RequestMsg::NewTab)
     })),
@@ -88,6 +88,12 @@ pub static COMMANDS: [Command; 30] = [
         icons::search,
         || Message::Find(crate::message::FindMsg::Opened),
     ),
+    command("Compare Two Environments", None, icons::send, || {
+        Message::Env(crate::message::EnvMsg::CompareOpened)
+    }),
+    command("Environment Variables Matrix", None, icons::braces, || {
+        Message::Env(crate::message::EnvMsg::MatrixOpened)
+    }),
     command("Load Test Current Request", None, icons::send, || {
         Message::Load(crate::message::LoadMsg::OpenedCurrentTab)
     }),

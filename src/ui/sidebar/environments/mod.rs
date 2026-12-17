@@ -69,6 +69,8 @@ fn header<'a>(t: &'static Tokens) -> Element<'a, Message> {
         .on_press(Message::Sidebar(SidebarMsg::VariablesDialog(
             crate::message::VariablesDialogMsg::GlobalsOpened,
         )));
+    let matrix = button_with_icon(t, icons::braces(), "Matrix", Variant::Ghost, Size::Regular)
+        .on_press(Message::Env(crate::message::EnvMsg::MatrixOpened));
     container(
         row![
             text("Environments")
@@ -76,6 +78,7 @@ fn header<'a>(t: &'static Tokens) -> Element<'a, Message> {
                 .font(UI_FONT_MEDIUM)
                 .color(t.text),
             Space::new().width(Length::Fill),
+            matrix,
             globals,
             new,
         ]

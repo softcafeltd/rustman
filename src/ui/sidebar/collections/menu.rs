@@ -159,6 +159,14 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 .icon(icons::send())
                 .into(),
             );
+            entries.push(
+                Item::new(
+                    "Send in two environments…",
+                    Message::Env(crate::message::EnvMsg::CompareOpenedFor(id.clone())),
+                )
+                .icon(icons::send())
+                .into(),
+            );
             entries.push(rename(RenameTarget::Request {
                 id: id.clone(),
                 collection_id: collection_id.clone(),

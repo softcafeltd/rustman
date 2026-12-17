@@ -45,7 +45,7 @@ impl BaselineRules {
             .collect()
     }
 
-    fn ignores_header(&self, name: &str) -> bool {
+    pub fn ignores_header(&self, name: &str) -> bool {
         VOLATILE_HEADERS
             .iter()
             .chain(CREDENTIAL_HEADERS.iter())

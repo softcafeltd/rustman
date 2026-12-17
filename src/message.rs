@@ -17,6 +17,7 @@ pub enum Message {
     Runner(RunnerMsg),
     Load(LoadMsg),
     Find(FindMsg),
+    Env(EnvMsg),
     VarCard(VarCardMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
@@ -159,6 +160,28 @@ pub enum RunnerMsg {
     IgnorePathsChanged(String),
     IgnoreHeadersChanged(String),
     CompareHeadersToggled,
+}
+
+#[derive(Debug, Clone)]
+pub enum EnvMsg {
+    CompareOpened,
+    CompareOpenedFor(String),
+    CompareClosed,
+    LeftChosen(String),
+    RightChosen(String),
+    CompareRun,
+    CompareDone {
+        tab_id: String,
+        left: (String, String),
+        right: (String, String),
+    },
+    MatrixOpened,
+    MatrixClosed,
+    CellEdited {
+        env_id: String,
+        name: String,
+        value: String,
+    },
 }
 
 #[derive(Debug, Clone)]

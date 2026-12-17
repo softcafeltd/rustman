@@ -95,6 +95,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::import_dialog(state)
     } else if state.runner.is_some() {
         crate::ui::runner::view(state)
+    } else if state.env_compare.is_some() || state.env_matrix {
+        crate::ui::envs::view(state)
     } else if state.find.is_some() {
         crate::ui::find::view(state)
     } else if state.load.is_some() {

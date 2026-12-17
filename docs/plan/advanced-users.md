@@ -8,7 +8,7 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-17
-Overall: 10 / 34 phases done (TA1-TA6, PF1, PF2, PE1, PE2). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
+Overall: 11 / 34 phases done (TA1-TA6, PF1, PF2, PE1-PE3). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
 Next: close PF3 (manual frame-time check), then SV1. Nothing of TA6 and PF1-PF4 is committed yet; commit each phase on its own (see Progress log).
 
 ## Progress dashboard
@@ -75,7 +75,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|---|---|
 | PE1 | Workspace find and replace | DONE | none | G1 |
 | PE2 | Multi-select and bulk actions in the tree | NOT STARTED | none | G1 |
-| PE3 | Compare across environments; variable matrix | NOT STARTED | none | G1 |
+| PE3 | Compare across environments; variable matrix | DONE | none | G1 |
 | PE4 | HAR import and export | NOT STARTED | CP3 | G1 |
 
 ### Track PR: Protocols
@@ -639,13 +639,13 @@ Exit criteria:
 
 ## Phase PE3: Compare across environments; variable matrix
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 2 days
+Status: DONE · Blocks: none · Depends on: G1 · Est: 2 days
 
-- [ ] PE3.1 Request menu "Send in two environments": runs both, opens the diff view (`src/ui/response/diff.rs`) with status/headers/body.
-- [ ] PE3.2 Environments view "Matrix": variables × environments table, missing cells marked, secret cells masked, edit in place.
+- [x] PE3.1 Request menu "Send in two environments": runs both (plain resolve and send; scripts are not run), opens the diff view (`src/ui/response/diff.rs`) with status/headers/body.
+- [x] PE3.2 Environments view "Matrix": variables × environments table, missing cells marked, secret cells masked, edit in place.
 
 Exit criteria:
-- [ ] Diff shows a differing field; matrix edit writes the right environment.
+- [x] Diff shows a differing field; matrix edit writes the right environment.
 
 ## Phase PE4: HAR import and export
 
@@ -771,6 +771,7 @@ Exit criteria:
 | 2026-12-17 | PF4 | uncommitted | `rustman-cli load` with thresholds, JUnit/JSON/HTML reports and exit codes 0/1/2; CLI tests pass. |
 | 2026-12-17 | PE1 | this commit | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
 | 2026-12-17 | PE2 | this commit | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
+| 2026-12-17 | PE3 | this commit | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 
 ## Known issues
 

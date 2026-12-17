@@ -7,6 +7,7 @@ use super::AppState;
 mod app_msg;
 mod checks;
 mod cookies;
+mod envs;
 mod examples;
 mod find;
 mod git;
@@ -192,6 +193,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Runner(msg) => runner::handle(state, msg),
         Message::Load(msg) => load::handle(state, msg),
         Message::Find(msg) => find::handle(state, msg),
+        Message::Env(msg) => envs::handle(state, msg),
         Message::VarCard(msg) => var_card::handle(state, msg),
         Message::Layout(msg) => handle_layout(state, msg),
         Message::Window(msg) => window::handle(state, msg),
