@@ -1,6 +1,6 @@
 [package]
 name = "rustman"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "Rustman — pure-Rust native API testing tool built with iced"
 authors = ["SoftCafe IT Solution Ltd"]
@@ -17,7 +17,7 @@ members = ["crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 authors = ["SoftCafe IT Solution Ltd"]
 license = "MIT"

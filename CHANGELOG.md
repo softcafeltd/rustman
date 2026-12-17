@@ -4,6 +4,8 @@ All notable changes to Rustman are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rustman](https://github.com/rust-man-org/rustman) at commit `d47e1df`.
 
 ### Added
