@@ -31,6 +31,7 @@ fn repo_at(path: &Path, id: &str) -> GitRepo {
 
 fn tree(path: &Path, collections: Vec<ImportedCollection>) -> Tree {
     Tree {
+        flows: Vec::new(),
         path: path.to_path_buf(),
         collections,
         pre_request_script: String::new(),
@@ -225,6 +226,7 @@ fn an_unreadable_file_keeps_its_collection_while_a_deleted_one_goes() {
             problem: FileProblem::Malformed("EOF while parsing".into()),
         }],
         specs: Vec::new(),
+        flows: Vec::new(),
     };
 
     settle(&mut state, synced(repos::LOCAL_ID, loaded));
@@ -252,6 +254,7 @@ fn a_pulled_spec_attaches_to_its_collection_and_a_pull_without_one_keeps_it() {
         collections: vec![sample_collection()],
         unreadable: Vec::new(),
         specs,
+        flows: Vec::new(),
     };
     let spec = vcs::SpecFile {
         collection_id: COLLECTION_ID.into(),
@@ -435,6 +438,7 @@ fn pulled_rename(state: &mut AppState) -> (String, GitMsg) {
         collections: vec![pulled],
         unreadable: Vec::new(),
         specs: Vec::new(),
+        flows: Vec::new(),
     };
     (tab, synced(repos::LOCAL_ID, loaded))
 }

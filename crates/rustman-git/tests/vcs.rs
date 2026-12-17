@@ -970,3 +970,72 @@ fn specs_of_collections_not_owned_and_odd_files_are_left_alone() {
         ["someone-else"]
     );
 }
+
+fn flow(id: &str, collection: &str) -> rustman_core::flow::Flow {
+    use rustman_core::flow::{Flow, Node, NodeKind};
+    Flow {
+        id: id.into(),
+        collection_id: collection.into(),
+        name: format!("flow {id}"),
+        nodes: vec![Node {
+            id: "end".into(),
+            name: "end".into(),
+            kind: NodeKind::Stop,
+            x: 10.0,
+            y: 20.0,
+        }],
+        edges: Vec::new(),
+        entry: "end".into(),
+    }
+}
+
+#[test]
+fn flows_round_trip_through_the_working_tree_and_a_commit() {
+    let dir = repo("vcs-flows");
+    write_working_tree(dir.path(), &renamed("A"), "", "").unwrap();
+    let owned = [COLLECTION_ID.to_owned()];
+    let one = flow("login", COLLECTION_ID);
+    write_flows(dir.path(), std::slice::from_ref(&one), &owned).unwrap();
+    assert!(dir.path().join("flows/login.json").is_file());
+    let loaded = load_collections_from(dir.path()).unwrap();
+    assert_eq!(loaded.flows, [one.clone()]);
+    let id = commit(dir.path(), &me(), "with flow").unwrap();
+    let committed = read_commit_collections(dir.path(), &id).unwrap();
+    assert_eq!(committed.flows, [one]);
+}
+
+#[test]
+fn a_removed_flow_goes_but_foreign_unreadable_and_badly_named_files_stay() {
+    let dir = repo("vcs-flows-stale");
+    write_working_tree(dir.path(), &renamed("A"), "", "").unwrap();
+    let owned = [COLLECTION_ID.to_owned()];
+    let folder = dir.path().join("flows");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("broken.json"), "{ not json").unwrap();
+    std::fs::write(folder.join("notes.txt"), "keep").unwrap();
+    write_flows(dir.path(), &[flow("other", "someone-else")], &owned).unwrap();
+    write_flows(dir.path(), &[flow("mine", COLLECTION_ID)], &owned).unwrap();
+    assert!(folder.join("mine.json").is_file());
+    write_flows(dir.path(), &[], &owned).unwrap();
+    assert!(!folder.join("mine.json").exists());
+    assert!(folder.join("other.json").is_file());
+    assert!(folder.join("broken.json").is_file());
+    assert!(folder.join("notes.txt").is_file());
+}
+
+#[test]
+fn flow_ids_that_could_escape_the_folder_are_not_written() {
+    let dir = repo("vcs-flows-escape");
+    write_working_tree(dir.path(), &renamed("A"), "", "").unwrap();
+    write_flows(
+        dir.path(),
+        &[
+            flow("../escape", COLLECTION_ID),
+            flow("global", COLLECTION_ID),
+        ],
+        &[COLLECTION_ID.to_owned()],
+    )
+    .unwrap();
+    assert!(!dir.path().join("escape.json").exists());
+    assert!(!dir.path().join("flows/../escape.json").exists());
+}

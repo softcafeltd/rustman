@@ -21,8 +21,8 @@ use git2::{ErrorCode, Repository};
 pub use error::GitError;
 pub use files::{
     FileProblem, LoadedCollections, Skipped, SpecFile, UnreadableFile, load_collections_from,
-    read_commit_collections, read_commit_global_script, read_global_script, write_specs,
-    write_working_tree,
+    read_commit_collections, read_commit_global_script, read_global_script, write_flows,
+    write_specs, write_working_tree,
 };
 pub use history::{
     BranchInfo, Checkout, CommitInfo, FileChange, RepoStatus, branches, checkout_branch, commit,

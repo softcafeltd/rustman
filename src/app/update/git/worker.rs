@@ -21,6 +21,7 @@ pub(super) struct Tree {
     pub pre_request_script: String,
     pub test_script: String,
     pub specs: Vec<vcs::SpecFile>,
+    pub flows: Vec<rustman_core::flow::Flow>,
 }
 
 impl Tree {
@@ -37,6 +38,7 @@ impl Tree {
             .map(|c| c.collection.id.clone())
             .collect();
         vcs::write_specs(&self.path, &self.specs, &owned)?;
+        vcs::write_flows(&self.path, &self.flows, &owned)?;
         Ok(skipped)
     }
 }

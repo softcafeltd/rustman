@@ -31,6 +31,7 @@ pub struct Workspace {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// By import time.
     pub api_specs: Vec<ApiSpec>,
+    pub flows: Vec<crate::flow::Flow>,
     pub baselines: Vec<StoredBaseline>,
 }
 
@@ -97,6 +98,10 @@ pub enum Change {
         id: String,
     },
     /// Attaches a spec to its collection, replacing the one it had.
+    PutFlow(Box<crate::flow::Flow>),
+    DeleteFlow {
+        id: String,
+    },
     PutApiSpec(ApiSpec),
     DeleteApiSpec {
         id: String,

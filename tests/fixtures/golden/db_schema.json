@@ -161,6 +161,43 @@
       "primary_key": false
     }
   ],
+  "flows": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "flow_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "sort_order",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
   "globals": [
     {
       "name": "id",

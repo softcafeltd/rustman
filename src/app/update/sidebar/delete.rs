@@ -87,6 +87,7 @@ fn delete_collection(state: &mut AppState, id: &str) {
     detach_tabs(state, &request_ids);
     state.groups.retain(|g| !group_ids.contains(&g.id));
     state.collections.retain(|c| c.id != id);
+    state.flows.retain(|flow| flow.collection_id != id);
     state.requests.remove(id);
     close_menu_if(state, |menu| {
         menu == id || group_ids.iter().any(|g| g == menu)

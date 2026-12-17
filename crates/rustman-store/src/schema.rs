@@ -23,6 +23,7 @@ const MIGRATIONS: &[Migration] = &[
     baselines,
     past_runs,
     load_runs,
+    flows,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -257,6 +258,19 @@ fn load_runs(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              series_json TEXT NOT NULL
          );
          CREATE INDEX IF NOT EXISTS load_runs_by_collection ON load_runs (collection_id, started_at DESC);",
+    )
+}
+
+fn flows(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS flows (
+             id TEXT PRIMARY KEY,
+             collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+             name TEXT NOT NULL,
+             flow_json TEXT NOT NULL,
+             sort_order INTEGER NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS flows_by_collection ON flows (collection_id, sort_order);",
     )
 }
 

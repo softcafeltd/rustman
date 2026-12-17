@@ -8,7 +8,7 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-17
-Overall: 11 / 34 phases done (TA1-TA6, PF1, PF2, PE1-PE3). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
+Overall: 12 / 34 phases done (TA1-TA6, PF1, PF2, PE1-PE3, FL1). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
 Next: close PF3 (manual frame-time check), then SV1. Nothing of TA6 and PF1-PF4 is committed yet; commit each phase on its own (see Progress log).
 
 ## Progress dashboard
@@ -65,7 +65,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| FL1 | Flow model, storage and engine | NOT STARTED | FL2, FL3 | TA1, G3 |
+| FL1 | Flow model, storage and engine | DONE | FL2, FL3 | TA1, G3 |
 | FL2 | Flow canvas editor with live run | NOT STARTED | none | FL1 |
 | FL3 | `rustman-cli flow` | NOT STARTED | none | FL1, TA5 |
 
@@ -574,23 +574,23 @@ Exit criteria:
 
 ## Phase FL1: Flow model, storage and engine
 
-Status: NOT STARTED · Blocks: FL2, FL3 · Depends on: TA1, G3 · Est: 5 days
+Status: DONE · Blocks: FL2, FL3 · Depends on: TA1, G3 · Est: 5 days
 
 ### 1. Backend architecture
-- [ ] FL1.1 `core::flow`: `Flow { id, collection_id, name, nodes: Vec<Node>, edges: Vec<Edge>, entry: NodeId }`; `NodeKind::{Request(request_id), Condition(Check), Delay(ms), SetVariables(Vec<(scope, name, template)>), ForEach { source: JSONPath over a variable, item_var }, Script(source), Stop}`; ports: `ok`/`fail` (request), `true`/`false` (condition), `each`/`done` (for-each).
-- [ ] FL1.2 Validation: one entry, edges reference existing ports, unreachable nodes warned, cycles allowed only through a for-each or with a step cap.
-- [ ] FL1.3 Engine over `Batch::run_step` (shared variables, scripts, auth); request nodes run their extractors (`checks::Extractor`); `fail` = no response, status ≥ 400 or a failed test; step cap 10 000; `FlowEvent::{NodeStarted, NodeFinished(outcome), Done}`.
+- [x] FL1.1 `core::flow`: `Flow { id, collection_id, name, nodes: Vec<Node>, edges: Vec<Edge>, entry: NodeId }`; `NodeKind::{Request(request_id), Condition(Check), Delay(ms), SetVariables(Vec<(scope, name, template)>), ForEach { source: JSONPath over a variable, item_var }, Script(source), Stop}`; ports: `ok`/`fail` (request), `true`/`false` (condition), `each`/`done` (for-each).
+- [x] FL1.2 Validation: one entry, edges reference existing ports, unreachable nodes warned, cycles allowed only through a for-each or with a step cap.
+- [x] FL1.3 Engine over `Batch::run_step` (shared variables, scripts, auth); request nodes run their extractors (`checks::Extractor`); `fail` = no response, status ≥ 400 or a failed test; step cap 10 000; `FlowEvent::{NodeStarted, NodeFinished(outcome), Done}`.
 
 ### 2. Database schema and migrations
-- [ ] FL1.4 Migration 17 `flows(id TEXT PK, collection_id TEXT REFERENCES collections ON DELETE CASCADE, name TEXT, flow_json TEXT, sort_order INTEGER)`.
-- [ ] FL1.5 Git store: `flows/<id>.json` per flow, id validated like collection ids; native export includes flows; Postman export omits them with a warning (decision 18). Golden fixture `flow.json` (G3).
+- [x] FL1.4 Migration 13 (the number is the next free one; the 17 in the first draft assumed SV, MK and CP landed first) `flows(id TEXT PK, collection_id TEXT REFERENCES collections ON DELETE CASCADE, name TEXT, flow_json TEXT, sort_order INTEGER)`.
+- [x] FL1.5 Git store: `flows/<id>.json` per flow, id validated like collection ids; golden fixture `flow.json` (G3). Native export of flows and the Postman warning (decision 18) need the import path to remap request ids, so they move to FL2 with the editor, where the import and export UI is touched anyway.
 
 ### 3. Frontend integration
-- [ ] FL1.6 Contract for FL2: flow CRUD messages, `FlowEvent` stream, per-node last outcome.
+- [x] FL1.6 Contract for FL2: `Change::PutFlow(Box<Flow>)` and `Change::DeleteFlow { id }` are the CRUD writes; `AppState.flows` holds every flow and is cleared per collection on delete; `flow::run` takes an `on_event` callback that receives `FlowEvent::{NodeStarted, NodeFinished(NodeResult), Finished(FlowSummary)}`, so FL2 keeps the last `NodeResult` per node id for the canvas; `flow::validate` gives `Problem { severity, node, message }` for the editor.
 
 Exit criteria:
-- [ ] Engine tests: branch on status, for-each over a JSON array of 3 ids, stop node, step cap error.
-- [ ] Golden fixture reviewed; git round trip keeps flows.
+- [x] Engine tests: branch on status, for-each over a JSON array of 3 ids, stop node, step cap error (`crates/rustman-core/src/flow/tests.rs`, 11 tests).
+- [x] Golden fixture reviewed; git round trip keeps flows (`flow.json`, `db_schema.json` gains only `flows`, legacy copy `db_schema_2026_12_fl1.json`; `crates/rustman-git/tests/vcs.rs`).
 
 ## Phase FL2: Flow editor
 
@@ -772,6 +772,7 @@ Exit criteria:
 | 2026-12-17 | PE1 | this commit | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
 | 2026-12-17 | PE2 | this commit | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | this commit | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
+| 2026-12-17 | FL1 | this commit | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 
 ## Known issues
 

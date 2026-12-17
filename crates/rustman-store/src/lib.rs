@@ -14,6 +14,7 @@ mod collections;
 mod data_dir;
 mod environments;
 mod error;
+mod flows;
 mod globals;
 mod groups;
 mod history;

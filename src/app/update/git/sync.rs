@@ -49,6 +49,7 @@ pub(super) fn synced(state: &mut AppState, payload: SyncPayload) -> Task<Message
     let before = open_requests(state);
     apply(state, collections);
     apply_specs(state, loaded.specs, &ids, &mut notes);
+    apply_flows(state, loaded.flows, &ids);
     super::apply_global_script(state, global_script);
     resync_tabs(state, &before);
     if let Some(repo) = state.git_repos.iter_mut().find(|r| r.id == repo_id) {
@@ -86,6 +87,7 @@ pub(super) fn repo_added(state: &mut AppState, payload: RepoAddPayload) -> Task<
     }
     apply(state, collections);
     apply_specs(state, loaded.specs, &ids, &mut notes);
+    apply_flows(state, loaded.flows, &ids);
     super::apply_global_script(state, global_script);
     state.git_repos.push(GitRepo {
         id: id.clone(),
@@ -128,6 +130,32 @@ fn apply_specs(
         if let Err(e) = state.attach_spec(&spec.collection_id, name.clone(), spec.source) {
             notes.push(format!("{name} is not a usable API spec: {e}"));
         }
+    }
+}
+
+/// Takes the flows git brought in for `collection_ids`, replacing the ones
+/// with the same id. A flow is never removed because a pull or a checkout
+/// didn't carry it.
+fn apply_flows(
+    state: &mut AppState,
+    flows: Vec<rustman_core::flow::Flow>,
+    collection_ids: &[String],
+) {
+    let mut changes = Vec::new();
+    for flow in flows
+        .into_iter()
+        .filter(|flow| collection_ids.contains(&flow.collection_id))
+        .filter(|flow| state.collections.iter().any(|c| c.id == flow.collection_id))
+    {
+        match state.flows.iter_mut().find(|own| own.id == flow.id) {
+            Some(own) if *own == flow => continue,
+            Some(own) => *own = flow.clone(),
+            None => state.flows.push(flow.clone()),
+        }
+        changes.push(rustman_core::store::Change::PutFlow(Box::new(flow)));
+    }
+    if !changes.is_empty() {
+        state.write(changes);
     }
 }
 

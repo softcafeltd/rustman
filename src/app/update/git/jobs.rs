@@ -142,6 +142,12 @@ fn with_tree(
             source: spec.source.clone(),
         })
         .collect();
+    let flows: Vec<rustman_core::flow::Flow> = state
+        .flows
+        .iter()
+        .filter(|flow| ids.contains(&flow.collection_id))
+        .cloned()
+        .collect();
     let saved = state
         .store
         .as_ref()
@@ -159,6 +165,7 @@ fn with_tree(
                     pre_request_script,
                     test_script,
                     specs,
+                    flows,
                 };
                 blocking(move || work(tree)).await
             }

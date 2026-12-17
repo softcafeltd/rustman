@@ -1065,3 +1065,103 @@ fn git_repos_golden_matches_writer() {
     let written = std::fs::read_to_string(dir.path().join("git_repos.json")).unwrap();
     assert_golden("git_repos.json", &json(&written));
 }
+
+// ── Flows ─────────────────────────────────────────────────────────────────────
+
+fn sample_flow() -> rustman_core::flow::Flow {
+    use rustman_core::checks::{Check, Op, Subject, VariableScope};
+    use rustman_core::flow::{Assignment, Edge, Flow, Node, NodeKind, Port};
+    let node = |id: &str, kind: NodeKind, x: f64, y: f64| Node {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        x,
+        y,
+    };
+    let edge = |from: &str, port: Port, to: &str| Edge {
+        from: from.into(),
+        port,
+        to: to.into(),
+    };
+    Flow {
+        id: "flow-login".into(),
+        collection_id: COLLECTION_ID.into(),
+        name: "Login and list".into(),
+        nodes: vec![
+            node(
+                "login",
+                NodeKind::Request {
+                    request_id: "req-full".into(),
+                },
+                0.0,
+                0.0,
+            ),
+            node(
+                "ok",
+                NodeKind::Condition {
+                    check: Check {
+                        id: "check-ok".into(),
+                        ..Check::new(Subject::Status, Op::Equals, "200")
+                    },
+                },
+                200.0,
+                0.0,
+            ),
+            node("pause", NodeKind::Delay { ms: 250 }, 400.0, 0.0),
+            node(
+                "vars",
+                NodeKind::SetVariables {
+                    assignments: vec![Assignment {
+                        scope: VariableScope::Environment,
+                        name: "ids".into(),
+                        template: "[1,2,3]".into(),
+                    }],
+                },
+                400.0,
+                120.0,
+            ),
+            node(
+                "each",
+                NodeKind::ForEach {
+                    variable: "ids".into(),
+                    path: "$".into(),
+                    item_var: "id".into(),
+                },
+                600.0,
+                120.0,
+            ),
+            node(
+                "script",
+                NodeKind::Script {
+                    source: "pm.environment.set('a', '1')".into(),
+                },
+                800.0,
+                120.0,
+            ),
+            node("end", NodeKind::Stop, 1000.0, 0.0),
+        ],
+        edges: vec![
+            edge("login", Port::Ok, "ok"),
+            edge("ok", Port::True, "pause"),
+            edge("ok", Port::False, "end"),
+            edge("pause", Port::Next, "vars"),
+            edge("vars", Port::Next, "each"),
+            edge("each", Port::Each, "script"),
+            edge("script", Port::Next, "each"),
+            edge("each", Port::Done, "end"),
+        ],
+        entry: "login".into(),
+    }
+}
+
+#[test]
+fn flow_golden_reads_back() {
+    let flow: rustman_core::flow::Flow =
+        serde_json::from_value(read_json("flow.json")).expect("the golden flow reads");
+    assert_eq!(flow, sample_flow());
+}
+
+#[test]
+fn flow_golden_matches_serializer() {
+    assert_golden("flow.json", &serde_json::to_value(sample_flow()).unwrap());
+}

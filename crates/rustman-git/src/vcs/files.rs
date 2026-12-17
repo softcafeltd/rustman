@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use git2::{Oid, Repository};
 use rustman_core::domain::collection::{Collection, SavedRequest, is_valid_collection_id};
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
+use rustman_core::flow::Flow;
 use serde::{Deserialize, Serialize};
 
 use super::error::GitError;
@@ -22,6 +23,8 @@ use crate::atomic;
 const GLOBAL_SCRIPT_FILE: &str = "global.json";
 const GLOBAL_SCRIPT_STEM: &str = "global";
 const SPEC_DIR: &str = "specs";
+const FLOW_DIR: &str = "flows";
+const MAX_FLOW_BYTES: u64 = 2 * 1024 * 1024;
 const SPEC_EXTENSIONS: [&str; 3] = ["json", "yaml", "yml"];
 const MAX_SPEC_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -67,6 +70,8 @@ pub struct LoadedCollections {
     pub unreadable: Vec<UnreadableFile>,
     /// The API specs in `specs/`, by the collection they belong to.
     pub specs: Vec<SpecFile>,
+    /// The flows in `flows/`, one `{flow_id}.json` each.
+    pub flows: Vec<Flow>,
 }
 
 /// An API spec as it sits in a repository: `specs/{collection_id}.{ext}`.
@@ -194,6 +199,7 @@ pub fn load_collections_from(dir: &Path) -> Result<LoadedCollections, GitError> 
         }
     }
     out.specs = read_specs(dir);
+    out.flows = read_flows(dir);
     Ok(out)
 }
 
@@ -222,6 +228,17 @@ pub fn read_commit_collections(
                 .filter_map(|file| {
                     let blob = file.to_object(&repo).ok()?.into_blob().ok()?;
                     spec_from(file.name().ok()?, blob.content())
+                })
+                .collect();
+        }
+        if entry.name() == Ok(FLOW_DIR)
+            && let Some(flows) = entry.to_object(&repo)?.as_tree()
+        {
+            out.flows = flows
+                .iter()
+                .filter_map(|file| {
+                    let blob = file.to_object(&repo).ok()?.into_blob().ok()?;
+                    flow_from(file.name().ok()?, blob.content())
                 })
                 .collect();
         }
@@ -326,6 +343,87 @@ pub fn write_specs(data_dir: &Path, specs: &[SpecFile], owned: &[String]) -> Res
                     && owned.iter().any(|owned| owned == id)
                     && !written.contains(&path)
             });
+        if stale {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// The flow in `{id}.json`, if the name holds a valid id, the file is
+/// readable, not oversized, and holds the flow with that same id.
+fn flow_from(file_name: &str, bytes: &[u8]) -> Option<Flow> {
+    let id = file_name.strip_suffix(".json")?;
+    if !is_valid_collection_id(id) || u64::try_from(bytes.len()).ok()? > MAX_FLOW_BYTES {
+        return None;
+    }
+    serde_json::from_slice::<Flow>(bytes)
+        .ok()
+        .filter(|flow| flow.id == id)
+}
+
+fn flow_dir(workdir: &Path) -> Option<PathBuf> {
+    let dir = workdir.join(FLOW_DIR);
+    std::fs::symlink_metadata(&dir)
+        .ok()
+        .filter(|m| m.file_type().is_dir())
+        .map(|_| dir)
+}
+
+fn read_flows(workdir: &Path) -> Vec<Flow> {
+    let Some(dir) = flow_dir(workdir) else {
+        return Vec::new();
+    };
+    let Ok(files) = regular_files(&dir) else {
+        return Vec::new();
+    };
+    files
+        .iter()
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?;
+            if std::fs::metadata(path).ok()?.len() > MAX_FLOW_BYTES {
+                return None;
+            }
+            flow_from(name, &std::fs::read(path).ok()?)
+        })
+        .collect()
+}
+
+/// Writes `flows` to `flows/` in the repository at `data_dir`, and removes
+/// the flow files of `owned` collections that have no flow now. A file that
+/// can't be read as a flow is never touched.
+pub fn write_flows(data_dir: &Path, flows: &[Flow], owned: &[String]) -> Result<(), GitError> {
+    let repo = open(data_dir)?;
+    let workdir = workdir(&repo)?;
+    let dir = workdir.join(FLOW_DIR);
+    let mut written = HashSet::new();
+    for flow in flows {
+        if !is_valid_collection_id(&flow.id) {
+            continue;
+        }
+        if std::fs::symlink_metadata(&dir).is_err() {
+            std::fs::create_dir_all(&dir)?;
+        } else if flow_dir(workdir).is_none() {
+            continue;
+        }
+        let path = dir.join(format!("{}.json", flow.id));
+        let text = serde_json::to_string_pretty(flow).map_err(std::io::Error::other)?;
+        if std::fs::read(&path).ok().as_deref() != Some(text.as_bytes()) {
+            atomic::write(&path, text.as_bytes())?;
+        }
+        written.insert(path);
+    }
+    let Some(dir) = flow_dir(workdir) else {
+        return Ok(());
+    };
+    for path in regular_files(&dir)? {
+        let stale = !written.contains(&path)
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .zip(std::fs::read(&path).ok())
+                .and_then(|(name, bytes)| flow_from(name, &bytes))
+                .is_some_and(|flow| owned.iter().any(|id| *id == flow.collection_id));
         if stale {
             std::fs::remove_file(&path)?;
         }

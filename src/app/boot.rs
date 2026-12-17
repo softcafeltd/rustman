@@ -80,6 +80,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         mut environments,
         globals,
         api_specs,
+        flows,
         baselines,
     } = db
         .as_ref()
@@ -180,6 +181,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
             })
             .collect(),
         api_specs,
+        flows,
         http_client: std::cell::OnceCell::new(),
         store,
         _data_lock: data_lock,

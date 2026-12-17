@@ -89,6 +89,7 @@ pub struct AppState {
     pub globals: Vec<crate::domain::variable::Variable>,
     /// The API specs collections are checked against, one at most per collection.
     pub api_specs: Vec<crate::domain::api_spec::ApiSpec>,
+    pub flows: Vec<rustman_core::flow::Flow>,
     /// Each collection's spec, read and ready to check responses with.
     pub contracts: HashMap<String, rustman_core::contract::ContractHandle>,
     /// The recorded responses runs compare with, by request and environment id.

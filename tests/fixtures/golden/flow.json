@@ -1,0 +1,121 @@
+{
+  "id": "flow-login",
+  "collection_id": "col-storefront",
+  "name": "Login and list",
+  "nodes": [
+    {
+      "id": "login",
+      "name": "login",
+      "type": "request",
+      "request_id": "req-full",
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "id": "ok",
+      "name": "ok",
+      "type": "condition",
+      "check": {
+        "id": "check-ok",
+        "enabled": true,
+        "subject": {
+          "kind": "status"
+        },
+        "op": "equals",
+        "expected": "200"
+      },
+      "x": 200.0,
+      "y": 0.0
+    },
+    {
+      "id": "pause",
+      "name": "pause",
+      "type": "delay",
+      "ms": 250,
+      "x": 400.0,
+      "y": 0.0
+    },
+    {
+      "id": "vars",
+      "name": "vars",
+      "type": "set_variables",
+      "assignments": [
+        {
+          "scope": "environment",
+          "name": "ids",
+          "template": "[1,2,3]"
+        }
+      ],
+      "x": 400.0,
+      "y": 120.0
+    },
+    {
+      "id": "each",
+      "name": "each",
+      "type": "for_each",
+      "variable": "ids",
+      "path": "$",
+      "item_var": "id",
+      "x": 600.0,
+      "y": 120.0
+    },
+    {
+      "id": "script",
+      "name": "script",
+      "type": "script",
+      "source": "pm.environment.set('a', '1')",
+      "x": 800.0,
+      "y": 120.0
+    },
+    {
+      "id": "end",
+      "name": "end",
+      "type": "stop",
+      "x": 1000.0,
+      "y": 0.0
+    }
+  ],
+  "edges": [
+    {
+      "from": "login",
+      "port": "ok",
+      "to": "ok"
+    },
+    {
+      "from": "ok",
+      "port": "true",
+      "to": "pause"
+    },
+    {
+      "from": "ok",
+      "port": "false",
+      "to": "end"
+    },
+    {
+      "from": "pause",
+      "port": "next",
+      "to": "vars"
+    },
+    {
+      "from": "vars",
+      "port": "next",
+      "to": "each"
+    },
+    {
+      "from": "each",
+      "port": "each",
+      "to": "script"
+    },
+    {
+      "from": "script",
+      "port": "next",
+      "to": "each"
+    },
+    {
+      "from": "each",
+      "port": "done",
+      "to": "end"
+    }
+  ],
+  "entry": "login"
+}
