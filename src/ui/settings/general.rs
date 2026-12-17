@@ -22,12 +22,20 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         .width(TIMEOUT_FIELD)
         .style(move |_, s| field::field_on(t, s, Surface::Raised));
     let scripts = column![
-        script(t, "Pre-request", SCRIPT_HEIGHT, text_editor(&state.global_pre_request_editor).on_action(|a| {
-            Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a))
-        })),
-        script(t, "Post-response", SCRIPT_HEIGHT, text_editor(&state.global_test_editor).on_action(|a| {
-            Message::Settings(SettingsMsg::GlobalTestScriptEdited(a))
-        })),
+        script(
+            t,
+            "Pre-request",
+            SCRIPT_HEIGHT,
+            text_editor(&state.global_pre_request_editor)
+                .on_action(|a| { Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a)) })
+        ),
+        script(
+            t,
+            "Post-response",
+            SCRIPT_HEIGHT,
+            text_editor(&state.global_test_editor)
+                .on_action(|a| { Message::Settings(SettingsMsg::GlobalTestScriptEdited(a)) })
+        ),
     ]
     .spacing(SPACE_XL);
     column![
@@ -77,7 +85,14 @@ pub(crate) fn script<'a>(
         .style(move |_, status| text_editor::Style {
             background: Background::Color(t.surface),
             border: Border {
-                color: field::field_border(t, Surface::Raised, !matches!(status, text_editor::Status::Active | text_editor::Status::Disabled)),
+                color: field::field_border(
+                    t,
+                    Surface::Raised,
+                    !matches!(
+                        status,
+                        text_editor::Status::Active | text_editor::Status::Disabled
+                    ),
+                ),
                 width: HAIRLINE,
                 radius: RADIUS_SM.into(),
             },
@@ -86,7 +101,11 @@ pub(crate) fn script<'a>(
             selection: field::selection(t),
         });
     column![
-        text(label).size(TEXT_SM).line_height(line(LINE_SM)).font(UI_FONT_MEDIUM).color(t.on_raised.text_muted),
+        text(label)
+            .size(TEXT_SM)
+            .line_height(line(LINE_SM))
+            .font(UI_FONT_MEDIUM)
+            .color(t.on_raised.text_muted),
         container(editor).height(height),
     ]
     .spacing(SPACE_XS + 2.0)

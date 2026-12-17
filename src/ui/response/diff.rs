@@ -19,13 +19,18 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         return kv_table::empty_state("Nothing to compare.");
     };
     let header = row![
-        text(format!("{}  vs  {}", comparison.left_label, comparison.right_label))
-            .size(TEXT_SM)
-            .color(Palette::text_muted()),
-        text(comparison.summary()).size(TEXT_CAPTION).color(match &comparison.result {
-            Some(Err(_)) => Palette::error(),
-            _ => Palette::text_subtle(),
-        }),
+        text(format!(
+            "{}  vs  {}",
+            comparison.left_label, comparison.right_label
+        ))
+        .size(TEXT_SM)
+        .color(Palette::text_muted()),
+        text(comparison.summary())
+            .size(TEXT_CAPTION)
+            .color(match &comparison.result {
+                Some(Err(_)) => Palette::error(),
+                _ => Palette::text_subtle(),
+            }),
         Space::new().width(Length::Fill),
         checkbox(comparison.normalised)
             .label("JSON normalised")
@@ -47,8 +52,13 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
 }
 
 fn lines(diff: &Diff) -> Element<'_, Message> {
-    let rows = diff.lines.iter().fold(column![], |col, line| col.push(line_row(line)));
-    scrollable(rows.width(Length::Fill)).height(Length::Fill).into()
+    let rows = diff
+        .lines
+        .iter()
+        .fold(column![], |col, line| col.push(line_row(line)));
+    scrollable(rows.width(Length::Fill))
+        .height(Length::Fill)
+        .into()
 }
 
 fn line_row(line: &DiffLine) -> Element<'_, Message> {
@@ -69,7 +79,9 @@ fn line_row(line: &DiffLine) -> Element<'_, Message> {
         row![
             number(line.left),
             number(line.right),
-            text(format!("{mark} {}", line.text)).size(TEXT_SM).font(MONO),
+            text(format!("{mark} {}", line.text))
+                .size(TEXT_SM)
+                .font(MONO),
         ]
         .spacing(10),
     )

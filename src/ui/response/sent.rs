@@ -21,7 +21,12 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
         return kv_table::empty_state("Nothing was sent.");
     };
     let reveal = tab.sent_secrets_shown;
-    let content = column![request_line(sent, reveal, t), headers(sent, reveal, t), body(sent, t)].spacing(SPACE_LG);
+    let content = column![
+        request_line(sent, reveal, t),
+        headers(sent, reveal, t),
+        body(sent, t)
+    ]
+    .spacing(SPACE_LG);
     crate::ui::components::scroll::vertical(t, container(content).padding([SPACE_MD, SPACE_LG]))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -32,19 +37,28 @@ fn request_line<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Eleme
     let has_secrets = sent.headers.iter().any(|h| h.secret);
     let mut actions = row![].spacing(SPACE_XS).align_y(Alignment::Center);
     if has_secrets {
-        let label = if reveal { "Hide credentials" } else { "Show credentials" };
+        let label = if reveal {
+            "Hide credentials"
+        } else {
+            "Show credentials"
+        };
         actions = actions.push(
-            button(t, label, Variant::Ghost, Size::Compact).on_press(Message::Response(ResponseMsg::SentSecretsToggled)),
+            button(t, label, Variant::Ghost, Size::Compact)
+                .on_press(Message::Response(ResponseMsg::SentSecretsToggled)),
         );
     }
     actions = actions.push(tooltip(
         t,
-        icon_button(t, icons::copy(), IconSize::Small).on_press(Message::Response(ResponseMsg::CopySentRequest)),
+        icon_button(t, icons::copy(), IconSize::Small)
+            .on_press(Message::Response(ResponseMsg::CopySentRequest)),
         "Copy as HTTP",
         None,
     ));
     row![
-        text(sent.method.as_str()).size(TEXT_SM).font(MONO).color(t.accent),
+        text(sent.method.as_str())
+            .size(TEXT_SM)
+            .font(MONO)
+            .color(t.accent),
         text(sent.url.as_str())
             .size(TEXT_SM)
             .font(MONO)
@@ -62,11 +76,16 @@ fn headers<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Element<'a
     let mut rows = column![section_label("Headers", t)].spacing(0);
     for (i, header) in sent.headers.iter().enumerate() {
         let masked = header.secret && !reveal;
-        let stripe = (i % 2 == 0).then_some(Background::Color(crate::ui::theme::Palette::row_odd()));
+        let stripe =
+            (i % 2 == 0).then_some(Background::Color(crate::ui::theme::Palette::row_odd()));
         rows = rows.push(
             container(
                 row![
-                    text(header.name.as_str()).size(TEXT_SM).font(MONO).color(t.accent).width(NAME_WIDTH),
+                    text(header.name.as_str())
+                        .size(TEXT_SM)
+                        .font(MONO)
+                        .color(t.accent)
+                        .width(NAME_WIDTH),
                     text(header.shown(reveal))
                         .size(TEXT_SM)
                         .font(MONO)
@@ -76,7 +95,10 @@ fn headers<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Element<'a
                 ]
                 .spacing(SPACE_MD),
             )
-            .style(move |_| container::Style { background: stripe, ..Default::default() })
+            .style(move |_| container::Style {
+                background: stripe,
+                ..Default::default()
+            })
             .padding([2.0, SPACE_XS])
             .width(Length::Fill),
         );
@@ -99,7 +121,13 @@ fn body<'a>(sent: &'a SentRequest, t: &'a Tokens) -> Element<'a, Message> {
             .wrapping(iced_core::text::Wrapping::WordOrGlyph)
             .into()
     };
-    column![section_label("Body", t), content, Space::new().height(SPACE_LG)].spacing(SPACE_XS).into()
+    column![
+        section_label("Body", t),
+        content,
+        Space::new().height(SPACE_LG)
+    ]
+    .spacing(SPACE_XS)
+    .into()
 }
 
 fn section_label<'a>(label: &'a str, t: &'a Tokens) -> Element<'a, Message> {

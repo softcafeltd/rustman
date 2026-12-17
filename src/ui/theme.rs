@@ -212,10 +212,10 @@ const DARK_METHODS: MethodColors = MethodColors {
 };
 
 const DARK_STATUS: StatusColors = StatusColors {
-    success: Color::from_rgb(0.133, 0.773, 0.478),      // #22c57a
-    warning: Color::from_rgb(0.984, 0.749, 0.184),      // #fbbf2f
+    success: Color::from_rgb(0.133, 0.773, 0.478), // #22c57a
+    warning: Color::from_rgb(0.984, 0.749, 0.184), // #fbbf2f
     client_error: Color::from_rgb(0.976, 0.502, 0.204), // #f98034
-    error: Color::from_rgb(0.973, 0.443, 0.443),        // #f87171
+    error: Color::from_rgb(0.973, 0.443, 0.443),   // #f87171
 };
 
 const LIGHT_METHODS: MethodColors = MethodColors {
@@ -228,42 +228,42 @@ const LIGHT_METHODS: MethodColors = MethodColors {
 };
 
 const LIGHT_STATUS: StatusColors = StatusColors {
-    success: Color::from_rgb(0.082, 0.502, 0.239),      // #15803d
-    warning: Color::from_rgb(0.631, 0.384, 0.027),      // #a16207
+    success: Color::from_rgb(0.082, 0.502, 0.239), // #15803d
+    warning: Color::from_rgb(0.631, 0.384, 0.027), // #a16207
     client_error: Color::from_rgb(0.761, 0.255, 0.047), // #c2410c
-    error: Color::from_rgb(0.725, 0.110, 0.110),        // #b91c1c
+    error: Color::from_rgb(0.725, 0.110, 0.110),   // #b91c1c
 };
 
 const APPLE_DARK_METHODS: MethodColors = MethodColors {
-    get: Color::from_rgb(0.188, 0.820, 0.345), // #30d158
-    post: Color::from_rgb(0.039, 0.518, 1.000), // #0a84ff
-    put: Color::from_rgb(1.000, 0.624, 0.039), // #ff9f0a
-    patch: Color::from_rgb(0.749, 0.353, 0.949), // #bf5af2
+    get: Color::from_rgb(0.188, 0.820, 0.345),    // #30d158
+    post: Color::from_rgb(0.039, 0.518, 1.000),   // #0a84ff
+    put: Color::from_rgb(1.000, 0.624, 0.039),    // #ff9f0a
+    patch: Color::from_rgb(0.749, 0.353, 0.949),  // #bf5af2
     delete: Color::from_rgb(1.000, 0.271, 0.227), // #ff453a
-    other: Color::from_rgb(0.596, 0.596, 0.616), // #98989d
+    other: Color::from_rgb(0.596, 0.596, 0.616),  // #98989d
 };
 
 const APPLE_DARK_STATUS: StatusColors = StatusColors {
     success: Color::from_rgb(0.188, 0.820, 0.345), // #30d158
     warning: Color::from_rgb(1.000, 0.839, 0.039), // #ffd60a
     client_error: Color::from_rgb(1.000, 0.624, 0.039), // #ff9f0a
-    error: Color::from_rgb(1.000, 0.271, 0.227), // #ff453a
+    error: Color::from_rgb(1.000, 0.271, 0.227),   // #ff453a
 };
 
 const APPLE_LIGHT_METHODS: MethodColors = MethodColors {
-    get: Color::from_rgb(0.122, 0.478, 0.204), // #1f7a34
-    post: Color::from_rgb(0.000, 0.384, 0.800), // #0062cc
-    put: Color::from_rgb(0.698, 0.314, 0.000), // #b25000
-    patch: Color::from_rgb(0.537, 0.267, 0.671), // #8944ab
+    get: Color::from_rgb(0.122, 0.478, 0.204),    // #1f7a34
+    post: Color::from_rgb(0.000, 0.384, 0.800),   // #0062cc
+    put: Color::from_rgb(0.698, 0.314, 0.000),    // #b25000
+    patch: Color::from_rgb(0.537, 0.267, 0.671),  // #8944ab
     delete: Color::from_rgb(0.843, 0.000, 0.082), // #d70015
-    other: Color::from_rgb(0.388, 0.388, 0.400), // #636366
+    other: Color::from_rgb(0.388, 0.388, 0.400),  // #636366
 };
 
 const APPLE_LIGHT_STATUS: StatusColors = StatusColors {
     success: Color::from_rgb(0.122, 0.478, 0.204), // #1f7a34
     warning: Color::from_rgb(0.627, 0.353, 0.000), // #a05a00
     client_error: Color::from_rgb(0.698, 0.314, 0.000), // #b25000
-    error: Color::from_rgb(0.843, 0.000, 0.082), // #d70015
+    error: Color::from_rgb(0.843, 0.000, 0.082),   // #d70015
 };
 
 pub const THEMES: &[ThemeSpec] = &[
@@ -447,18 +447,18 @@ pub const THEMES: &[ThemeSpec] = &[
         name: "Apple Dark",
         dark: true,
         background: Color::from_rgb(0.110, 0.110, 0.118), // #1c1c1e
-        surface: Color::from_rgb(0.110, 0.110, 0.118), // #1c1c1e
+        surface: Color::from_rgb(0.110, 0.110, 0.118),    // #1c1c1e
         surface_high: Color::from_rgb(0.227, 0.227, 0.235), // #3a3a3c
         surface_raised: Color::from_rgb(0.173, 0.173, 0.180), // #2c2c2e
-        row_odd: Color::from_rgb(0.137, 0.137, 0.145), // #232325
-        border: Color::from_rgb(0.282, 0.282, 0.290), // #48484a
+        row_odd: Color::from_rgb(0.137, 0.137, 0.145),    // #232325
+        border: Color::from_rgb(0.282, 0.282, 0.290),     // #48484a
         border_subtle: Color::from_rgb(0.220, 0.220, 0.227), // #38383a
-        text: Color::from_rgb(0.961, 0.961, 0.969), // #f5f5f7
+        text: Color::from_rgb(0.961, 0.961, 0.969),       // #f5f5f7
         text_muted: Color::from_rgb(0.682, 0.682, 0.698), // #aeaeb2
         text_subtle: Color::from_rgb(0.557, 0.557, 0.576), // #8e8e93
-        accent: Color::from_rgb(0.039, 0.518, 1.000), // #0a84ff
-        hover: Color::from_rgb(0.200, 0.200, 0.212), // #333336
-        chrome: Color::from_rgb(0.000, 0.000, 0.000), // #000000
+        accent: Color::from_rgb(0.039, 0.518, 1.000),     // #0a84ff
+        hover: Color::from_rgb(0.200, 0.200, 0.212),      // #333336
+        chrome: Color::from_rgb(0.000, 0.000, 0.000),     // #000000
         sidebar: Some(Color::from_rgb(0.173, 0.173, 0.180)), // #2c2c2e
         methods: APPLE_DARK_METHODS,
         status: APPLE_DARK_STATUS,
@@ -469,18 +469,18 @@ pub const THEMES: &[ThemeSpec] = &[
         name: "Apple Light",
         dark: false,
         background: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
-        surface: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
+        surface: Color::from_rgb(1.000, 1.000, 1.000),    // #ffffff
         surface_high: Color::from_rgb(0.898, 0.898, 0.918), // #e5e5ea
         surface_raised: Color::from_rgb(1.000, 1.000, 1.000), // #ffffff
-        row_odd: Color::from_rgb(0.980, 0.980, 0.988), // #fafafc
-        border: Color::from_rgb(0.780, 0.780, 0.800), // #c7c7cc
+        row_odd: Color::from_rgb(0.980, 0.980, 0.988),    // #fafafc
+        border: Color::from_rgb(0.780, 0.780, 0.800),     // #c7c7cc
         border_subtle: Color::from_rgb(0.820, 0.820, 0.839), // #d1d1d6
-        text: Color::from_rgb(0.114, 0.114, 0.122), // #1d1d1f
+        text: Color::from_rgb(0.114, 0.114, 0.122),       // #1d1d1f
         text_muted: Color::from_rgb(0.388, 0.388, 0.400), // #636366
         text_subtle: Color::from_rgb(0.557, 0.557, 0.576), // #8e8e93
-        accent: Color::from_rgb(0.000, 0.478, 1.000), // #007aff
-        hover: Color::from_rgb(0.910, 0.910, 0.929), // #e8e8ed
-        chrome: Color::from_rgb(0.949, 0.949, 0.969), // #f2f2f7
+        accent: Color::from_rgb(0.000, 0.478, 1.000),     // #007aff
+        hover: Color::from_rgb(0.910, 0.910, 0.929),      // #e8e8ed
+        chrome: Color::from_rgb(0.949, 0.949, 0.969),     // #f2f2f7
         sidebar: Some(Color::from_rgb(0.949, 0.949, 0.969)), // #f2f2f7
         methods: APPLE_LIGHT_METHODS,
         status: APPLE_LIGHT_STATUS,
@@ -616,7 +616,11 @@ impl Tokens {
             accent_fill: accent_fill(spec),
             error_fill: error_fill(spec),
             error_soft: soft(spec.status.error, spec.dark),
-            surface_hover: mix(spec.surface_high, spec.text, if spec.dark { 0.05 } else { 0.035 }),
+            surface_hover: mix(
+                spec.surface_high,
+                spec.text,
+                if spec.dark { 0.05 } else { 0.035 },
+            ),
             on_raised: raised_tokens(spec, raised),
             scrim: if spec.dark {
                 Color::from_rgba(0.0, 0.0, 0.0, 0.5)
@@ -631,7 +635,6 @@ impl Tokens {
             syntax: syntax_colors(spec, accent_text),
         }
     }
-
 
     /// Text color for a status code: 2xx success, 3xx accent, 4xx orange,
     /// 5xx and network failure (0) red.
@@ -700,7 +703,9 @@ const ERROR_FILL_MIN_SATURATION: f32 = 0.65;
 fn error_fill(spec: &ThemeSpec) -> Color {
     let (hue, saturation, mut lightness) = hsl(spec.status.error);
     let saturation = saturation.max(ERROR_FILL_MIN_SATURATION);
-    while lightness > 0.0 && contrast(Color::WHITE, from_hsl(hue, saturation, lightness)) < ERROR_FILL_CONTRAST {
+    while lightness > 0.0
+        && contrast(Color::WHITE, from_hsl(hue, saturation, lightness)) < ERROR_FILL_CONTRAST
+    {
         lightness -= 0.01;
     }
     from_hsl(hue, saturation, lightness.max(0.0))
@@ -756,7 +761,11 @@ fn raised_tokens(spec: &ThemeSpec, raised: Color) -> RaisedTokens {
     let m = spec.methods;
     let st = spec.status;
     RaisedTokens {
-        border: if spec.dark { spec.border } else { spec.border_subtle },
+        border: if spec.dark {
+            spec.border
+        } else {
+            spec.border_subtle
+        },
         text_muted: lift(spec.text_muted, 4.5),
         hover: mix(raised, spec.text, if spec.dark { 0.06 } else { 0.04 }),
         selected: if spec.dark {
@@ -852,28 +861,29 @@ impl Palette {
     /// default styles (dropdown menus, scrollbars, plain text). Built once
     /// per theme; iced asks for it every frame.
     pub fn iced_theme() -> iced::Theme {
-        static ICED_THEMES: std::sync::LazyLock<Vec<iced::Theme>> = std::sync::LazyLock::new(|| {
-            THEMES
-                .iter()
-                .enumerate()
-                .map(|(idx, spec)| {
-                    let t = Tokens::for_theme(idx);
-                    // The window clear color is the canvas, so any gap
-                    // between widgets is the same flat color as the panes.
-                    iced::Theme::custom(
-                        spec.name,
-                        iced::theme::Palette {
-                            background: t.canvas,
-                            text: t.text,
-                            primary: t.accent,
-                            success: t.status.success,
-                            warning: t.status.warning,
-                            danger: t.status.error,
-                        },
-                    )
-                })
-                .collect()
-        });
+        static ICED_THEMES: std::sync::LazyLock<Vec<iced::Theme>> =
+            std::sync::LazyLock::new(|| {
+                THEMES
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, spec)| {
+                        let t = Tokens::for_theme(idx);
+                        // The window clear color is the canvas, so any gap
+                        // between widgets is the same flat color as the panes.
+                        iced::Theme::custom(
+                            spec.name,
+                            iced::theme::Palette {
+                                background: t.canvas,
+                                text: t.text,
+                                primary: t.accent,
+                                success: t.status.success,
+                                warning: t.status.warning,
+                                danger: t.status.error,
+                            },
+                        )
+                    })
+                    .collect()
+            });
         ICED_THEMES[Self::theme_idx()].clone()
     }
 
@@ -1033,9 +1043,16 @@ mod contrast_tests {
             );
             let name = spec.name;
             assert!(contrast(Color::WHITE, t.error_fill) >= 4.5, "{name}: rest");
-            assert!(contrast(Color::WHITE, hover) >= 4.5, "{name}: hover {:.2}", contrast(Color::WHITE, hover));
+            assert!(
+                contrast(Color::WHITE, hover) >= 4.5,
+                "{name}: hover {:.2}",
+                contrast(Color::WHITE, hover)
+            );
             let (hue, saturation, _) = hsl(t.error_fill);
-            assert!(!(15.0..345.0).contains(&hue) && saturation >= 0.6, "{name}: hue {hue:.0}, saturation {saturation:.2}");
+            assert!(
+                !(15.0..345.0).contains(&hue) && saturation >= 0.6,
+                "{name}: hue {hue:.0}, saturation {saturation:.2}"
+            );
         }
     }
 
@@ -1066,7 +1083,11 @@ mod contrast_tests {
     #[test]
     fn body_text_clears_4_5_on_all_three_surfaces() {
         for (name, t) in tokens() {
-            for (surface, bg) in [("canvas", t.canvas), ("surface", t.surface), ("raised", t.raised)] {
+            for (surface, bg) in [
+                ("canvas", t.canvas),
+                ("surface", t.surface),
+                ("raised", t.raised),
+            ] {
                 let ratio = contrast(t.text, bg);
                 assert!(ratio >= 4.5, "{name}: text on {surface} {ratio:.2}:1");
             }
@@ -1117,7 +1138,11 @@ mod contrast_tests {
         assert_eq!(t.status_color(302), t.accent_text);
         assert_eq!(t.status_color(422), t.status.client_error);
         assert_eq!(t.status_color(503), t.status.error);
-        assert_eq!(t.status_color(0), t.status.error, "network failure reads as an error");
+        assert_eq!(
+            t.status_color(0),
+            t.status.error,
+            "network failure reads as an error"
+        );
         assert_eq!(t.status_color(101), t.text_muted);
     }
 
@@ -1129,7 +1154,11 @@ mod contrast_tests {
         assert_eq!(m.for_method("OPTIONS"), m.other);
         assert_eq!(m.for_method("HEAD"), m.other);
         let t = Tokens::for_theme(0);
-        assert_eq!(t.method_color("ws"), t.accent_text, "sockets use the accent");
+        assert_eq!(
+            t.method_color("ws"),
+            t.accent_text,
+            "sockets use the accent"
+        );
     }
 
     /// `readable` leaves passing colors alone and lifts failing ones just
@@ -1149,7 +1178,10 @@ mod contrast_tests {
         let pale = Color::from_rgb(0.7, 0.6, 1.0);
         let deepened = readable(pale, white_bg, 4.5);
         assert!(contrast(deepened, white_bg) >= 4.5);
-        assert!(deepened.g < pale.g, "moves toward black on a light background");
+        assert!(
+            deepened.g < pale.g,
+            "moves toward black on a light background"
+        );
     }
 
     /// Code is read as text, on the editor's canvas background.
@@ -1157,7 +1189,15 @@ mod contrast_tests {
     fn syntax_colors_read_on_the_editor_background() {
         for (name, t) in tokens() {
             let s = t.syntax;
-            for (part, color) in [("key", s.key), ("string", s.string), ("number", s.number), ("literal", s.literal), ("punctuation", s.punctuation), ("keyword", s.keyword), ("comment", s.comment)] {
+            for (part, color) in [
+                ("key", s.key),
+                ("string", s.string),
+                ("number", s.number),
+                ("literal", s.literal),
+                ("punctuation", s.punctuation),
+                ("keyword", s.keyword),
+                ("comment", s.comment),
+            ] {
                 let ratio = contrast(color, t.canvas);
                 assert!(ratio >= 4.5, "{name}: syntax {part} {ratio:.2}:1");
             }
@@ -1169,7 +1209,10 @@ mod contrast_tests {
     fn primary_button_labels_clear_4_5() {
         for (name, t) in tokens() {
             let ratio = contrast(t.on_accent, t.accent_fill);
-            assert!(ratio >= 4.5, "{name}: on_accent on accent_fill {ratio:.2}:1");
+            assert!(
+                ratio >= 4.5,
+                "{name}: on_accent on accent_fill {ratio:.2}:1"
+            );
         }
     }
 
@@ -1215,7 +1258,10 @@ mod contrast_tests {
     #[test]
     fn text_reads_on_raised_row_tints() {
         for (name, t) in tokens() {
-            for (tint, bg) in [("hover", t.on_raised.hover), ("selected", t.on_raised.selected)] {
+            for (tint, bg) in [
+                ("hover", t.on_raised.hover),
+                ("selected", t.on_raised.selected),
+            ] {
                 let ratio = contrast(t.text, bg);
                 assert!(ratio >= 4.5, "{name}: text on raised {tint} {ratio:.2}:1");
                 let muted = contrast(t.on_raised.text_muted, bg);

@@ -10,8 +10,8 @@ use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{Group, ImportedGroup};
 use rustman_core::domain::model::Scripts;
-use rustman_core::run::{Runner, SendOptions};
 use rustman_core::past_run::{KEPT_PER_COLLECTION, RunSummary, StoredItem, StoredRun};
+use rustman_core::run::{Runner, SendOptions};
 use rustman_core::store::{Change, StoreError};
 use tokio_util::sync::CancellationToken;
 
@@ -30,9 +30,16 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 return load_past_runs(state, collection_id);
             }
         }
-        RunnerMsg::PastRunsLoaded { collection_id, runs } => match runs {
+        RunnerMsg::PastRunsLoaded {
+            collection_id,
+            runs,
+        } => match runs {
             Ok(runs) => {
-                if let Some(runner) = state.runner.as_mut().filter(|r| r.collection_id == collection_id) {
+                if let Some(runner) = state
+                    .runner
+                    .as_mut()
+                    .filter(|r| r.collection_id == collection_id)
+                {
                     runner.past_runs = runs;
                 }
             }
@@ -44,8 +51,12 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             }
         }
         RunnerMsg::PastRunLoaded(Ok(Some(run))) => show_past_run(state, *run),
-        RunnerMsg::PastRunLoaded(Ok(None)) => state.status_message = Some("That run is no longer saved".to_owned()),
-        RunnerMsg::PastRunLoaded(Err(e)) => state.status_message = Some(format!("Couldn't read that run: {e}")),
+        RunnerMsg::PastRunLoaded(Ok(None)) => {
+            state.status_message = Some("That run is no longer saved".to_owned())
+        }
+        RunnerMsg::PastRunLoaded(Err(e)) => {
+            state.status_message = Some(format!("Couldn't read that run: {e}"))
+        }
         RunnerMsg::Closed => {
             if let Some(runner) = state.runner.take()
                 && let Some(cancel) = runner.cancel
@@ -55,11 +66,19 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         }
         RunnerMsg::Started => {
             edit_runner(state, RunnerState::relist);
-            let indices = state.runner.as_ref().map(RunnerState::shown).unwrap_or_default();
+            let indices = state
+                .runner
+                .as_ref()
+                .map(RunnerState::shown)
+                .unwrap_or_default();
             return start(state, indices);
         }
         RunnerMsg::FailedRerun => {
-            let indices = state.runner.as_ref().map(failed_indices).unwrap_or_default();
+            let indices = state
+                .runner
+                .as_ref()
+                .map(failed_indices)
+                .unwrap_or_default();
             return start(state, indices);
         }
         RunnerMsg::Stopped => {
@@ -79,7 +98,11 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             if let Some(runner) = current(state, generation)
                 && let Some(item) = runner.items.get(index)
             {
-                let again = RunItem { running: false, result: None, ..item.clone() };
+                let again = RunItem {
+                    running: false,
+                    result: None,
+                    ..item.clone()
+                };
                 runner.items.push(again);
             }
         }
@@ -88,7 +111,11 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 item.running = true;
             }
         }
-        RunnerMsg::StepDone { generation, index, result } => {
+        RunnerMsg::StepDone {
+            generation,
+            index,
+            result,
+        } => {
             if let Some(runner) = current(state, generation) {
                 if let Some(item) = runner.items.get_mut(index) {
                     item.running = false;
@@ -98,7 +125,10 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 runner.selected.get_or_insert(index);
             }
         }
-        RunnerMsg::Finished { generation, changes } => finish(state, generation, *changes),
+        RunnerMsg::Finished {
+            generation,
+            changes,
+        } => finish(state, generation, *changes),
         RunnerMsg::Selected(index) => {
             if let Some(runner) = state.runner.as_mut() {
                 runner.selected = Some(index);
@@ -109,10 +139,14 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 o.delay_text = text;
             }
         }),
-        RunnerMsg::StopOnFailureToggled => edit_options(state, |o| o.stop_on_failure = !o.stop_on_failure),
+        RunnerMsg::StopOnFailureToggled => {
+            edit_options(state, |o| o.stop_on_failure = !o.stop_on_failure)
+        }
         RunnerMsg::KeepChangesToggled => edit_options(state, |o| o.keep_changes = !o.keep_changes),
         RunnerMsg::FilterChanged(text) => edit_options(state, |o| o.filter = text),
-        RunnerMsg::EnvironmentChosen(id) => edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id)),
+        RunnerMsg::EnvironmentChosen(id) => {
+            edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id))
+        }
         RunnerMsg::ExportRequested(format) => return export(state, format),
         RunnerMsg::DataPick => {
             if state.runner.as_ref().is_some_and(|r| !r.is_running()) {
@@ -140,7 +174,9 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             edit_runner(state, |runner| runner.ignore_headers_text.clone_from(&text));
             edit_rules(state, |rules| rules.ignore_headers = split_list(&text));
         }
-        RunnerMsg::CompareHeadersToggled => edit_rules(state, |rules| rules.compare_headers = !rules.compare_headers),
+        RunnerMsg::CompareHeadersToggled => edit_rules(state, |rules| {
+            rules.compare_headers = !rules.compare_headers
+        }),
         RunnerMsg::Exported(result) => {
             state.status_message = Some(match result {
                 Ok(path) => format!("Saved the run's report to {path}"),
@@ -197,8 +233,12 @@ fn pick_data_file() -> Task<Message> {
 }
 
 fn read_data_file(path: &std::path::Path) -> Result<DataFile, String> {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let size = std::fs::metadata(path).map_err(|e| format!("Could not read {name}: {e}"))?.len();
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let size = std::fs::metadata(path)
+        .map_err(|e| format!("Could not read {name}: {e}"))?
+        .len();
     if size > MAX_DATA_FILE_BYTES {
         return Err(format!("{name} is larger than 16 MB"));
     }
@@ -214,7 +254,10 @@ fn data_file(name: &str, text: &str) -> Result<DataFile, String> {
             rows.len()
         ));
     }
-    Ok(DataFile { name: name.to_owned(), rows })
+    Ok(DataFile {
+        name: name.to_owned(),
+        rows,
+    })
 }
 
 fn failed_indices(runner: &RunnerState) -> Vec<usize> {
@@ -236,9 +279,13 @@ pub(super) fn requests_in<'a>(group: &'a ImportedGroup, out: &mut Vec<&'a SavedR
 }
 
 pub(super) fn find_group<'a>(groups: &'a [ImportedGroup], id: &str) -> Option<&'a ImportedGroup> {
-    groups
-        .iter()
-        .find_map(|g| if g.id == id { Some(g) } else { find_group(&g.groups, id) })
+    groups.iter().find_map(|g| {
+        if g.id == id {
+            Some(g)
+        } else {
+            find_group(&g.groups, id)
+        }
+    })
 }
 
 /// The collection a folder sits in, walking up its parents.
@@ -325,7 +372,9 @@ fn open(state: &mut AppState, target: AuthTarget) -> Option<String> {
 }
 
 fn attempts_allowed(request: &SavedRequest) -> u32 {
-    request.retry.map_or(1, |retry| u32::from(retry.limited().count) + 1)
+    request
+        .retry
+        .map_or(1, |retry| u32::from(retry.limited().count) + 1)
 }
 
 fn load_past_runs(state: &AppState, collection_id: String) -> Task<Message> {
@@ -333,8 +382,15 @@ fn load_past_runs(state: &AppState, collection_id: String) -> Task<Message> {
         return Task::none();
     };
     let wanted = collection_id.clone();
-    let read = store.read(move |store| rustman_store::list_runs(store.connection(), &wanted).map_err(StoreError::new));
-    Task::perform(read, move |runs| Message::Runner(RunnerMsg::PastRunsLoaded { collection_id, runs }))
+    let read = store.read(move |store| {
+        rustman_store::list_runs(store.connection(), &wanted).map_err(StoreError::new)
+    });
+    Task::perform(read, move |runs| {
+        Message::Runner(RunnerMsg::PastRunsLoaded {
+            collection_id,
+            runs,
+        })
+    })
 }
 
 fn read_past_run(state: &AppState, id: String) -> Task<Message> {
@@ -342,7 +398,9 @@ fn read_past_run(state: &AppState, id: String) -> Task<Message> {
         return Task::none();
     };
     let read = store.read(move |store| {
-        rustman_store::get_run(store.connection(), &id).map(|run| run.map(Box::new)).map_err(StoreError::new)
+        rustman_store::get_run(store.connection(), &id)
+            .map(|run| run.map(Box::new))
+            .map_err(StoreError::new)
     });
     Task::perform(read, |run| Message::Runner(RunnerMsg::PastRunLoaded(run)))
 }
@@ -350,8 +408,16 @@ fn read_past_run(state: &AppState, id: String) -> Task<Message> {
 /// Lists a saved run's requests with how they went, under the environment and
 /// data rows it used, so "Run failed again" repeats exactly its failures.
 fn show_past_run(state: &mut AppState, run: StoredRun) {
-    let requests = state.requests.get(&run.header.collection_id).map_or(&[][..], Vec::as_slice);
-    let allowed = |request_id: &str| requests.iter().find(|r| r.id == request_id).map_or(1, attempts_allowed);
+    let requests = state
+        .requests
+        .get(&run.header.collection_id)
+        .map_or(&[][..], Vec::as_slice);
+    let allowed = |request_id: &str| {
+        requests
+            .iter()
+            .find(|r| r.id == request_id)
+            .map_or(1, attempts_allowed)
+    };
     let items: Vec<RunItem> = run
         .items
         .iter()
@@ -371,16 +437,25 @@ fn show_past_run(state: &mut AppState, run: StoredRun) {
             attempts_allowed: allowed(&item.request_id),
         })
         .collect();
-    let env_id = state.environments.iter().any(|e| e.id == run.header.env_id).then(|| run.header.env_id.clone());
+    let env_id = state
+        .environments
+        .iter()
+        .any(|e| e.id == run.header.env_id)
+        .then(|| run.header.env_id.clone());
     let summary = run.header.summary;
-    let Some(runner) = state.runner.as_mut().filter(|r| !r.is_running() && r.collection_id == run.header.collection_id)
+    let Some(runner) = state
+        .runner
+        .as_mut()
+        .filter(|r| !r.is_running() && r.collection_id == run.header.collection_id)
     else {
         return;
     };
     runner.options.env_id = env_id;
     runner.options.data = summary.data_row_count.map(|count| DataFile {
         name: summary.data_name.clone().unwrap_or_default(),
-        rows: (0..count).map(|row| summary.data_rows.get(&row).cloned().unwrap_or_default()).collect(),
+        rows: (0..count)
+            .map(|row| summary.data_rows.get(&row).cloned().unwrap_or_default())
+            .collect(),
     });
     runner.items = items;
     runner.selected = None;
@@ -407,11 +482,13 @@ fn stored_run(runner: &RunnerState, env_id: &str) -> Option<StoredRun> {
     if items.is_empty() {
         return None;
     }
-    let note = runner
-        .note
-        .clone()
-        .or_else(|| (runner.phase == RunPhase::Stopped).then(|| "Stopped before the end".to_owned()));
-    let mut summary = RunSummary { note, ..RunSummary::default() };
+    let note = runner.note.clone().or_else(|| {
+        (runner.phase == RunPhase::Stopped).then(|| "Stopped before the end".to_owned())
+    });
+    let mut summary = RunSummary {
+        note,
+        ..RunSummary::default()
+    };
     if let Some(data) = &runner.options.data {
         summary.data_name = Some(data.name.clone());
         summary.data_row_count = Some(data.rows.len());
@@ -421,7 +498,13 @@ fn stored_run(runner: &RunnerState, env_id: &str) -> Option<StoredRun> {
             }
         }
     }
-    Some(StoredRun::new(runner.collection_id.clone(), env_id.to_owned(), runner.started_at, items, summary))
+    Some(StoredRun::new(
+        runner.collection_id.clone(),
+        env_id.to_owned(),
+        runner.started_at,
+        items,
+        summary,
+    ))
 }
 
 /// What a run needs, copied out of the app so the worker owns it.
@@ -473,22 +556,40 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
     let Some(runner_state) = state.runner.as_ref() else {
         return Task::none();
     };
-    let Some(collection) = state.collections.iter().find(|c| c.id == runner_state.collection_id).cloned() else {
+    let Some(collection) = state
+        .collections
+        .iter()
+        .find(|c| c.id == runner_state.collection_id)
+        .cloned()
+    else {
         return Task::none();
     };
-    let saved = state.requests.get(&collection.id).map_or(&[][..], Vec::as_slice);
+    let saved = state
+        .requests
+        .get(&collection.id)
+        .map_or(&[][..], Vec::as_slice);
     let requests: Vec<(usize, Option<usize>, SavedRequest)> = indices
         .iter()
         .filter_map(|&index| {
             let item = runner_state.items.get(index)?;
-            saved.iter().find(|r| r.id == item.request_id).map(|r| (index, item.iteration, r.clone()))
+            saved
+                .iter()
+                .find(|r| r.id == item.request_id)
+                .map(|r| (index, item.iteration, r.clone()))
         })
         .collect();
-    let rows = runner_state.options.data.as_ref().map(|d| d.rows.clone()).unwrap_or_default();
+    let rows = runner_state
+        .options
+        .data
+        .as_ref()
+        .map(|d| d.rows.clone())
+        .unwrap_or_default();
     if requests.len() < indices.len() {
         let missing = indices.len() - requests.len();
-        state.status_message =
-            Some(format!("{missing} request{} no longer exist and were not run", if missing == 1 { "" } else { "s" }));
+        state.status_message = Some(format!(
+            "{missing} request{} no longer exist and were not run",
+            if missing == 1 { "" } else { "s" }
+        ));
     }
     if requests.is_empty() {
         return Task::none();
@@ -532,22 +633,31 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         requests,
         rows,
         batch,
-        runner: Runner::new(ReqwestTransport::new(client), SendOptions { timeout, ..SendOptions::default() }),
+        runner: Runner::new(
+            ReqwestTransport::new(client),
+            SendOptions {
+                timeout,
+                ..SendOptions::default()
+            },
+        ),
         delay: Duration::from_millis(runner_state.options.delay_ms()),
         stop_on_failure: runner_state.options.stop_on_failure,
         listed: runner_state.items.len(),
         note: None,
     };
-    let stream = iced::stream::channel(16, async move |mut out: iced::futures::channel::mpsc::Sender<RunnerMsg>| {
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let worker = tokio::task::spawn_blocking(move || work(job, &sender));
-        while let Some(msg) = receiver.recv().await {
-            if out.send(msg).await.is_err() {
-                break;
+    let stream = iced::stream::channel(
+        16,
+        async move |mut out: iced::futures::channel::mpsc::Sender<RunnerMsg>| {
+            let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+            let worker = tokio::task::spawn_blocking(move || work(job, &sender));
+            while let Some(msg) = receiver.recv().await {
+                if out.send(msg).await.is_err() {
+                    break;
+                }
             }
-        }
-        let _ = worker.await;
-    });
+            let _ = worker.await;
+        },
+    );
     Task::run(stream, Message::Runner)
 }
 
@@ -555,11 +665,17 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
 /// is stopped, or one fails under "stop on failure".
 fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
     let generation = job.generation;
-    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(e) => {
             eprintln!("rustman: the collection runner couldn't start: {e}");
-            let _ = out.send(RunnerMsg::Finished { generation, changes: Box::new(changes(&job)) });
+            let _ = out.send(RunnerMsg::Finished {
+                generation,
+                changes: Box::new(changes(&job)),
+            });
             return;
         }
     };
@@ -573,10 +689,16 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
             .iter()
             .position(|(_, other, _)| *other != iteration)
             .map_or(job.requests.len(), |len| start + len);
-        let pass: Vec<(usize, SavedRequest)> =
-            job.requests[start..end].iter().map(|(index, _, saved)| (*index, saved.clone())).collect();
+        let pass: Vec<(usize, SavedRequest)> = job.requests[start..end]
+            .iter()
+            .map(|(index, _, saved)| (*index, saved.clone()))
+            .collect();
         start = end;
-        let mut plan = Plan::new(pass.iter().map(|(_, saved)| (saved.id.clone(), saved.name.clone())).collect());
+        let mut plan = Plan::new(
+            pass.iter()
+                .map(|(_, saved)| (saved.id.clone(), saved.name.clone()))
+                .collect(),
+        );
         let mut ran = vec![false; pass.len()];
         job.batch.iteration = iteration.and_then(|row| {
             Some(rustman_core::iteration::Iteration {
@@ -601,7 +723,10 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
             let index = if std::mem::replace(&mut ran[position], true) {
                 let index = job.listed + appended;
                 appended += 1;
-                let _ = out.send(RunnerMsg::Repeated { generation, index: *item });
+                let _ = out.send(RunnerMsg::Repeated {
+                    generation,
+                    index: *item,
+                });
                 index
             } else {
                 *item
@@ -619,7 +744,11 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
             };
             let passed = step.outcome.passed;
             let next = step.run.next().cloned();
-            let _ = out.send(RunnerMsg::StepDone { generation, index, result: Box::new(result_of(step)) });
+            let _ = out.send(RunnerMsg::StepDone {
+                generation,
+                index,
+                result: Box::new(result_of(step)),
+            });
             if job.stop_on_failure && !passed {
                 break 'passes;
             }
@@ -641,7 +770,10 @@ fn work(mut job: Job, out: &tokio::sync::mpsc::UnboundedSender<RunnerMsg>) {
         }
     }
     job.note = note;
-    let _ = out.send(RunnerMsg::Finished { generation, changes: Box::new(changes(&job)) });
+    let _ = out.send(RunnerMsg::Finished {
+        generation,
+        changes: Box::new(changes(&job)),
+    });
 }
 
 fn changes(job: &Job) -> RunChanges {
@@ -662,8 +794,20 @@ fn result_of(step: rustman_core::batch::Step) -> RunResult {
         let kept = rustman_core::text::head_capped(&response.body, BODY_KEPT);
         (kept.to_owned(), kept.len() < response.body.len())
     };
-    let logs = step.run.pre_request.logs.into_iter().chain(step.run.tests.logs).collect();
-    RunResult { outcome: step.outcome, body, body_cut, logs, baseline: step.baseline }
+    let logs = step
+        .run
+        .pre_request
+        .logs
+        .into_iter()
+        .chain(step.run.tests.logs)
+        .collect();
+    RunResult {
+        outcome: step.outcome,
+        body,
+        body_cut,
+        logs,
+        baseline: step.baseline,
+    }
 }
 
 /// Ends the run `generation` and, when asked, keeps what its scripts set:
@@ -690,7 +834,11 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
     }
     let keep_changes = runner.options.keep_changes;
     if !changes.recorded.is_empty() {
-        writes.push(Change::PutBaselines(store_baselines(state, &env_id, changes.recorded.clone())));
+        writes.push(Change::PutBaselines(store_baselines(
+            state,
+            &env_id,
+            changes.recorded.clone(),
+        )));
     }
     if !keep_changes {
         if !writes.is_empty() {
@@ -698,7 +846,10 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
         }
         return;
     }
-    if let Some(env) = state.environments.iter_mut().find(|e| !changes.env.id.is_empty() && e.id == changes.env.id)
+    if let Some(env) = state
+        .environments
+        .iter_mut()
+        .find(|e| !changes.env.id.is_empty() && e.id == changes.env.id)
         && env.variables != changes.env.variables
     {
         env.variables = changes.env.variables;
@@ -730,8 +881,15 @@ fn store_baselines(
     snapshots
         .into_iter()
         .map(|snapshot| {
-            let stored = rustman_core::baseline::StoredBaseline { env_id: env_id.to_owned(), recorded_at, snapshot };
-            state.baselines.insert((stored.snapshot.request_id.clone(), env_id.to_owned()), stored.clone());
+            let stored = rustman_core::baseline::StoredBaseline {
+                env_id: env_id.to_owned(),
+                recorded_at,
+                snapshot,
+            };
+            state.baselines.insert(
+                (stored.snapshot.request_id.clone(), env_id.to_owned()),
+                stored.clone(),
+            );
             stored
         })
         .collect()
@@ -742,7 +900,11 @@ fn accept_baseline(state: &mut AppState, index: usize) {
         return;
     };
     let env_id = runner.options.env_id.clone().unwrap_or_default();
-    let Some(result) = runner.items.get_mut(index).and_then(|item| item.result.as_mut()) else {
+    let Some(result) = runner
+        .items
+        .get_mut(index)
+        .and_then(|item| item.result.as_mut())
+    else {
         return;
     };
     let Some(step) = result.baseline.as_mut() else {
@@ -750,7 +912,12 @@ fn accept_baseline(state: &mut AppState, index: usize) {
     };
     let current = step.current.clone();
     step.result = Some(rustman_core::baseline::BaselineResult::default());
-    if let Some(test) = result.outcome.tests.iter_mut().find(|t| t.name.starts_with("baseline:")) {
+    if let Some(test) = result
+        .outcome
+        .tests
+        .iter_mut()
+        .find(|t| t.name.starts_with("baseline:"))
+    {
         test.name = rustman_core::baseline::BaselineResult::default().summary();
         test.passed = true;
     }
@@ -763,7 +930,11 @@ fn accept_baseline(state: &mut AppState, index: usize) {
 }
 
 fn split_list(text: &str) -> Vec<String> {
-    text.split(',').map(str::trim).filter(|part| !part.is_empty()).map(str::to_owned).collect()
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn edit_rules(state: &mut AppState, edit: impl FnOnce(&mut rustman_core::baseline::BaselineRules)) {
@@ -786,13 +957,24 @@ fn render_report(state: &AppState, format: ReportFormat) -> Option<String> {
         .iter()
         .find(|c| c.id == runner.collection_id)
         .map_or_else(|| runner.title.clone(), |c| c.name.clone());
-    let outcomes: Vec<_> = runner.items.iter().filter_map(|i| i.result.as_ref().map(|r| r.outcome.clone())).collect();
-    let entries: Vec<rustman_formats::report::Entry<'_>> =
-        outcomes.iter().map(|outcome| rustman_formats::report::Entry { suite: &suite, outcome }).collect();
+    let outcomes: Vec<_> = runner
+        .items
+        .iter()
+        .filter_map(|i| i.result.as_ref().map(|r| r.outcome.clone()))
+        .collect();
+    let entries: Vec<rustman_formats::report::Entry<'_>> = outcomes
+        .iter()
+        .map(|outcome| rustman_formats::report::Entry {
+            suite: &suite,
+            outcome,
+        })
+        .collect();
     Some(match format {
         ReportFormat::Json => rustman_formats::report::json(&entries),
         ReportFormat::Junit => rustman_formats::report::junit(&entries),
-        ReportFormat::Html => rustman_formats::report::html(&format!("Run of {}", runner.title), &entries),
+        ReportFormat::Html => {
+            rustman_formats::report::html(&format!("Run of {}", runner.title), &entries)
+        }
     })
 }
 
@@ -800,8 +982,16 @@ fn export(state: &AppState, format: ReportFormat) -> Task<Message> {
     let (Some(runner), Some(report)) = (state.runner.as_ref(), render_report(state, format)) else {
         return Task::none();
     };
-    let file_name = format!("{}.{}", runner.title.replace(['/', '\\'], "-"), format.extension());
-    let extension = if format == ReportFormat::Json { "json" } else { format.extension() };
+    let file_name = format!(
+        "{}.{}",
+        runner.title.replace(['/', '\\'], "-"),
+        format.extension()
+    );
+    let extension = if format == ReportFormat::Json {
+        "json"
+    } else {
+        format.extension()
+    };
     Task::perform(
         async move {
             let file = rfd::AsyncFileDialog::new()
@@ -843,7 +1033,9 @@ mod tests {
                 .iter()
                 .map(|status| {
                     let (mut stream, _) = listener.accept().unwrap();
-                    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(10)))
+                        .unwrap();
                     let mut raw = Vec::new();
                     let mut buf = [0; 4096];
                     while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -851,7 +1043,9 @@ mod tests {
                         assert!(n > 0);
                         raw.extend_from_slice(&buf[..n]);
                     }
-                    let reply = format!("HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                    let reply = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    );
                     stream.write_all(reply.as_bytes()).unwrap();
                     String::from_utf8_lossy(&raw).to_ascii_lowercase()
                 })
@@ -867,7 +1061,11 @@ mod tests {
         request
     }
 
-    fn state_with(base: &str, requests: Vec<SavedRequest>, collection: Collection) -> (AppState, TempDir) {
+    fn state_with(
+        base: &str,
+        requests: Vec<SavedRequest>,
+        collection: Collection,
+    ) -> (AppState, TempDir) {
         let dir = TempDir::new("runner");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
         state.environments = vec![AppEnvironment {
@@ -890,7 +1088,11 @@ mod tests {
 
     fn statuses(state: &AppState) -> Vec<Option<u16>> {
         let runner = state.runner.as_ref().unwrap();
-        runner.items.iter().map(|i| i.result.as_ref().map(|r| r.outcome.status)).collect()
+        runner
+            .items
+            .iter()
+            .map(|i| i.result.as_ref().map(|r| r.outcome.status))
+            .collect()
     }
 
     #[test]
@@ -902,7 +1104,11 @@ mod tests {
         if cfg!(feature = "js-scripts") {
             first.test_script = "pm.environment.set(\"seen\", \"yes\");".into();
         }
-        second.headers = vec![KeyValue { key: "X-Seen".into(), value: "{{seen}}".into(), ..KeyValue::new_empty() }];
+        second.headers = vec![KeyValue {
+            key: "X-Seen".into(),
+            value: "{{seen}}".into(),
+            ..KeyValue::new_empty()
+        }];
         let id = collection.id.clone();
         let (mut state, _dir) = state_with(&base, vec![first, second], collection);
 
@@ -921,7 +1127,10 @@ mod tests {
         std::hint::black_box(crate::ui::layout::view(&state));
         if cfg!(feature = "js-scripts") {
             assert!(heads[1].contains("x-seen: yes"), "{}", heads[1]);
-            assert_eq!(state.environments[0].variables["seen"], "yes", "kept after the run");
+            assert_eq!(
+                state.environments[0].variables["seen"], "yes",
+                "kept after the run"
+            );
         } else {
             let second = &state.runner.as_ref().unwrap().items[1];
             assert_eq!(second.result.as_ref().unwrap().outcome.unresolved, ["seen"]);
@@ -933,28 +1142,50 @@ mod tests {
         let (base, server) = serve(&[200, 201, 201]);
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let (mut state, _dir) = state_with(&base, vec![request(&collection, "One", "/one", 0)], collection);
+        let (mut state, _dir) = state_with(
+            &base,
+            vec![request(&collection, "One", "/one", 0)],
+            collection,
+        );
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
 
         send(&mut state, RunnerMsg::BaselineChosen(BaselineMode::Record));
         send(&mut state, RunnerMsg::Started);
         assert_eq!(state.baselines.len(), 1);
         let recorded = state.baselines.values().next().unwrap();
-        assert_eq!((recorded.env_id.as_str(), recorded.snapshot.status), ("env", 200));
+        assert_eq!(
+            (recorded.env_id.as_str(), recorded.snapshot.status),
+            ("env", 200)
+        );
 
         send(&mut state, RunnerMsg::BaselineChosen(BaselineMode::Check));
         send(&mut state, RunnerMsg::Started);
         let item = &state.runner.as_ref().unwrap().items[0];
         let result = item.result.as_ref().unwrap();
         assert!(!result.outcome.passed);
-        assert_eq!(result.outcome.tests[0].name, "baseline: status 200 became 201");
-        assert!(!result.baseline.as_ref().unwrap().result.as_ref().unwrap().is_match());
+        assert_eq!(
+            result.outcome.tests[0].name,
+            "baseline: status 200 became 201"
+        );
+        assert!(
+            !result
+                .baseline
+                .as_ref()
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap()
+                .is_match()
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
 
         send(&mut state, RunnerMsg::BaselineAccepted(0));
         let item = &state.runner.as_ref().unwrap().items[0];
         assert!(item.result.as_ref().unwrap().outcome.passed);
-        assert_eq!(state.baselines.values().next().unwrap().snapshot.status, 201);
+        assert_eq!(
+            state.baselines.values().next().unwrap().snapshot.status,
+            201
+        );
 
         send(&mut state, RunnerMsg::Started);
         let item = &state.runner.as_ref().unwrap().items[0];
@@ -967,14 +1198,20 @@ mod tests {
         let (base, server) = serve(&[200, 500]);
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let requests = vec![request(&collection, "Fine", "/ok", 0), request(&collection, "Broken", "/fail", 1)];
+        let requests = vec![
+            request(&collection, "Fine", "/ok", 0),
+            request(&collection, "Broken", "/fail", 1),
+        ];
         let (mut state, _dir) = state_with(&base, requests, collection);
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
         send(&mut state, RunnerMsg::Started);
         server.join().unwrap();
 
         let junit = render_report(&state, ReportFormat::Junit).unwrap();
-        assert!(junit.contains("<testsuite name=\"Shop\" tests=\"2\" failures=\"1\" errors=\"0\""), "{junit}");
+        assert!(
+            junit.contains("<testsuite name=\"Shop\" tests=\"2\" failures=\"1\" errors=\"0\""),
+            "{junit}"
+        );
         let html = render_report(&state, ReportFormat::Html).unwrap();
         assert!(html.contains("2 requests, 1 failed") && html.contains("Broken"));
         let json = render_report(&state, ReportFormat::Json).unwrap();
@@ -986,18 +1223,31 @@ mod tests {
     fn ignore_rules_typed_in_the_runner_are_saved_on_the_collection() {
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let (mut state, _dir) = state_with("http://127.0.0.1:1", vec![request(&collection, "One", "/one", 0)], collection);
+        let (mut state, _dir) = state_with(
+            "http://127.0.0.1:1",
+            vec![request(&collection, "One", "/one", 0)],
+            collection,
+        );
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
 
-        send(&mut state, RunnerMsg::IgnorePathsChanged("$.id, $.at,".into()));
-        send(&mut state, RunnerMsg::IgnoreHeadersChanged("x-trace".into()));
+        send(
+            &mut state,
+            RunnerMsg::IgnorePathsChanged("$.id, $.at,".into()),
+        );
+        send(
+            &mut state,
+            RunnerMsg::IgnoreHeadersChanged("x-trace".into()),
+        );
         send(&mut state, RunnerMsg::CompareHeadersToggled);
 
         let rules = &state.collections[0].baseline_rules;
         assert_eq!(rules.ignore_paths, ["$.id", "$.at"]);
         assert_eq!(rules.ignore_headers, ["x-trace"]);
         assert!(rules.compare_headers);
-        assert_eq!(state.runner.as_ref().unwrap().ignore_paths_text, "$.id, $.at,");
+        assert_eq!(
+            state.runner.as_ref().unwrap().ignore_paths_text,
+            "$.id, $.at,"
+        );
     }
 
     #[test]
@@ -1005,7 +1255,10 @@ mod tests {
         let (base, server) = serve(&[500]);
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let requests = vec![request(&collection, "Broken", "/fail", 0), request(&collection, "Next", "/next", 1)];
+        let requests = vec![
+            request(&collection, "Broken", "/fail", 0),
+            request(&collection, "Next", "/next", 1),
+        ];
         let (mut state, _dir) = state_with(&base, requests, collection);
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
         send(&mut state, RunnerMsg::StopOnFailureToggled);
@@ -1018,7 +1271,11 @@ mod tests {
         state.environments[0].variables.insert("base".into(), base);
         send(&mut state, RunnerMsg::FailedRerun);
         server.join().unwrap();
-        assert_eq!(statuses(&state), [Some(200), None], "only the failed request ran again");
+        assert_eq!(
+            statuses(&state),
+            [Some(200), None],
+            "only the failed request ran again"
+        );
     }
 
     fn saved_runs(state: &AppState, collection_id: &str) -> Vec<rustman_core::past_run::RunHeader> {
@@ -1030,9 +1287,15 @@ mod tests {
         let (base, server) = serve(&[200, 500]);
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let requests = vec![request(&collection, "Fine", "/ok", 0), request(&collection, "Broken", "/fail", 1)];
+        let requests = vec![
+            request(&collection, "Fine", "/ok", 0),
+            request(&collection, "Broken", "/fail", 1),
+        ];
         let (mut state, _dir) = state_with(&base, requests, collection);
-        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(
+            &mut state,
+            RunnerMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
         assert!(state.runner.as_ref().unwrap().past_runs.is_empty());
 
         send(&mut state, RunnerMsg::Started);
@@ -1059,7 +1322,10 @@ mod tests {
             on: rustman_core::retry::RetryOn::default(),
         });
         let (mut state, _dir) = state_with(&base, vec![flaky], collection);
-        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(
+            &mut state,
+            RunnerMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
 
         send(&mut state, RunnerMsg::Started);
 
@@ -1069,7 +1335,9 @@ mod tests {
         let outcome = &item.result.as_ref().unwrap().outcome;
         assert!(outcome.passed);
         assert_eq!((outcome.status, outcome.attempts), (200, 3));
-        let stored = rustman_store::get_run(&state.db(), &saved_runs(&state, &id)[0].id).unwrap().unwrap();
+        let stored = rustman_store::get_run(&state.db(), &saved_runs(&state, &id)[0].id)
+            .unwrap()
+            .unwrap();
         assert_eq!(stored.items[0].outcome.attempts, 3);
         std::hint::black_box(crate::ui::layout::view(&state));
     }
@@ -1080,14 +1348,32 @@ mod tests {
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
         let mut one = request(&collection, "One", "/one", 0);
-        one.headers = vec![KeyValue { key: "X-User".into(), value: "{{user}}".into(), ..KeyValue::new_empty() }];
+        one.headers = vec![KeyValue {
+            key: "X-User".into(),
+            value: "{{user}}".into(),
+            ..KeyValue::new_empty()
+        }];
         let (mut state, _dir) = state_with(&base, vec![one], collection);
-        state.environments.push(AppEnvironment { id: "other".into(), name: "Other".into(), ..Default::default() });
-        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
-        send(&mut state, RunnerMsg::DataLoaded(Ok(data_file("users.csv", "user
+        state.environments.push(AppEnvironment {
+            id: "other".into(),
+            name: "Other".into(),
+            ..Default::default()
+        });
+        send(
+            &mut state,
+            RunnerMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
+        send(
+            &mut state,
+            RunnerMsg::DataLoaded(Ok(data_file(
+                "users.csv",
+                "user
 ann
 bob
-").unwrap())));
+",
+            )
+            .unwrap())),
+        );
         send(&mut state, RunnerMsg::Started);
         server.join().unwrap();
         assert_eq!(statuses(&state), [Some(200), Some(500)]);
@@ -1101,9 +1387,15 @@ bob
         let runner = state.runner.as_ref().unwrap();
         assert_eq!(runner.phase, RunPhase::Finished);
         assert_eq!(runner.options.env_id.as_deref(), Some("env"));
-        assert_eq!(runner.options.data.as_ref().map(|d| d.name.as_str()), Some("users.csv"));
+        assert_eq!(
+            runner.options.data.as_ref().map(|d| d.name.as_str()),
+            Some("users.csv")
+        );
         assert_eq!(statuses(&state), [Some(200), Some(500)]);
-        assert_eq!(runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(), [Some(0), Some(1)]);
+        assert_eq!(
+            runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
 
         let (again, server) = serve(&[200]);
@@ -1113,19 +1405,30 @@ bob
 
         assert_eq!(heads.len(), 1);
         assert!(heads[0].contains("x-user: bob"), "{}", heads[0]);
-        assert_eq!(statuses(&state), [Some(200), Some(200)], "the passed row keeps its old result");
+        assert_eq!(
+            statuses(&state),
+            [Some(200), Some(200)],
+            "the passed row keeps its old result"
+        );
     }
 
     #[test]
     fn opening_a_run_that_is_gone_says_so() {
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        let (mut state, _dir) = state_with(
+            "http://127.0.0.1:9",
+            vec![request(&collection, "One", "/1", 0)],
+            collection,
+        );
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
 
         send(&mut state, RunnerMsg::PastRunOpened("missing".into()));
 
-        assert_eq!(state.status_message.as_deref(), Some("That run is no longer saved"));
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("That run is no longer saved")
+        );
     }
 
     #[test]
@@ -1137,7 +1440,11 @@ bob
         let mut also_inside = request(&collection, "Delete user", "/users/1", 1);
         also_inside.group_id = Some(folder.id.clone());
         let outside = request(&collection, "Health", "/health", 0);
-        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![outside, inside, also_inside], collection);
+        let (mut state, _dir) = state_with(
+            "http://127.0.0.1:9",
+            vec![outside, inside, also_inside],
+            collection,
+        );
         state.groups.push(folder.clone());
 
         send(&mut state, RunnerMsg::Opened(AuthTarget::Group(folder.id)));
@@ -1154,7 +1461,11 @@ bob
     fn results_of_a_replaced_run_are_dropped_and_stopping_and_closing_cancel() {
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        let (mut state, _dir) = state_with(
+            "http://127.0.0.1:9",
+            vec![request(&collection, "One", "/1", 0)],
+            collection,
+        );
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
         let token = CancellationToken::new();
         {
@@ -1176,7 +1487,14 @@ bob
             logs: Vec::new(),
             baseline: None,
         };
-        send(&mut state, RunnerMsg::StepDone { generation: 1, index: 0, result: Box::new(stale) });
+        send(
+            &mut state,
+            RunnerMsg::StepDone {
+                generation: 1,
+                index: 0,
+                result: Box::new(stale),
+            },
+        );
         assert_eq!(statuses(&state), [None]);
 
         send(&mut state, RunnerMsg::Stopped);
@@ -1193,17 +1511,28 @@ bob
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
         let mut one = request(&collection, "One", "/one", 0);
-        one.headers = vec![KeyValue { key: "X-User".into(), value: "{{user}}".into(), ..KeyValue::new_empty() }];
+        one.headers = vec![KeyValue {
+            key: "X-User".into(),
+            value: "{{user}}".into(),
+            ..KeyValue::new_empty()
+        }];
         let (mut state, _dir) = state_with(&base, vec![one], collection);
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
 
-        let data = data_file("users.csv", "user
+        let data = data_file(
+            "users.csv",
+            "user
 ann
 bob
-").unwrap();
+",
+        )
+        .unwrap();
         send(&mut state, RunnerMsg::DataLoaded(Ok(data)));
         let runner = state.runner.as_ref().unwrap();
-        assert_eq!(runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(), [Some(0), Some(1)]);
+        assert_eq!(
+            runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
 
         send(&mut state, RunnerMsg::Started);
@@ -1211,9 +1540,16 @@ bob
         assert!(heads[0].contains("x-user: ann"), "{}", heads[0]);
         assert!(heads[1].contains("x-user: bob"), "{}", heads[1]);
         let runner = state.runner.as_ref().unwrap();
-        let passes: Vec<_> = runner.items.iter().map(|i| i.result.as_ref().unwrap().outcome.iteration).collect();
+        let passes: Vec<_> = runner
+            .items
+            .iter()
+            .map(|i| i.result.as_ref().unwrap().outcome.iteration)
+            .collect();
         assert_eq!(passes, [Some(1), Some(2)]);
-        assert!(!state.environments[0].variables.contains_key("user"), "data never leaks into the environment");
+        assert!(
+            !state.environments[0].variables.contains_key("user"),
+            "data never leaks into the environment"
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
 
         send(&mut state, RunnerMsg::DataCleared);
@@ -1224,18 +1560,38 @@ bob
 
     #[test]
     fn a_bad_or_huge_data_file_is_refused_with_a_reason() {
-        assert!(data_file("a.csv", "a,b
+        assert!(
+            data_file(
+                "a.csv",
+                "a,b
 1,2,3
-").unwrap_err().contains("row 1"));
+"
+            )
+            .unwrap_err()
+            .contains("row 1")
+        );
         assert!(data_file("a.json", "{}").unwrap_err().contains("array"));
-        let mut text = String::from("a
-");
-        text.push_str(&"1
-".repeat(MAX_DATA_ROWS + 1));
-        assert!(data_file("big.csv", &text).unwrap_err().contains("rustman-cli"));
+        let mut text = String::from(
+            "a
+",
+        );
+        text.push_str(
+            &"1
+"
+            .repeat(MAX_DATA_ROWS + 1),
+        );
+        assert!(
+            data_file("big.csv", &text)
+                .unwrap_err()
+                .contains("rustman-cli")
+        );
         let collection = Collection::new("Shop".into());
         let id = collection.id.clone();
-        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        let (mut state, _dir) = state_with(
+            "http://127.0.0.1:9",
+            vec![request(&collection, "One", "/1", 0)],
+            collection,
+        );
         send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
         send(&mut state, RunnerMsg::DataLoaded(Err("boom".into())));
         assert_eq!(state.status_message.as_deref(), Some("boom"));

@@ -117,6 +117,7 @@ pub struct AppState {
     /// The collection runner, while open.
     pub runner: Option<crate::state::runner::RunnerState>,
     pub load: Option<crate::state::load::LoadState>,
+    pub find: Option<crate::state::find::FindState>,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
@@ -229,6 +230,7 @@ impl AppState {
             || self.settings_page.is_some()
             || self.runner.is_some()
             || self.load.is_some()
+            || self.find.is_some()
     }
 
     /// The timeout requests are sent with: the typed one, or the stock one
@@ -236,7 +238,11 @@ impl AppState {
     /// and text included).
     pub(crate) fn request_timeout(&self) -> std::time::Duration {
         let typed = std::time::Duration::from_millis(self.default_timeout_ms);
-        if typed >= MIN_TIMEOUT { typed } else { rustman_core::run::SendOptions::default().timeout }
+        if typed >= MIN_TIMEOUT {
+            typed
+        } else {
+            rustman_core::run::SendOptions::default().timeout
+        }
     }
 
     /// The timeout a request is sent with: its own when it has one of at
@@ -265,17 +271,26 @@ impl AppState {
 
     /// [`Self::effective_env`] for `tab`, which a task may outlive being the
     /// active one.
-    pub(crate) fn effective_env_for(&self, tab: &crate::state::tabs::RequestTabState) -> Option<AppEnvironment> {
+    pub(crate) fn effective_env_for(
+        &self,
+        tab: &crate::state::tabs::RequestTabState,
+    ) -> Option<AppEnvironment> {
         let collection_variables = tab
             .saved_as
             .as_ref()
             .and_then(|(collection_id, _)| self.collections.iter().find(|c| &c.id == collection_id))
             .map_or(&[][..], |c| c.variables.as_slice());
-        crate::domain::environment::layered_with_globals(&self.globals, collection_variables, self.active_env())
+        crate::domain::environment::layered_with_globals(
+            &self.globals,
+            collection_variables,
+            self.active_env(),
+        )
     }
 
     pub(crate) fn defined_names(&self) -> std::collections::HashSet<String> {
-        self.effective_env().map(|env| env.variables.into_keys().collect()).unwrap_or_default()
+        self.effective_env()
+            .map(|env| env.variables.into_keys().collect())
+            .unwrap_or_default()
     }
 
     /// Queues `changes` on the storage thread, as one transaction.
@@ -441,7 +456,11 @@ fn app_theme(_state: &AppState) -> iced::Theme {
 fn view(state: &AppState) -> Element<'_, Message> {
     let workspace = crate::ui::layout::view(state);
     if state.splash.active() {
-        iced::widget::stack![workspace, crate::ui::splash::view(state.splash, state.tokens())].into()
+        iced::widget::stack![
+            workspace,
+            crate::ui::splash::view(state.splash, state.tokens())
+        ]
+        .into()
     } else {
         workspace
     }
@@ -483,7 +502,13 @@ pub(crate) fn settle(state: &mut AppState, task: iced::Task<crate::message::Mess
             ),
         None => Vec::new(),
     };
-    messages.extend(state.store.as_ref().map(store::Store::failed_so_far).unwrap_or_default());
+    messages.extend(
+        state
+            .store
+            .as_ref()
+            .map(store::Store::failed_so_far)
+            .unwrap_or_default(),
+    );
     for message in messages {
         let next = crate::app::update::update(state, message);
         settle(state, next);

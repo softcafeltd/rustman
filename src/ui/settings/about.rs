@@ -2,7 +2,9 @@ use iced::widget::{column, row, svg, text};
 use iced::{Alignment, Element};
 
 use crate::message::Message;
-use crate::ui::theme::{CONTROL_LG, SPACE_LG, SPACE_XL, SPACE_XS, TEXT_LG, TEXT_SM, Tokens, UI_FONT_MEDIUM};
+use crate::ui::theme::{
+    CONTROL_LG, SPACE_LG, SPACE_XL, SPACE_XS, TEXT_LG, TEXT_SM, Tokens, UI_FONT_MEDIUM,
+};
 
 const LOGO: &[u8] = include_bytes!("../../../public/rustman-logo.svg");
 

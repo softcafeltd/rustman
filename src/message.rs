@@ -16,6 +16,7 @@ pub enum Message {
     Cookies(CookiesMsg),
     Runner(RunnerMsg),
     Load(LoadMsg),
+    Find(FindMsg),
     VarCard(VarCardMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
@@ -116,10 +117,23 @@ pub enum RunnerMsg {
     Stopped,
     /// A script jumped back to the request at `index`: it runs again on a
     /// row of its own, appended to the list.
-    Repeated { generation: u64, index: usize },
-    StepStarted { generation: u64, index: usize },
-    StepDone { generation: u64, index: usize, result: Box<crate::state::runner::RunResult> },
-    Finished { generation: u64, changes: Box<RunChanges> },
+    Repeated {
+        generation: u64,
+        index: usize,
+    },
+    StepStarted {
+        generation: u64,
+        index: usize,
+    },
+    StepDone {
+        generation: u64,
+        index: usize,
+        result: Box<crate::state::runner::RunResult>,
+    },
+    Finished {
+        generation: u64,
+        changes: Box<RunChanges>,
+    },
     Selected(usize),
     PastRunsLoaded {
         collection_id: String,
@@ -147,6 +161,22 @@ pub enum RunnerMsg {
 }
 
 #[derive(Debug, Clone)]
+pub enum FindMsg {
+    Opened,
+    Closed,
+    PatternChanged(String),
+    ReplacementChanged(String),
+    RegexToggled,
+    CaseToggled,
+    WordToggled,
+    ScopeChosen(Option<String>),
+    HitToggled(usize),
+    AllToggled(bool),
+    ReplaceSelected,
+    UndoReplace,
+}
+
+#[derive(Debug, Clone)]
 pub enum LoadMsg {
     Opened(crate::state::sidebar::AuthTarget),
     OpenedRequest(String),
@@ -164,7 +194,10 @@ pub enum LoadMsg {
     ScriptsToggled,
     EnvironmentChosen(String),
     ThresholdsChanged(String),
-    Event { generation: u64, event: rustman_core::load::LoadEvent },
+    Event {
+        generation: u64,
+        event: rustman_core::load::LoadEvent,
+    },
     PastRunsLoaded {
         collection_id: String,
         runs: Result<Vec<rustman_core::load::StoredLoadRun>, String>,
@@ -268,7 +301,9 @@ pub enum SidebarMsg {
     ItemDragEnd,
     /// Backstop from a global listener for a release (`pressed: false`) or a
     /// new press the pressed row never saw. Only touches an active drag.
-    ItemDragStray { pressed: bool },
+    ItemDragStray {
+        pressed: bool,
+    },
     /// Escape or window focus loss mid-gesture: abandon it, no click.
     ItemDragCancel,
     /// Toggle the action menu of the tree row with this id.
@@ -402,7 +437,10 @@ pub enum RequestMsg {
     ApiKeyLocationChanged(String),
     CookieStringChanged(String),
     ToggleBasicPassVisibility,
-    ExampleRename { id: String, name: String },
+    ExampleRename {
+        id: String,
+        name: String,
+    },
     ExampleDelete(String),
     ExampleOpen(String),
     // JWT auth
@@ -715,7 +753,10 @@ pub enum GitMsg {
     RemoveRepo(String),
     /// Remove the repository, deleting its collections from the workspace or
     /// keeping them out of every repository.
-    ConfirmRemoveRepo { id: String, keep_collections: bool },
+    ConfirmRemoveRepo {
+        id: String,
+        keep_collections: bool,
+    },
     CommitMessageChanged(String),
     Commit,
     RemoteUrlChanged(String),
@@ -760,7 +801,10 @@ pub struct RepoSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoHealth {
-    Ready { branch: String, changes: usize },
+    Ready {
+        branch: String,
+        changes: usize,
+    },
     /// The folder is gone: moved, deleted or on an unmounted drive.
     Missing,
     /// The folder exists but is no longer a repository.
@@ -961,7 +1005,11 @@ pub enum AppMsg {
     /// Close whichever menu is open.
     MenuDismissed,
     /// The tab strip scrolled: offset, visible width and content width.
-    TabStripScrolled { offset: f32, viewport: f32, content: f32 },
+    TabStripScrolled {
+        offset: f32,
+        viewport: f32,
+        content: f32,
+    },
     /// Window is closing — persist session before the process exits.
     WindowCloseRequested(iced::window::Id),
     AutoSaveSession,
@@ -978,7 +1026,10 @@ pub enum AppMsg {
     /// A queued storage write failed once it reached the database.
     StoreFailed(String),
     /// Saving tab `tab_id` as a request failed once it reached the database.
-    RequestSaveFailed { tab_id: String, error: String },
+    RequestSaveFailed {
+        tab_id: String,
+        error: String,
+    },
     Noop,
 }
 

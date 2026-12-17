@@ -276,7 +276,11 @@ impl SidebarState {
     /// lose their rows, and new keys get one. Blank rows and later
     /// duplicates stay as typed.
     pub fn sync_env_rows(&mut self, environments: &[AppEnvironment]) {
-        let Some(env) = self.env_editing.as_ref().and_then(|id| environments.iter().find(|e| &e.id == id)) else {
+        let Some(env) = self
+            .env_editing
+            .as_ref()
+            .and_then(|id| environments.iter().find(|e| &e.id == id))
+        else {
             return;
         };
         let mut seen = HashSet::new();
@@ -285,7 +289,9 @@ impl SidebarState {
             if key.is_empty() || !seen.insert(key.to_owned()) {
                 return true;
             }
-            env.value_of(key).inspect(|stored| value.clone_from(stored)).is_some()
+            env.value_of(key)
+                .inspect(|stored| value.clone_from(stored))
+                .is_some()
         });
         let mut added: Vec<(String, String)> = env
             .all_values()

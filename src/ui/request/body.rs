@@ -7,7 +7,9 @@ use crate::{
     domain::request::{BodyType, FormField, FormFieldType},
     message::{Message, RequestMsg},
     state::tabs::RequestTabState,
-    state::var_card::{body_field, form_key_field, form_value_field, graphql_query_field, graphql_variables_field},
+    state::var_card::{
+        body_field, form_key_field, form_value_field, graphql_query_field, graphql_variables_field,
+    },
     ui::{icons, request::var_card::Vars, theme::Palette, widgets::var_hover::Overdraw},
 };
 
@@ -28,7 +30,10 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Messag
         .into(),
 
         BodyType::Json | BodyType::Text | BodyType::Xml | BodyType::Html | BodyType::JavaScript => {
-            let editor = tab.body_editor.view().map(|m| Message::Request(RequestMsg::BodyEdited(m)));
+            let editor = tab
+                .body_editor
+                .view()
+                .map(|m| Message::Request(RequestMsg::BodyEdited(m)));
             vars.wrap_editor(editor, body_field(), &tab.body_editor)
         }
 
@@ -41,7 +46,9 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Messag
             // are code editors, so both keep their own undo history and the
             // shared gutter/theme look.
             let query: Element<Message> = vars.wrap_editor(
-                tab.body_editor.view().map(|m| Message::Request(RequestMsg::BodyEdited(m))),
+                tab.body_editor
+                    .view()
+                    .map(|m| Message::Request(RequestMsg::BodyEdited(m))),
                 graphql_query_field(),
                 &tab.body_editor,
             );
@@ -234,7 +241,18 @@ fn var_cell<'a>(
     if !crate::ui::request::cell::is_inline(value) {
         return cell;
     }
-    vars.wrap(cell, field_id, vars.text(value, None, FORM_TEXT_SIZE, 6.0, Palette::text(), Some(overdraw)))
+    vars.wrap(
+        cell,
+        field_id,
+        vars.text(
+            value,
+            None,
+            FORM_TEXT_SIZE,
+            6.0,
+            Palette::text(),
+            Some(overdraw),
+        ),
+    )
 }
 
 fn binary_view(tab: &RequestTabState) -> Element<'_, Message> {
@@ -244,10 +262,20 @@ fn binary_view(tab: &RequestTabState) -> Element<'_, Message> {
             name.as_str(),
             rustman_core::text::human_size(data.len() / 4 * 3),
         ),
-        (Some(name), None) => (name.as_str(), "Pick this file again before sending".to_owned()),
-        (None, _) => ("No file selected", "The file's bytes are sent as the whole body".to_owned()),
+        (Some(name), None) => (
+            name.as_str(),
+            "Pick this file again before sending".to_owned(),
+        ),
+        (None, _) => (
+            "No file selected",
+            "The file's bytes are sent as the whole body".to_owned(),
+        ),
     };
-    let label = if file.file_name.is_some() { "Replace file" } else { "Select file" };
+    let label = if file.file_name.is_some() {
+        "Replace file"
+    } else {
+        "Select file"
+    };
     container(
         column![
             text(title).size(13).color(Palette::text()),
@@ -265,7 +293,11 @@ fn binary_view(tab: &RequestTabState) -> Element<'_, Message> {
     .into()
 }
 
-fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>, files: bool) -> Element<'a, Message> {
+fn form_data_view<'a>(
+    tab: &'a RequestTabState,
+    vars: &Vars<'a>,
+    files: bool,
+) -> Element<'a, Message> {
     let fields = &tab.form_fields;
     let mut col = column![].spacing(0);
     for (i, field) in fields.iter().enumerate() {
@@ -394,5 +426,7 @@ fn form_data_view<'a>(tab: &'a RequestTabState, vars: &Vars<'a>, files: bool) ->
         )
         .width(Length::Fill),
     );
-    crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), col).height(Length::Fill).into()
+    crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), col)
+        .height(Length::Fill)
+        .into()
 }

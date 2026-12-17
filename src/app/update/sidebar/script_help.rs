@@ -15,7 +15,10 @@ pub(super) fn handle(state: &mut AppState, msg: ScriptHelpMsg) -> Task<Message> 
             state.sidebar.script_help = None;
             Task::none()
         }
-        ScriptHelpMsg::Insert { snippet, post_response } => insert(state, snippet, post_response),
+        ScriptHelpMsg::Insert {
+            snippet,
+            post_response,
+        } => insert(state, snippet, post_response),
     }
 }
 
@@ -44,7 +47,11 @@ fn insert(state: &mut AppState, snippet: usize, post_response: bool) -> Task<Mes
     match origin {
         HelpOrigin::ScriptsDialog => {
             if let Some(dialog) = state.sidebar.scripts_dialog.as_mut() {
-                let content = if post_response { &mut dialog.test } else { &mut dialog.pre_request };
+                let content = if post_response {
+                    &mut dialog.test
+                } else {
+                    &mut dialog.pre_request
+                };
                 append_to_content(content, snippet.code);
             }
             Task::none()
@@ -99,18 +106,40 @@ mod tests {
         std::hint::black_box(crate::ui::layout::view(&state));
 
         let uuid = snippet_index("Generate a UUID");
-        send(&mut state, ScriptHelpMsg::Insert { snippet: uuid, post_response: false });
+        send(
+            &mut state,
+            ScriptHelpMsg::Insert {
+                snippet: uuid,
+                post_response: false,
+            },
+        );
 
         let tab = state.tabs.active_tab();
         assert!(tab.pre_request_editor.content().contains("uuidv4()"));
         assert!(tab.test_editor.content().trim().is_empty());
         assert!(tab.modified);
-        assert!(state.sidebar.script_help.is_none(), "the dialog closes after an insert");
+        assert!(
+            state.sidebar.script_help.is_none(),
+            "the dialog closes after an insert"
+        );
 
         send(&mut state, ScriptHelpMsg::Opened(HelpOrigin::RequestTab));
         let status = snippet_index("Check the status code");
-        send(&mut state, ScriptHelpMsg::Insert { snippet: status, post_response: true });
-        assert!(state.tabs.active_tab().test_editor.content().contains("have.status(200)"));
+        send(
+            &mut state,
+            ScriptHelpMsg::Insert {
+                snippet: status,
+                post_response: true,
+            },
+        );
+        assert!(
+            state
+                .tabs
+                .active_tab()
+                .test_editor
+                .content()
+                .contains("have.status(200)")
+        );
     }
 
     #[test]
@@ -127,21 +156,35 @@ mod tests {
         state.collections.push(collection);
         let _ = crate::app::update::update(
             &mut state,
-            Message::Sidebar(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::Opened(AuthTarget::Collection(id)))),
+            Message::Sidebar(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::Opened(
+                AuthTarget::Collection(id),
+            ))),
         );
         let _ = crate::app::update::update(
             &mut state,
-            Message::Sidebar(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::PreRequestEdited(Action::Edit(
-                Edit::Paste(std::sync::Arc::new("first();".to_owned())),
-            )))),
+            Message::Sidebar(SidebarMsg::ScriptsDialog(
+                ScriptsDialogMsg::PreRequestEdited(Action::Edit(Edit::Paste(std::sync::Arc::new(
+                    "first();".to_owned(),
+                )))),
+            )),
         );
 
         send(&mut state, ScriptHelpMsg::Opened(HelpOrigin::ScriptsDialog));
         std::hint::black_box(crate::ui::layout::view(&state));
         let now = snippet_index("Current date and time");
-        send(&mut state, ScriptHelpMsg::Insert { snippet: now, post_response: false });
+        send(
+            &mut state,
+            ScriptHelpMsg::Insert {
+                snippet: now,
+                post_response: false,
+            },
+        );
 
-        let dialog = state.sidebar.scripts_dialog.as_ref().expect("the Scripts dialog is still open");
+        let dialog = state
+            .sidebar
+            .scripts_dialog
+            .as_ref()
+            .expect("the Scripts dialog is still open");
         let text = dialog.pre_request.text();
         assert!(text.starts_with("first();"), "{text}");
         assert!(text.contains("toISOString()"), "{text}");
@@ -153,8 +196,22 @@ mod tests {
     fn closing_help_and_a_bad_index_change_nothing() {
         let (mut state, _dir) = state();
         send(&mut state, ScriptHelpMsg::Opened(HelpOrigin::RequestTab));
-        send(&mut state, ScriptHelpMsg::Insert { snippet: usize::MAX, post_response: false });
-        assert!(state.tabs.active_tab().pre_request_editor.content().trim().is_empty());
+        send(
+            &mut state,
+            ScriptHelpMsg::Insert {
+                snippet: usize::MAX,
+                post_response: false,
+            },
+        );
+        assert!(
+            state
+                .tabs
+                .active_tab()
+                .pre_request_editor
+                .content()
+                .trim()
+                .is_empty()
+        );
         send(&mut state, ScriptHelpMsg::Closed);
         assert!(state.sidebar.script_help.is_none());
     }

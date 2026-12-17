@@ -31,26 +31,68 @@ impl std::fmt::Display for Choice {
 }
 
 const FOLDER_TYPES: &[Choice] = &[
-    Choice { id: "inherit", label: "Inherit from parent" },
-    Choice { id: "none", label: "No Auth" },
-    Choice { id: "bearer", label: "Bearer Token" },
-    Choice { id: "basic", label: "Basic Auth" },
-    Choice { id: "apikey", label: "API Key" },
-    Choice { id: "jwt-user", label: "JWT (HS256)" },
-    Choice { id: "oauth2", label: "OAuth 2.0" },
-    Choice { id: "digest", label: "Digest Auth" },
-    Choice { id: "aws-sigv4", label: "AWS Signature" },
+    Choice {
+        id: "inherit",
+        label: "Inherit from parent",
+    },
+    Choice {
+        id: "none",
+        label: "No Auth",
+    },
+    Choice {
+        id: "bearer",
+        label: "Bearer Token",
+    },
+    Choice {
+        id: "basic",
+        label: "Basic Auth",
+    },
+    Choice {
+        id: "apikey",
+        label: "API Key",
+    },
+    Choice {
+        id: "jwt-user",
+        label: "JWT (HS256)",
+    },
+    Choice {
+        id: "oauth2",
+        label: "OAuth 2.0",
+    },
+    Choice {
+        id: "digest",
+        label: "Digest Auth",
+    },
+    Choice {
+        id: "aws-sigv4",
+        label: "AWS Signature",
+    },
 ];
 
 const KEY_LOCATIONS: &[Choice] = &[
-    Choice { id: "header", label: "Header" },
-    Choice { id: "query", label: "Query Params" },
+    Choice {
+        id: "header",
+        label: "Header",
+    },
+    Choice {
+        id: "query",
+        label: "Query Params",
+    },
 ];
 
 const GRANTS: &[Choice] = &[
-    Choice { id: "manual", label: "Access token" },
-    Choice { id: "client_credentials", label: "Client credentials" },
-    Choice { id: "password", label: "Password credentials" },
+    Choice {
+        id: "manual",
+        label: "Access token",
+    },
+    Choice {
+        id: "client_credentials",
+        label: "Client credentials",
+    },
+    Choice {
+        id: "password",
+        label: "Password credentials",
+    },
 ];
 
 fn send(msg: AuthDialogMsg) -> Message {
@@ -66,7 +108,11 @@ fn kind_id(kind: AuthKind) -> &'static str {
 }
 
 fn label_cell<'a>(t: &'a Tokens, label: &'static str) -> Element<'a, Message> {
-    text(label).size(TEXT_SM).color(t.on_raised.text_muted).width(LABEL_WIDTH).into()
+    text(label)
+        .size(TEXT_SM)
+        .color(t.on_raised.text_muted)
+        .width(LABEL_WIDTH)
+        .into()
 }
 
 fn input_row<'a>(
@@ -111,32 +157,98 @@ fn picker_row<'a>(
     .into()
 }
 
-fn oauth2_rows<'a>(t: &'a Tokens, auth: &'a AuthSettings, fetch: &'a TokenFetch) -> Vec<Element<'a, Message>> {
+fn oauth2_rows<'a>(
+    t: &'a Tokens,
+    auth: &'a AuthSettings,
+    fetch: &'a TokenFetch,
+) -> Vec<Element<'a, Message>> {
     let oauth2 = &auth.oauth2;
-    let field = |label, placeholder, value, f| input_row(t, label, placeholder, value, AuthField::OAuth2(f));
-    let mut rows = vec![picker_row(t, "Grant", GRANTS, oauth2.grant.as_str(), |id| {
-        send(AuthDialogMsg::GrantChanged(id.to_owned()))
-    })];
+    let field = |label, placeholder, value, f| {
+        input_row(t, label, placeholder, value, AuthField::OAuth2(f))
+    };
+    let mut rows = vec![picker_row(
+        t,
+        "Grant",
+        GRANTS,
+        oauth2.grant.as_str(),
+        |id| send(AuthDialogMsg::GrantChanged(id.to_owned())),
+    )];
     if oauth2.grant != OAuth2Grant::Manual {
-        rows.push(field("Token URL", "Where the access token is requested", &oauth2.token_url, OAuth2Field::TokenUrl));
-        rows.push(field("Client ID", "Client ID", &oauth2.client_id, OAuth2Field::ClientId));
-        rows.push(field("Client secret", "Client secret", &oauth2.client_secret, OAuth2Field::ClientSecret));
-        rows.push(field("Scope", "Space-separated scopes", &oauth2.scope, OAuth2Field::Scope));
+        rows.push(field(
+            "Token URL",
+            "Where the access token is requested",
+            &oauth2.token_url,
+            OAuth2Field::TokenUrl,
+        ));
+        rows.push(field(
+            "Client ID",
+            "Client ID",
+            &oauth2.client_id,
+            OAuth2Field::ClientId,
+        ));
+        rows.push(field(
+            "Client secret",
+            "Client secret",
+            &oauth2.client_secret,
+            OAuth2Field::ClientSecret,
+        ));
+        rows.push(field(
+            "Scope",
+            "Space-separated scopes",
+            &oauth2.scope,
+            OAuth2Field::Scope,
+        ));
     }
     if oauth2.grant == OAuth2Grant::Password {
-        rows.push(field("Username", "Username", &oauth2.username, OAuth2Field::Username));
-        rows.push(field("Password", "Password", &oauth2.password, OAuth2Field::Password));
+        rows.push(field(
+            "Username",
+            "Username",
+            &oauth2.username,
+            OAuth2Field::Username,
+        ));
+        rows.push(field(
+            "Password",
+            "Password",
+            &oauth2.password,
+            OAuth2Field::Password,
+        ));
     }
-    rows.push(field("Access token", "Paste a token or get one below", &oauth2.access_token, OAuth2Field::AccessToken));
-    rows.push(field("Header prefix", "Bearer", &oauth2.header_prefix, OAuth2Field::HeaderPrefix));
+    rows.push(field(
+        "Access token",
+        "Paste a token or get one below",
+        &oauth2.access_token,
+        OAuth2Field::AccessToken,
+    ));
+    rows.push(field(
+        "Header prefix",
+        "Bearer",
+        &oauth2.header_prefix,
+        OAuth2Field::HeaderPrefix,
+    ));
     if oauth2.grant != OAuth2Grant::Manual {
         let fetching = *fetch == TokenFetch::Fetching;
-        let get = button_on(t, Surface::Raised, if fetching { "Getting token…" } else { "Get token" }, Variant::Secondary, Size::Large)
-            .on_press_maybe((!fetching).then(|| send(AuthDialogMsg::FetchToken)));
+        let get = button_on(
+            t,
+            Surface::Raised,
+            if fetching {
+                "Getting token…"
+            } else {
+                "Get token"
+            },
+            Variant::Secondary,
+            Size::Large,
+        )
+        .on_press_maybe((!fetching).then(|| send(AuthDialogMsg::FetchToken)));
         let status: Element<'a, Message> = match fetch {
             TokenFetch::Idle | TokenFetch::Fetching => Space::new().into(),
-            TokenFetch::Done => text("Token received. Save to keep it.").size(TEXT_SM).color(t.on_raised.text_muted).into(),
-            TokenFetch::Failed(error) => text(error.as_str()).size(TEXT_SM).color(t.on_raised.status.error).into(),
+            TokenFetch::Done => text("Token received. Save to keep it.")
+                .size(TEXT_SM)
+                .color(t.on_raised.text_muted)
+                .into(),
+            TokenFetch::Failed(error) => text(error.as_str())
+                .size(TEXT_SM)
+                .color(t.on_raised.status.error)
+                .into(),
         };
         rows.push(
             row![Space::new().width(LABEL_WIDTH), get, status]
@@ -148,35 +260,127 @@ fn oauth2_rows<'a>(t: &'a Tokens, auth: &'a AuthSettings, fetch: &'a TokenFetch)
     rows
 }
 
-fn fields<'a>(t: &'a Tokens, auth: &'a AuthSettings, fetch: &'a TokenFetch) -> Vec<Element<'a, Message>> {
+fn fields<'a>(
+    t: &'a Tokens,
+    auth: &'a AuthSettings,
+    fetch: &'a TokenFetch,
+) -> Vec<Element<'a, Message>> {
     match auth.active {
-        AuthKind::Bearer => vec![input_row(t, "Token", "Paste a token", &auth.bearer.token, AuthField::BearerToken)],
+        AuthKind::Bearer => vec![input_row(
+            t,
+            "Token",
+            "Paste a token",
+            &auth.bearer.token,
+            AuthField::BearerToken,
+        )],
         AuthKind::Basic => vec![
-            input_row(t, "Username", "Username", &auth.basic.user, AuthField::BasicUser),
-            input_row(t, "Password", "Password", &auth.basic.pass, AuthField::BasicPass),
+            input_row(
+                t,
+                "Username",
+                "Username",
+                &auth.basic.user,
+                AuthField::BasicUser,
+            ),
+            input_row(
+                t,
+                "Password",
+                "Password",
+                &auth.basic.pass,
+                AuthField::BasicPass,
+            ),
         ],
         AuthKind::ApiKey => vec![
-            input_row(t, "Key", "e.g. X-API-Key", &auth.api_key.name, AuthField::ApiKeyName),
-            input_row(t, "Value", "Paste the key", &auth.api_key.value, AuthField::ApiKeyValue),
-            picker_row(t, "Add to", KEY_LOCATIONS, auth.api_key.location.as_str(), |id| {
-                send(AuthDialogMsg::ApiKeyLocationChanged(id.to_owned()))
-            }),
+            input_row(
+                t,
+                "Key",
+                "e.g. X-API-Key",
+                &auth.api_key.name,
+                AuthField::ApiKeyName,
+            ),
+            input_row(
+                t,
+                "Value",
+                "Paste the key",
+                &auth.api_key.value,
+                AuthField::ApiKeyValue,
+            ),
+            picker_row(
+                t,
+                "Add to",
+                KEY_LOCATIONS,
+                auth.api_key.location.as_str(),
+                |id| send(AuthDialogMsg::ApiKeyLocationChanged(id.to_owned())),
+            ),
         ],
         AuthKind::Jwt => vec![
-            input_row(t, "Subject", "sub claim, e.g. user-42", &auth.jwt.subject, AuthField::JwtSubject),
-            input_row(t, "Secret", "HMAC signing secret", &auth.jwt.secret, AuthField::JwtSecret),
+            input_row(
+                t,
+                "Subject",
+                "sub claim, e.g. user-42",
+                &auth.jwt.subject,
+                AuthField::JwtSubject,
+            ),
+            input_row(
+                t,
+                "Secret",
+                "HMAC signing secret",
+                &auth.jwt.secret,
+                AuthField::JwtSecret,
+            ),
         ],
         AuthKind::OAuth2 => oauth2_rows(t, auth, fetch),
         AuthKind::Digest => vec![
-            input_row(t, "Username", "Username", &auth.digest.user, AuthField::DigestUser),
-            input_row(t, "Password", "Password", &auth.digest.pass, AuthField::DigestPass),
+            input_row(
+                t,
+                "Username",
+                "Username",
+                &auth.digest.user,
+                AuthField::DigestUser,
+            ),
+            input_row(
+                t,
+                "Password",
+                "Password",
+                &auth.digest.pass,
+                AuthField::DigestPass,
+            ),
         ],
         AuthKind::AwsSigV4 => vec![
-            input_row(t, "Access key", "AKIA…", &auth.aws_sigv4.access_key, AuthField::AwsAccessKey),
-            input_row(t, "Secret key", "Secret access key", &auth.aws_sigv4.secret_key, AuthField::AwsSecretKey),
-            input_row(t, "Session token", "Only for temporary credentials", &auth.aws_sigv4.session_token, AuthField::AwsSessionToken),
-            input_row(t, "Region", "e.g. us-east-1", &auth.aws_sigv4.region, AuthField::AwsRegion),
-            input_row(t, "Service", "e.g. execute-api, s3", &auth.aws_sigv4.service, AuthField::AwsService),
+            input_row(
+                t,
+                "Access key",
+                "AKIA…",
+                &auth.aws_sigv4.access_key,
+                AuthField::AwsAccessKey,
+            ),
+            input_row(
+                t,
+                "Secret key",
+                "Secret access key",
+                &auth.aws_sigv4.secret_key,
+                AuthField::AwsSecretKey,
+            ),
+            input_row(
+                t,
+                "Session token",
+                "Only for temporary credentials",
+                &auth.aws_sigv4.session_token,
+                AuthField::AwsSessionToken,
+            ),
+            input_row(
+                t,
+                "Region",
+                "e.g. us-east-1",
+                &auth.aws_sigv4.region,
+                AuthField::AwsRegion,
+            ),
+            input_row(
+                t,
+                "Service",
+                "e.g. execute-api, s3",
+                &auth.aws_sigv4.service,
+                AuthField::AwsService,
+            ),
         ],
         AuthKind::None | AuthKind::Cookie | AuthKind::Inherit => Vec::new(),
     }
@@ -185,8 +389,12 @@ fn fields<'a>(t: &'a Tokens, auth: &'a AuthSettings, fetch: &'a TokenFetch) -> V
 fn summary(target: &AuthTarget, kind: AuthKind) -> &'static str {
     match (target, kind) {
         (_, AuthKind::Inherit) => "This folder sends what the folder or collection above it sends.",
-        (AuthTarget::Collection(_), AuthKind::None) => "Requests and folders that inherit send no authorization.",
-        (AuthTarget::Group(_), AuthKind::None) => "Requests in this folder that inherit send no authorization.",
+        (AuthTarget::Collection(_), AuthKind::None) => {
+            "Requests and folders that inherit send no authorization."
+        }
+        (AuthTarget::Group(_), AuthKind::None) => {
+            "Requests in this folder that inherit send no authorization."
+        }
         (AuthTarget::Collection(_), _) => "Requests and folders that inherit send this.",
         (AuthTarget::Group(_), _) => "Requests and folders inside that inherit send this.",
     }
@@ -199,11 +407,19 @@ pub(in crate::ui::layout) fn auth_dialog(state: &AppState) -> Element<'_, Messag
     };
     let (name, types): (&str, &'static [Choice]) = match &dialog.target {
         AuthTarget::Collection(id) => (
-            state.collections.iter().find(|c| &c.id == id).map_or("", |c| c.name.as_str()),
+            state
+                .collections
+                .iter()
+                .find(|c| &c.id == id)
+                .map_or("", |c| c.name.as_str()),
             &FOLDER_TYPES[1..],
         ),
         AuthTarget::Group(id) => (
-            state.groups.iter().find(|g| &g.id == id).map_or("", |g| g.name.as_str()),
+            state
+                .groups
+                .iter()
+                .find(|g| &g.id == id)
+                .map_or("", |g| g.name.as_str()),
             FOLDER_TYPES,
         ),
     };

@@ -102,19 +102,24 @@ fn text_body<'a>(tab: &'a RequestTabState, resp: &'a HttpResponse) -> Element<'a
 pub const FILTER_INPUT_ID: &str = "response-body-filter";
 
 fn filter_bar(filter: &ResponseFilter) -> Element<'_, Message> {
-    let input = text_input("JSONPath, e.g. $.items[?(@.price > 10)].name", &filter.query)
-        .id(FILTER_INPUT_ID)
-        .on_input(|q| Message::Response(ResponseMsg::FilterChanged(q)))
-        .size(TEXT_SM)
-        .padding([3, 8])
-        .width(Length::Fixed(360.0))
-        .style(crate::ui::styles::field_input);
+    let input = text_input(
+        "JSONPath, e.g. $.items[?(@.price > 10)].name",
+        &filter.query,
+    )
+    .id(FILTER_INPUT_ID)
+    .on_input(|q| Message::Response(ResponseMsg::FilterChanged(q)))
+    .size(TEXT_SM)
+    .padding([3, 8])
+    .width(Length::Fixed(360.0))
+    .style(crate::ui::styles::field_input);
 
-    let status = text(filter.status_text()).size(TEXT_CAPTION).color(if filter.is_error() {
-        Palette::error()
-    } else {
-        Palette::text_muted()
-    });
+    let status = text(filter.status_text())
+        .size(TEXT_CAPTION)
+        .color(if filter.is_error() {
+            Palette::error()
+        } else {
+            Palette::text_muted()
+        });
 
     let copy_path = crate::ui::styles::tip(
         button(icons::copy().size(11))
@@ -196,7 +201,11 @@ fn paging_bar<'a>(tab: &RequestTabState, resp: &HttpResponse) -> Option<Element<
                 text(note).size(TEXT_CAPTION).color(Palette::warning()),
                 Space::new().width(Length::Fill),
                 step(icons::arrow_left(), page > 0, ResponseMsg::ViewerPagePrev),
-                step(icons::arrow_right(), page + 1 < page_count, ResponseMsg::ViewerPageNext),
+                step(
+                    icons::arrow_right(),
+                    page + 1 < page_count,
+                    ResponseMsg::ViewerPageNext
+                ),
             ]
             .spacing(2)
             .align_y(Alignment::Center),
@@ -304,10 +313,7 @@ fn find_bar(search: &crate::services::format::BodySearch) -> Element<'_, Message
     .spacing(6)
     .align_y(Alignment::Center);
 
-    container(bar)
-        .padding([4, 12])
-        .width(Length::Fill)
-        .into()
+    container(bar).padding([4, 12]).width(Length::Fill).into()
 }
 
 /// Keys the find field owns while it is focused: Enter / F3 step forward and
@@ -424,9 +430,13 @@ impl iced::advanced::Widget<Message, iced::Theme, iced::Renderer> for FindKeys<'
         viewport: &iced::Rectangle,
         renderer: &iced::Renderer,
     ) -> iced::advanced::mouse::Interaction {
-        self.input
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.input.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn draw(
@@ -472,8 +482,11 @@ fn simple_html_view<'a>(rendered: &'a str, full_body: bool) -> Element<'a, Messa
                 save_action,
             ]
             .align_y(Alignment::Center),
-            crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), text(rendered).size(TEXT_SM).color(Palette::text()))
-                .height(Length::Fill),
+            crate::ui::components::scroll::vertical(
+                crate::ui::theme::Palette::tokens(),
+                text(rendered).size(TEXT_SM).color(Palette::text())
+            )
+            .height(Length::Fill),
         ]
         .spacing(4)
         .height(Length::Fill),
@@ -537,8 +550,7 @@ fn human_bytes(bytes: usize) -> String {
 
 fn binary_view(resp: &HttpResponse) -> Element<'static, Message> {
     let is_pdf = resp.headers.iter().any(|(name, value)| {
-        name.eq_ignore_ascii_case("content-type")
-            && value.to_ascii_lowercase().contains("pdf")
+        name.eq_ignore_ascii_case("content-type") && value.to_ascii_lowercase().contains("pdf")
     });
     binary_view_with_note(
         resp,
@@ -625,12 +637,24 @@ fn binary_view_with_note(resp: &HttpResponse, note: &str) -> Element<'static, Me
 /// every frame.
 fn spreadsheet_view(sheet: &ParsedSheet) -> Element<'_, Message> {
     fn cells(lines: &str, color: iced::Color) -> iced::widget::Text<'_> {
-        text(lines).font(MONO).size(TEXT_SM).color(color).wrapping(iced_core::text::Wrapping::None)
+        text(lines)
+            .font(MONO)
+            .size(TEXT_SM)
+            .color(color)
+            .wrapping(iced_core::text::Wrapping::None)
     }
     let t = Palette::tokens();
-    let toolbar = container(text(sheet.summary.as_str()).size(TEXT_CAPTION).color(t.text_subtle))
-        .padding([SPACE_XS, SPACE_LG]);
-    let table = column![cells(&sheet.header, t.text), cells(&sheet.body, t.text_muted)].padding([SPACE_XS, SPACE_LG]);
+    let toolbar = container(
+        text(sheet.summary.as_str())
+            .size(TEXT_CAPTION)
+            .color(t.text_subtle),
+    )
+    .padding([SPACE_XS, SPACE_LG]);
+    let table = column![
+        cells(&sheet.header, t.text),
+        cells(&sheet.body, t.text_muted)
+    ]
+    .padding([SPACE_XS, SPACE_LG]);
     column![
         toolbar,
         crate::ui::components::scroll::both(t, table)

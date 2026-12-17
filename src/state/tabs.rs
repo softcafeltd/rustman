@@ -50,7 +50,11 @@ impl WsMessage {
     /// A text frame, cut to the preview length.
     pub fn text(text: &str, frame: WsFrame) -> Self {
         let head = rustman_core::text::head_capped(text, PREVIEW_BYTES);
-        let text = if head.len() < text.len() { format!("{head}…") } else { head.to_owned() };
+        let text = if head.len() < text.len() {
+            format!("{head}…")
+        } else {
+            head.to_owned()
+        };
         WsMessage { text, frame }
     }
 
@@ -64,7 +68,10 @@ impl WsMessage {
         if data.len() > HEX_PREVIEW_BYTES {
             text.push_str(" …");
         }
-        WsMessage { text, frame: WsFrame::Binary }
+        WsMessage {
+            text,
+            frame: WsFrame::Binary,
+        }
     }
 }
 
@@ -347,7 +354,11 @@ pub struct EditSnapshot {
 impl EditSnapshot {
     /// About how much text it holds.
     fn bytes(&self) -> usize {
-        let rows = |rows: &[KeyValue]| rows.iter().map(|r| r.key.len() + r.value.len()).sum::<usize>();
+        let rows = |rows: &[KeyValue]| {
+            rows.iter()
+                .map(|r| r.key.len() + r.value.len())
+                .sum::<usize>()
+        };
         let fields = [
             &self.url,
             &self.bearer_token,
@@ -366,9 +377,20 @@ impl EditSnapshot {
                 .iter()
                 .map(|f| f.key.len() + f.value.len() + f.file_data.as_ref().map_or(0, String::len))
                 .sum();
-            b.text.len() + b.graphql_variables.len() + form + b.binary_file.file_data.as_ref().map_or(0, String::len)
+            b.text.len()
+                + b.graphql_variables.len()
+                + form
+                + b.binary_file.file_data.as_ref().map_or(0, String::len)
         });
-        fields.iter().map(|f| f.len()).sum::<usize>() + self.oauth2.text_bytes() + self.digest.user.len() + self.digest.pass.len() + self.aws_sigv4.text_bytes() + rows(&self.params) + rows(&self.path_variables) + rows(&self.headers) + body
+        fields.iter().map(|f| f.len()).sum::<usize>()
+            + self.oauth2.text_bytes()
+            + self.digest.user.len()
+            + self.digest.pass.len()
+            + self.aws_sigv4.text_bytes()
+            + rows(&self.params)
+            + rows(&self.path_variables)
+            + rows(&self.headers)
+            + body
     }
 }
 
@@ -478,19 +500,37 @@ impl RequestTabState {
     /// The request's own timeout, when `timeout_text` holds a positive
     /// number of milliseconds.
     pub fn timeout_ms(&self) -> Option<u64> {
-        self.timeout_text.trim().parse::<u64>().ok().filter(|ms| *ms > 0)
+        self.timeout_text
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|ms| *ms > 0)
     }
 
     /// Never saved, no URL, no edits, no response.
     pub fn is_pristine(&self) -> bool {
-        self.saved_as.is_none() && self.url.trim().is_empty() && !self.modified && self.response.is_none()
+        self.saved_as.is_none()
+            && self.url.trim().is_empty()
+            && !self.modified
+            && self.response.is_none()
     }
 
     /// Show `resp` and derive what the header and failure card say.
     pub fn set_response(&mut self, resp: HttpResponse, timeout_ms: u64) {
-        let elapsed = self.sent.as_ref().map_or_else(Default::default, |s| s.started.elapsed());
-        self.response_view = Some(ResponseView::of(&resp, self.sent.as_ref(), elapsed, timeout_ms));
-        self.previous_response = self.response.take().filter(|old| old.error.is_none() && !old.is_binary && !old.body_stored);
+        let elapsed = self
+            .sent
+            .as_ref()
+            .map_or_else(Default::default, |s| s.started.elapsed());
+        self.response_view = Some(ResponseView::of(
+            &resp,
+            self.sent.as_ref(),
+            elapsed,
+            timeout_ms,
+        ));
+        self.previous_response = self
+            .response
+            .take()
+            .filter(|old| old.error.is_none() && !old.is_binary && !old.body_stored);
         self.failure_details_open = false;
         self.sent_secrets_shown = false;
         self.response = Some(resp);
@@ -593,7 +633,8 @@ impl RequestTabState {
     pub fn set_url(&mut self, url: String) {
         self.url = url;
         self.url_editor = text_editor::Content::with_text(&self.url);
-        self.path_variables = crate::domain::request::sync_path_variables(&self.url, &self.path_variables);
+        self.path_variables =
+            crate::domain::request::sync_path_variables(&self.url, &self.path_variables);
     }
 
     /// Capture the text-editable fields for the undo history.
@@ -694,7 +735,9 @@ impl RequestTabState {
         self.undo.push(checkpoint);
         let mut held: usize = self.undo.iter().map(EditSnapshot::bytes).sum();
         let mut dropped = 0;
-        while self.undo.len() - dropped > 1 && (self.undo.len() - dropped > UNDO_ENTRIES || held > UNDO_BYTES) {
+        while self.undo.len() - dropped > 1
+            && (self.undo.len() - dropped > UNDO_ENTRIES || held > UNDO_BYTES)
+        {
             held -= self.undo[dropped].bytes();
             dropped += 1;
         }
@@ -902,7 +945,10 @@ impl RequestTabState {
             method: req.method.clone(),
             headers: req.headers.clone(),
             params,
-            path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
+            path_variables: crate::domain::request::with_declared_path_variables(
+                &req.url,
+                &req.path_variables,
+            ),
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: req.follow_redirects,
             retry: req.retry,
@@ -990,7 +1036,10 @@ impl RequestTabState {
             id: snap.id,
             title: snap.title,
             method: snap.method,
-            path_variables: crate::domain::request::with_declared_path_variables(&snap.url, &snap.path_variables),
+            path_variables: crate::domain::request::with_declared_path_variables(
+                &snap.url,
+                &snap.path_variables,
+            ),
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: snap.follow_redirects,
             retry: snap.retry,
@@ -1371,7 +1420,10 @@ pub fn make_code_editor(content: &str, syntax: &str) -> CodeEditor {
         number_size: crate::ui::theme::GUTTER_NUMBER_SIZE,
         number_right_padding: crate::ui::theme::GUTTER_NUMBER_PADDING,
     });
-    ed.set_content_padding(crate::ui::theme::EDITOR_PADDING, crate::ui::theme::EDITOR_PADDING);
+    ed.set_content_padding(
+        crate::ui::theme::EDITOR_PADDING,
+        crate::ui::theme::EDITOR_PADDING,
+    );
     ed
 }
 
@@ -1531,7 +1583,10 @@ pub struct TabSnapshot {
     pub aws_sigv4: AwsSigV4Auth,
     pub pre_request_script: String,
     pub test_script: String,
-    #[serde(default, skip_serializing_if = "rustman_core::checks::Checks::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "rustman_core::checks::Checks::is_empty"
+    )]
     pub checks: rustman_core::checks::Checks,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub examples: Vec<rustman_core::example::SavedExample>,
@@ -1928,7 +1983,11 @@ mod start_tests {
         }
         let held: usize = tab.undo.iter().map(EditSnapshot::bytes).sum();
         assert!(held <= UNDO_BYTES, "{held} bytes held");
-        assert_eq!(tab.undo.len(), UNDO_BYTES / tab.undo[0].bytes(), "as many as fit");
+        assert_eq!(
+            tab.undo.len(),
+            UNDO_BYTES / tab.undo[0].bytes(),
+            "as many as fit"
+        );
         for _ in 0..UNDO_ENTRIES + 10 {
             tab.push_undo();
         }
@@ -2021,7 +2080,13 @@ mod timeout_tests {
 
         tab.timeout_text = String::new();
         let saved: SavedRequest = tab.to_request().into();
-        assert!(serde_json::to_value(&saved).unwrap().get("timeout_ms").is_none(), "no timeout writes nothing");
+        assert!(
+            serde_json::to_value(&saved)
+                .unwrap()
+                .get("timeout_ms")
+                .is_none(),
+            "no timeout writes nothing"
+        );
         tab.timeout_text = "0".into();
         assert_eq!(tab.timeout_ms(), None);
     }
@@ -2030,11 +2095,18 @@ mod timeout_tests {
     fn not_following_redirects_survives_save_open_and_a_session_restart() {
         let mut tab = RequestTabState::new();
         let saved: SavedRequest = tab.to_request().into();
-        assert!(serde_json::to_value(&saved).unwrap().get("follow_redirects").is_none());
+        assert!(
+            serde_json::to_value(&saved)
+                .unwrap()
+                .get("follow_redirects")
+                .is_none()
+        );
         tab.follow_redirects = Some(false);
         let saved: SavedRequest = tab.to_request().into();
         assert_eq!(saved.resolve(None).follow_redirects, false);
-        let reopened = RequestTabState::from_saved(&serde_json::from_value(serde_json::to_value(&saved).unwrap()).unwrap());
+        let reopened = RequestTabState::from_saved(
+            &serde_json::from_value(serde_json::to_value(&saved).unwrap()).unwrap(),
+        );
         assert_eq!(reopened.follow_redirects, Some(false));
         let restored = RequestTabState::from_snapshot(TabSnapshot::from(&tab));
         assert_eq!(restored.follow_redirects, Some(false));

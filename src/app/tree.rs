@@ -83,10 +83,20 @@ pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
     // One transaction: an import that fails halfway leaves the old tree.
     let mut changes = Vec::with_capacity(2 + old_group_ids.len() + groups.len() + requests.len());
     changes.push(Change::PutCollection(col.clone()));
-    changes.push(Change::DeleteRequestsIn { collection_id: col.id.clone() });
-    changes.extend(old_group_ids.iter().map(|id| Change::DeleteGroup { id: id.clone() }));
+    changes.push(Change::DeleteRequestsIn {
+        collection_id: col.id.clone(),
+    });
+    changes.extend(
+        old_group_ids
+            .iter()
+            .map(|id| Change::DeleteGroup { id: id.clone() }),
+    );
     changes.extend(groups.iter().cloned().map(Change::AddGroup));
-    changes.extend(requests.iter().map(|r| Change::PutRequest(Box::new(r.clone()))));
+    changes.extend(
+        requests
+            .iter()
+            .map(|r| Change::PutRequest(Box::new(r.clone()))),
+    );
     state.write(changes);
 
     if exists {
@@ -133,7 +143,10 @@ pub fn remint_group(
     collection_id: &str,
     renames: &mut HashMap<String, String>,
 ) {
-    renames.insert(std::mem::replace(&mut group.id, fresh_id()), group.id.clone());
+    renames.insert(
+        std::mem::replace(&mut group.id, fresh_id()),
+        group.id.clone(),
+    );
     parent_id.clone_into(&mut group.parent_id);
     group.parent_is_collection = parent_is_collection;
     for request in &mut group.requests {
@@ -151,7 +164,10 @@ fn remint_request(
     group_id: Option<String>,
     renames: &mut HashMap<String, String>,
 ) {
-    renames.insert(std::mem::replace(&mut request.id, fresh_id()), request.id.clone());
+    renames.insert(
+        std::mem::replace(&mut request.id, fresh_id()),
+        request.id.clone(),
+    );
     collection_id.clone_into(&mut request.collection_id);
     request.group_id = group_id;
     for example in &mut request.examples {
@@ -468,10 +484,8 @@ pub fn apply_drop(
     req.collection_id = plan.collection_id.clone();
     req.group_id = new_group_id.clone();
     let dest = requests.entry(plan.collection_id.clone()).or_default();
-    let mut siblings: Vec<&SavedRequest> = dest
-        .iter()
-        .filter(|r| r.group_id == new_group_id)
-        .collect();
+    let mut siblings: Vec<&SavedRequest> =
+        dest.iter().filter(|r| r.group_id == new_group_id).collect();
     siblings.sort_by_key(|r| r.sort_order);
     let ids: Vec<String> = siblings.iter().map(|r| r.id.clone()).collect();
     let order = insert_at_anchor(ids, dragged, &plan.anchor);
@@ -612,7 +626,10 @@ mod drop_tests {
         assert_eq!(r3.group_id, None);
         assert_eq!(f.order("c2", None), vec!["r3", "r4"]);
         assert!(f.requests["c1"].iter().all(|r| r.id != "r3"));
-        assert_eq!(out.moved_collection, vec![("r3".to_owned(), "c2".to_owned())]);
+        assert_eq!(
+            out.moved_collection,
+            vec![("r3".to_owned(), "c2".to_owned())]
+        );
     }
 
     #[test]
@@ -653,7 +670,10 @@ mod drop_tests {
         assert_eq!(r3.collection_id, "c2");
         assert_eq!(r3.group_id.as_deref(), Some("g2"), "stays in its folder");
         assert!(out.groups.contains(&"g2".to_owned()));
-        assert_eq!(out.moved_collection, vec![("r3".to_owned(), "c2".to_owned())]);
+        assert_eq!(
+            out.moved_collection,
+            vec![("r3".to_owned(), "c2".to_owned())]
+        );
         assert_eq!(root_collection_of(&f.groups, "g2").as_deref(), Some("c2"));
     }
 

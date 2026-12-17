@@ -40,7 +40,9 @@ fn collection_of_group<'a>(state: &'a AppState, group_id: &str) -> Option<&'a st
 fn owner(state: &AppState, target: &AuthTarget) -> Option<(String, Option<String>)> {
     match target {
         AuthTarget::Collection(id) => Some((id.clone(), None)),
-        AuthTarget::Group(id) => collection_of_group(state, id).map(|c| (c.to_owned(), Some(id.clone()))),
+        AuthTarget::Group(id) => {
+            collection_of_group(state, id).map(|c| (c.to_owned(), Some(id.clone())))
+        }
     }
 }
 
@@ -96,7 +98,12 @@ mod tests {
         Action::Edit(Edit::Paste(std::sync::Arc::new(text.to_owned())))
     }
 
-    fn state_with_tree() -> (crate::app::AppState, crate::test_support::TempDir, String, String) {
+    fn state_with_tree() -> (
+        crate::app::AppState,
+        crate::test_support::TempDir,
+        String,
+        String,
+    ) {
         let dir = crate::test_support::TempDir::new("scripts-dialog");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
         let collection = crate::domain::collection::Collection::new("API".into());
@@ -111,13 +118,25 @@ mod tests {
     #[test]
     fn collection_and_folder_scripts_are_saved_and_read_back() {
         let (mut state, _dir, collection_id, group_id) = state_with_tree();
-        send(&mut state, ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id.clone())));
-        send(&mut state, ScriptsDialogMsg::PreRequestEdited(type_text("pm.variables.set('a', 1);")));
+        send(
+            &mut state,
+            ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id.clone())),
+        );
+        send(
+            &mut state,
+            ScriptsDialogMsg::PreRequestEdited(type_text("pm.variables.set('a', 1);")),
+        );
         send(&mut state, ScriptsDialogMsg::Saved);
         assert!(state.sidebar.scripts_dialog.is_none());
 
-        send(&mut state, ScriptsDialogMsg::Opened(AuthTarget::Group(group_id.clone())));
-        send(&mut state, ScriptsDialogMsg::TestEdited(type_text("pm.test('ok', () => {});")));
+        send(
+            &mut state,
+            ScriptsDialogMsg::Opened(AuthTarget::Group(group_id.clone())),
+        );
+        send(
+            &mut state,
+            ScriptsDialogMsg::TestEdited(type_text("pm.test('ok', () => {});")),
+        );
         send(&mut state, ScriptsDialogMsg::Saved);
 
         let collection = &state.collections[0];
@@ -138,17 +157,29 @@ mod tests {
         );
         assert_eq!(test.scripts.len(), 2, "global (blank) and folder");
 
-        send(&mut state, ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id)));
+        send(
+            &mut state,
+            ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
         let dialog = state.sidebar.scripts_dialog.as_ref().unwrap();
-        assert_eq!(dialog.pre_request.text().trim_end(), "pm.variables.set('a', 1);");
+        assert_eq!(
+            dialog.pre_request.text().trim_end(),
+            "pm.variables.set('a', 1);"
+        );
         assert_eq!(dialog.test.text().trim(), "");
     }
 
     #[test]
     fn closing_discards_and_the_open_dialog_builds_its_view() {
         let (mut state, _dir, collection_id, _group_id) = state_with_tree();
-        send(&mut state, ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id)));
-        send(&mut state, ScriptsDialogMsg::PreRequestEdited(type_text("x();")));
+        send(
+            &mut state,
+            ScriptsDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
+        send(
+            &mut state,
+            ScriptsDialogMsg::PreRequestEdited(type_text("x();")),
+        );
         assert!(state.modal_open());
         std::hint::black_box(crate::ui::layout::view(&state));
         send(&mut state, ScriptsDialogMsg::Closed);

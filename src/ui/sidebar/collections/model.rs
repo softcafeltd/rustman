@@ -12,11 +12,21 @@ use crate::domain::request::HttpMethod;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
-    Collection { expanded: bool, has_spec: bool },
-    Folder { expanded: bool },
-    Request { collection_id: String, method: HttpMethod },
+    Collection {
+        expanded: bool,
+        has_spec: bool,
+    },
+    Folder {
+        expanded: bool,
+    },
+    Request {
+        collection_id: String,
+        method: HttpMethod,
+    },
     /// Stands in for the children of an open collection or folder that has none.
-    Empty { parent_is_collection: bool },
+    Empty {
+        parent_is_collection: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +74,10 @@ pub fn rows(state: &AppState) -> Vec<Row> {
             id: collection.id.clone(),
             name: collection.name.clone(),
             depth: 0,
-            kind: RowKind::Collection { expanded, has_spec: state.spec_of(&collection.id).is_some() },
+            kind: RowKind::Collection {
+                expanded,
+                has_spec: state.spec_of(&collection.id).is_some(),
+            },
         });
         if expanded {
             index.push_children(state, &mut out, &collection.id, true, 1);
@@ -94,14 +107,17 @@ impl<'a> Matches<'a> {
         if needle.is_empty() {
             return None;
         }
-        let groups: HashMap<&str, &Group> = state.groups.iter().map(|g| (g.id.as_str(), g)).collect();
+        let groups: HashMap<&str, &Group> =
+            state.groups.iter().map(|g| (g.id.as_str(), g)).collect();
         let mut matches = Matches {
             requests: HashSet::new(),
             folders: HashSet::new(),
             collections: HashSet::new(),
         };
         for request in state.requests.values().flatten() {
-            if !(request.name.to_lowercase().contains(&needle) || request.url.to_lowercase().contains(&needle)) {
+            if !(request.name.to_lowercase().contains(&needle)
+                || request.url.to_lowercase().contains(&needle))
+            {
                 continue;
             }
             matches.requests.insert(request.id.as_str());
@@ -109,7 +125,9 @@ impl<'a> Matches<'a> {
             let mut next = request.group_id.as_deref();
             // Bounded: a corrupt parent cycle must not hang the UI thread.
             for _ in 0..=groups.len() {
-                let Some(group) = next.and_then(|id| groups.get(id)) else { break };
+                let Some(group) = next.and_then(|id| groups.get(id)) else {
+                    break;
+                };
                 if !matches.folders.insert(group.id.as_str()) {
                     break;
                 }
@@ -183,7 +201,9 @@ impl<'a> Index<'a> {
                 id: parent.to_owned(),
                 name: String::new(),
                 depth,
-                kind: RowKind::Empty { parent_is_collection },
+                kind: RowKind::Empty {
+                    parent_is_collection,
+                },
             });
             return;
         }
@@ -219,7 +239,14 @@ pub fn fingerprint(state: &AppState) -> u64 {
         (&c.id, &c.name).hash(&mut h);
     }
     for g in &state.groups {
-        (&g.id, &g.parent_id, g.parent_is_collection, g.sort_order, &g.name).hash(&mut h);
+        (
+            &g.id,
+            &g.parent_id,
+            g.parent_is_collection,
+            g.sort_order,
+            &g.name,
+        )
+            .hash(&mut h);
     }
     for (collection_id, requests) in &state.requests {
         collection_id.hash(&mut h);

@@ -112,7 +112,11 @@ fn save(state: &mut AppState) {
         return;
     };
     let value = card.draft;
-    let new_kind = if card.secret { VariableKind::Secret } else { VariableKind::Default };
+    let new_kind = if card.secret {
+        VariableKind::Secret
+    } else {
+        VariableKind::Default
+    };
     match target {
         VarTarget::Environment => {
             if let Some(env) = state.environments.iter_mut().find(|e| e.is_active) {
@@ -127,7 +131,11 @@ fn save(state: &mut AppState) {
         }
         VarTarget::Collection => {
             let id = collection_id(state);
-            if let Some(collection) = state.collections.iter_mut().find(|c| Some(&c.id) == id.as_ref()) {
+            if let Some(collection) = state
+                .collections
+                .iter_mut()
+                .find(|c| Some(&c.id) == id.as_ref())
+            {
                 set_current_value_as(&mut collection.variables, &card.name, &value, new_kind);
                 let changed = collection.clone();
                 state.write(vec![Change::PutCollection(changed)]);
@@ -183,17 +191,34 @@ mod tests {
         crate::services::storage::save_environment(&state.db(), &env).unwrap();
         state.environments = vec![env];
         let mut collection = Collection::new("Shop".into());
-        collection.variables = vec![Variable { key: "token".into(), value: "shared".into(), ..Variable::new_empty() }];
+        collection.variables = vec![Variable {
+            key: "token".into(),
+            value: "shared".into(),
+            ..Variable::new_empty()
+        }];
         crate::services::storage::create_collection(&state.db(), &collection).unwrap();
         state.tabs.active_tab_mut().saved_as = Some((collection.id.clone(), "r1".into()));
         state.collections.push(collection);
-        state.globals = vec![Variable { key: "region".into(), value: "eu".into(), ..Variable::new_empty() }];
-        state.tabs.active_tab_mut().set_url("{{base}}/{{token}}/{{region}}/{{$guid}}/{{missing}}".into());
+        state.globals = vec![Variable {
+            key: "region".into(),
+            value: "eu".into(),
+            ..Variable::new_empty()
+        }];
+        state
+            .tabs
+            .active_tab_mut()
+            .set_url("{{base}}/{{token}}/{{region}}/{{$guid}}/{{missing}}".into());
         (state, dir)
     }
 
     fn open(state: &mut AppState, name: &str) {
-        send(state, VarCardMsg::Opened { field: "url".into(), name: name.into() });
+        send(
+            state,
+            VarCardMsg::Opened {
+                field: "url".into(),
+                name: name.into(),
+            },
+        );
     }
 
     fn edit(state: &mut AppState, name: &str, value: &str) {
@@ -208,7 +233,10 @@ mod tests {
         let (mut state, _dir) = state();
         open(&mut state, "base");
         let card = state.var_card.clone().unwrap();
-        assert_eq!((card.value.as_deref(), card.scope.clone()), (Some("http://a.test"), Scope::Environment("Local".into())));
+        assert_eq!(
+            (card.value.as_deref(), card.scope.clone()),
+            (Some("http://a.test"), Scope::Environment("Local".into()))
+        );
         assert!(card.targets.is_empty() && card.editable() && !card.edited());
         open(&mut state, "token");
         assert_eq!(state.var_card.as_ref().unwrap().scope, Scope::Collection);
@@ -227,7 +255,11 @@ mod tests {
         edit(&mut state, "region", "us");
         assert_eq!(state.environments[0].variables["base"], "http://b.test");
         let token = &state.collections[0].variables[0];
-        assert_eq!((token.value.as_str(), token.effective_value()), ("shared", "mine"), "the shared value is kept");
+        assert_eq!(
+            (token.value.as_str(), token.effective_value()),
+            ("shared", "mine"),
+            "the shared value is kept"
+        );
         assert_eq!(state.globals[0].effective_value(), "us");
         let db = state.db();
         let saved = crate::services::storage::get_environments(&db).unwrap();
@@ -247,13 +279,25 @@ mod tests {
         open(&mut state, "missing");
         let card = state.var_card.clone().unwrap();
         assert_eq!(card.scope, Scope::Undefined);
-        assert_eq!(card.targets, [VarTarget::Environment, VarTarget::Collection, VarTarget::Globals]);
+        assert_eq!(
+            card.targets,
+            [
+                VarTarget::Environment,
+                VarTarget::Collection,
+                VarTarget::Globals
+            ]
+        );
         assert_eq!(card.target, Some(VarTarget::Environment));
         std::hint::black_box(crate::ui::layout::view(&state));
         send(&mut state, VarCardMsg::TargetChosen(VarTarget::Globals));
         send(&mut state, VarCardMsg::DraftChanged("42".into()));
         send(&mut state, VarCardMsg::Saved);
-        assert!(state.globals.iter().any(|v| v.key == "missing" && v.effective_value() == "42"));
+        assert!(
+            state
+                .globals
+                .iter()
+                .any(|v| v.key == "missing" && v.effective_value() == "42")
+        );
         assert!(!state.environments[0].variables.contains_key("missing"));
     }
 
@@ -264,7 +308,10 @@ mod tests {
         send(&mut state, VarCardMsg::SecretToggled);
         send(&mut state, VarCardMsg::DraftChanged("s3cret".into()));
         send(&mut state, VarCardMsg::Saved);
-        assert!(state.environments[0].secret.contains("missing"), "an environment keeps the secret flag");
+        assert!(
+            state.environments[0].secret.contains("missing"),
+            "an environment keeps the secret flag"
+        );
         assert_eq!(state.environments[0].variables["missing"], "s3cret");
         open(&mut state, "other");
         send(&mut state, VarCardMsg::TargetChosen(VarTarget::Globals));
@@ -276,11 +323,17 @@ mod tests {
         send(&mut state, VarCardMsg::DraftChanged("hunter2".into()));
         send(&mut state, VarCardMsg::Saved);
         let row = state.globals.iter().find(|v| v.key == "other").unwrap();
-        assert_eq!((row.kind, row.effective_value()), (VariableKind::Secret, "hunter2"));
+        assert_eq!(
+            (row.kind, row.effective_value()),
+            (VariableKind::Secret, "hunter2")
+        );
         assert!(row.value.is_empty(), "the shared initial value stays empty");
         open(&mut state, "other");
         let card = state.var_card.clone().unwrap();
-        assert!(card.secret && card.masked(), "an existing secret opens masked");
+        assert!(
+            card.secret && card.masked(),
+            "an existing secret opens masked"
+        );
     }
 
     #[test]
@@ -304,7 +357,13 @@ mod tests {
             let tab = state.tabs.active_tab_mut();
             tab.active_request_tab = request_tab;
             tab.body_type = body_type;
-            send(&mut state, VarCardMsg::Opened { field: field.into(), name: "missing".into() });
+            send(
+                &mut state,
+                VarCardMsg::Opened {
+                    field: field.into(),
+                    name: "missing".into(),
+                },
+            );
             std::hint::black_box(crate::ui::layout::view(&state));
         }
     }

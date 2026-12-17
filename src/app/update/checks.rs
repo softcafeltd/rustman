@@ -3,7 +3,9 @@ use rustman_core::checks::{Check, Checks, Extractor, Op, Subject, VariableScope}
 use crate::message::{CheckEdit, ExtractEdit};
 
 pub(super) fn add_check(checks: &mut Checks) {
-    checks.rules.push(Check::new(Subject::Status, Op::Equals, "200"));
+    checks
+        .rules
+        .push(Check::new(Subject::Status, Op::Equals, "200"));
 }
 
 pub(super) fn add_extractor(checks: &mut Checks) {
@@ -65,10 +67,18 @@ mod tests {
         let mut checks = Checks::default();
         add_check(&mut checks);
         let id = checks.rules[0].id.clone();
-        assert!(edit_check(&mut checks, &id, CheckEdit::Kind("JSON path".into())));
+        assert!(edit_check(
+            &mut checks,
+            &id,
+            CheckEdit::Kind("JSON path".into())
+        ));
         assert!(edit_check(&mut checks, &id, CheckEdit::Arg("$.id".into())));
         assert!(edit_check(&mut checks, &id, CheckEdit::Op(Op::Exists)));
-        assert!(edit_check(&mut checks, &id, CheckEdit::Expected("x".into())));
+        assert!(edit_check(
+            &mut checks,
+            &id,
+            CheckEdit::Expected("x".into())
+        ));
         assert_eq!(checks.rules[0].subject, Subject::Json("$.id".into()));
         assert_eq!(checks.rules[0].op, Op::Exists);
         assert!(edit_check(&mut checks, &id, CheckEdit::Toggle));
@@ -90,7 +100,11 @@ mod tests {
         assert_eq!(checks.rules[0].subject, Subject::Json("x-id".into()));
         edit_check(&mut checks, &id, CheckEdit::Kind("Status".into()));
         assert_eq!(checks.rules[0].subject, Subject::Status);
-        assert!(!edit_check(&mut checks, &id, CheckEdit::Arg("ignored".into())));
+        assert!(!edit_check(
+            &mut checks,
+            &id,
+            CheckEdit::Arg("ignored".into())
+        ));
     }
 
     #[test]
@@ -98,10 +112,26 @@ mod tests {
         let mut checks = Checks::default();
         add_extractor(&mut checks);
         let id = checks.extractors[0].id.clone();
-        assert!(edit_extractor(&mut checks, &id, ExtractEdit::Arg("$.token".into())));
-        assert!(edit_extractor(&mut checks, &id, ExtractEdit::Name("token".into())));
-        assert!(edit_extractor(&mut checks, &id, ExtractEdit::Scope(VariableScope::Global)));
-        assert!(edit_extractor(&mut checks, &id, ExtractEdit::Kind("Header".into())));
+        assert!(edit_extractor(
+            &mut checks,
+            &id,
+            ExtractEdit::Arg("$.token".into())
+        ));
+        assert!(edit_extractor(
+            &mut checks,
+            &id,
+            ExtractEdit::Name("token".into())
+        ));
+        assert!(edit_extractor(
+            &mut checks,
+            &id,
+            ExtractEdit::Scope(VariableScope::Global)
+        ));
+        assert!(edit_extractor(
+            &mut checks,
+            &id,
+            ExtractEdit::Kind("Header".into())
+        ));
         assert_eq!(checks.extractors[0].from, Subject::Header("$.token".into()));
         assert_eq!(checks.extractors[0].scope, VariableScope::Global);
         assert!(edit_extractor(&mut checks, &id, ExtractEdit::Toggle));

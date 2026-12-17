@@ -129,7 +129,12 @@ impl RunnerState {
     /// `(sent, failed)` over the items that have a result.
     pub fn counts(&self) -> (usize, usize) {
         let done = self.items.iter().filter_map(|item| item.result.as_ref());
-        done.fold((0, 0), |(sent, failed), result| (sent + usize::from(!result.outcome.skipped), failed + usize::from(!result.outcome.passed)))
+        done.fold((0, 0), |(sent, failed), result| {
+            (
+                sent + usize::from(!result.outcome.skipped),
+                failed + usize::from(!result.outcome.passed),
+            )
+        })
     }
 
     pub fn is_running(&self) -> bool {

@@ -24,7 +24,10 @@ fn main() {
         res.set("ProductName", "Rustman");
         res.set("FileDescription", "Rustman — native API testing tool");
         res.set("CompanyName", "SoftCafe IT Solution Ltd");
-        res.set("LegalCopyright", "MIT licensed, SoftCafe IT Solution Ltd and contributors");
+        res.set(
+            "LegalCopyright",
+            "MIT licensed, SoftCafe IT Solution Ltd and contributors",
+        );
         if let Err(err) = res.compile() {
             // A missing resource compiler must not fail the build; the binary is
             // still perfectly usable, just without an embedded icon.

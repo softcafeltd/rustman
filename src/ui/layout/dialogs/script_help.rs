@@ -8,7 +8,8 @@ use crate::ui::components::Surface;
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::scroll;
 use crate::ui::theme::{
-    LINE_MD, LINE_SM, MONO, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, Tokens, UI_FONT_MEDIUM, line,
+    LINE_MD, LINE_SM, MONO, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, Tokens,
+    UI_FONT_MEDIUM, line,
 };
 
 use super::{Dialog, WIDE, cancel, panel, title};
@@ -32,8 +33,14 @@ fn guide<'a>(t: &'a Tokens) -> Element<'a, Message> {
     for block in GUIDE {
         blocks = blocks.push(
             column![
-                text(block.heading).size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text),
-                text(block.text).size(TEXT_SM).line_height(line(LINE_MD)).color(t.on_raised.text_muted),
+                text(block.heading)
+                    .size(TEXT_MD)
+                    .font(UI_FONT_MEDIUM)
+                    .color(t.text),
+                text(block.text)
+                    .size(TEXT_SM)
+                    .line_height(line(LINE_MD))
+                    .color(t.on_raised.text_muted),
             ]
             .spacing(SPACE_XS),
         );
@@ -41,18 +48,32 @@ fn guide<'a>(t: &'a Tokens) -> Element<'a, Message> {
     blocks.into()
 }
 
-fn insert_button<'a>(t: &'a Tokens, label: &'static str, index: usize, post_response: bool) -> Element<'a, Message> {
+fn insert_button<'a>(
+    t: &'a Tokens,
+    label: &'static str,
+    index: usize,
+    post_response: bool,
+) -> Element<'a, Message> {
     button_on(t, Surface::Raised, label, Variant::Secondary, Size::Regular)
-        .on_press(send(ScriptHelpMsg::Insert { snippet: index, post_response }))
+        .on_press(send(ScriptHelpMsg::Insert {
+            snippet: index,
+            post_response,
+        }))
         .into()
 }
 
 fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Element<'a, Message> {
     let code = panel(
         t,
-        container(text(snippet.code).size(TEXT_SM).line_height(line(LINE_SM)).font(MONO).color(t.text))
-            .padding(SPACE_MD)
-            .width(Length::Fill),
+        container(
+            text(snippet.code)
+                .size(TEXT_SM)
+                .line_height(line(LINE_SM))
+                .font(MONO)
+                .color(t.text),
+        )
+        .padding(SPACE_MD)
+        .width(Length::Fill),
     );
     let mut actions = row![].spacing(SPACE_MD).align_y(Alignment::Center);
     if snippet.phase.runs_before_request() {
@@ -63,12 +84,19 @@ fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Elemen
     }
     column![
         row![
-            text(snippet.title).size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text),
+            text(snippet.title)
+                .size(TEXT_MD)
+                .font(UI_FONT_MEDIUM)
+                .color(t.text),
             Space::new().width(Length::Fill),
-            text(phase_label(snippet.phase)).size(TEXT_SM).color(t.on_raised.text_muted),
+            text(phase_label(snippet.phase))
+                .size(TEXT_SM)
+                .color(t.on_raised.text_muted),
         ]
         .align_y(Alignment::Center),
-        text(snippet.note).size(TEXT_SM).color(t.on_raised.text_muted),
+        text(snippet.note)
+            .size(TEXT_SM)
+            .color(t.on_raised.text_muted),
         code,
         actions,
     ]
@@ -78,19 +106,30 @@ fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Elemen
 
 pub(in crate::ui::layout) fn script_help_dialog(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
-    let mut snippets = column![text("Examples").size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text)].spacing(SPACE_XL);
+    let mut snippets = column![
+        text("Examples")
+            .size(TEXT_MD)
+            .font(UI_FONT_MEDIUM)
+            .color(t.text)
+    ]
+    .spacing(SPACE_XL);
     for (index, snippet) in SNIPPETS.iter().enumerate() {
         snippets = snippets.push(snippet_card(t, index, snippet));
     }
-    let content = column![guide(t), snippets].spacing(SPACE_XL).padding(Padding {
-        right: SPACE_LG,
-        ..Padding::ZERO
-    });
+    let content = column![guide(t), snippets]
+        .spacing(SPACE_XL)
+        .padding(Padding {
+            right: SPACE_LG,
+            ..Padding::ZERO
+        });
     Dialog {
         width: WIDE,
         title: title(t, "Writing scripts"),
         subtitle: None,
-        body: container(scroll::vertical(t, content)).height(BODY_HEIGHT).width(Length::Fill).into(),
+        body: container(scroll::vertical(t, content))
+            .height(BODY_HEIGHT)
+            .width(Length::Fill)
+            .into(),
         footer: vec![cancel(t, "Close", send(ScriptHelpMsg::Closed))],
         dismiss: send(ScriptHelpMsg::Closed),
     }

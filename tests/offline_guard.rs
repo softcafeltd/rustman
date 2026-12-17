@@ -48,11 +48,16 @@ fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn is_test_only_file(name: &str) -> bool {
-    matches!(name, "tests.rs" | "test_support.rs" | "golden_tests.rs" | "bench.rs")
+    matches!(
+        name,
+        "tests.rs" | "test_support.rs" | "golden_tests.rs" | "bench.rs"
+    )
 }
 
 fn production_text(source: &str) -> &str {
-    source.find("#[cfg(test)]").map_or(source, |end| &source[..end])
+    source
+        .find("#[cfg(test)]")
+        .map_or(source, |end| &source[..end])
 }
 
 fn hosts_in(text: &str) -> Vec<String> {
@@ -80,7 +85,11 @@ fn production_code_names_no_host_outside_the_allowlist() {
     let mut files = Vec::new();
     rust_sources(&root.join("src"), &mut files);
     rust_sources(&root.join("crates"), &mut files);
-    assert!(!files.is_empty(), "no sources found under {}", root.display());
+    assert!(
+        !files.is_empty(),
+        "no sources found under {}",
+        root.display()
+    );
 
     let mut offenders = Vec::new();
     for file in &files {
@@ -91,20 +100,38 @@ fn production_code_names_no_host_outside_the_allowlist() {
             }
         }
     }
-    assert!(offenders.is_empty(), "hosts hard-coded in production code:\n{}", offenders.join("\n"));
+    assert!(
+        offenders.is_empty(),
+        "hosts hard-coded in production code:\n{}",
+        offenders.join("\n")
+    );
 }
 
 #[test]
 fn the_lockfile_has_no_git_sources_and_no_telemetry_or_updater_crates() {
-    let lock = fs::read_to_string(workspace_root().join("Cargo.lock")).expect("Cargo.lock is readable");
+    let lock =
+        fs::read_to_string(workspace_root().join("Cargo.lock")).expect("Cargo.lock is readable");
 
-    let git_sources: Vec<&str> = lock.lines().filter(|l| l.trim_start().starts_with("source = \"git+")).collect();
-    assert!(git_sources.is_empty(), "git sources in Cargo.lock: {git_sources:?}");
+    let git_sources: Vec<&str> = lock
+        .lines()
+        .filter(|l| l.trim_start().starts_with("source = \"git+"))
+        .collect();
+    assert!(
+        git_sources.is_empty(),
+        "git sources in Cargo.lock: {git_sources:?}"
+    );
 
     let present: Vec<&str> = lock
         .lines()
         .filter_map(|l| l.strip_prefix("name = \"")?.strip_suffix('"'))
-        .filter(|name| BANNED_CRATES.iter().any(|banned| name == banned || name.starts_with(&format!("{banned}-"))))
+        .filter(|name| {
+            BANNED_CRATES
+                .iter()
+                .any(|banned| name == banned || name.starts_with(&format!("{banned}-")))
+        })
         .collect();
-    assert!(present.is_empty(), "banned crates in Cargo.lock: {present:?}");
+    assert!(
+        present.is_empty(),
+        "banned crates in Cargo.lock: {present:?}"
+    );
 }

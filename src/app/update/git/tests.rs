@@ -246,25 +246,50 @@ fn an_unreadable_file_keeps_its_collection_while_a_deleted_one_goes() {
 fn a_pulled_spec_attaches_to_its_collection_and_a_pull_without_one_keeps_it() {
     let (mut state, _dir) = app("git-spec-pull");
     with_collections(&mut state, vec![sample_collection()]);
-    let source = r#"{"openapi":"3.0.0","paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
+    let source =
+        r#"{"openapi":"3.0.0","paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
     let pulled = |specs: Vec<vcs::SpecFile>| LoadedCollections {
         collections: vec![sample_collection()],
         unreadable: Vec::new(),
         specs,
     };
-    let spec = vcs::SpecFile { collection_id: COLLECTION_ID.into(), extension: "json".into(), source: source.into() };
+    let spec = vcs::SpecFile {
+        collection_id: COLLECTION_ID.into(),
+        extension: "json".into(),
+        source: source.into(),
+    };
 
     settle(&mut state, synced(repos::LOCAL_ID, pulled(vec![spec])));
-    assert_eq!(state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()), Some(source));
+    assert_eq!(
+        state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()),
+        Some(source)
+    );
     assert!(state.contracts.contains_key(COLLECTION_ID));
 
     settle(&mut state, synced(repos::LOCAL_ID, pulled(Vec::new())));
-    assert!(state.spec_of(COLLECTION_ID).is_some(), "a pull that carries no spec keeps the one we have");
+    assert!(
+        state.spec_of(COLLECTION_ID).is_some(),
+        "a pull that carries no spec keeps the one we have"
+    );
 
-    let broken = vcs::SpecFile { collection_id: COLLECTION_ID.into(), extension: "json".into(), source: "{}".into() };
+    let broken = vcs::SpecFile {
+        collection_id: COLLECTION_ID.into(),
+        extension: "json".into(),
+        source: "{}".into(),
+    };
     settle(&mut state, synced(repos::LOCAL_ID, pulled(vec![broken])));
-    assert_eq!(state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()), Some(source), "an unusable spec never replaces a good one");
-    assert!(state.status_message.as_deref().unwrap().contains("not a usable API spec"));
+    assert_eq!(
+        state.spec_of(COLLECTION_ID).map(|s| s.source.as_str()),
+        Some(source),
+        "an unusable spec never replaces a good one"
+    );
+    assert!(
+        state
+            .status_message
+            .as_deref()
+            .unwrap()
+            .contains("not a usable API spec")
+    );
 }
 
 #[test]

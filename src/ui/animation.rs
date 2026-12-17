@@ -65,7 +65,12 @@ impl Fade {
         }
         let from = self.level(now);
         self.on = on;
-        self.tween = Some(Tween::new(from, if on { 1.0 } else { 0.0 }, now, HOVER_FADE));
+        self.tween = Some(Tween::new(
+            from,
+            if on { 1.0 } else { 0.0 },
+            now,
+            HOVER_FADE,
+        ));
         true
     }
 

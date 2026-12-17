@@ -20,7 +20,9 @@ pub(super) fn handle(state: &mut AppState, msg: AuthDialogMsg) -> Task<Message> 
         AuthDialogMsg::Saved => save(state),
         AuthDialogMsg::Closed => state.sidebar.auth_dialog = None,
         AuthDialogMsg::FetchToken => return fetch_token(state),
-        AuthDialogMsg::TokenFetched { generation, result } => token_fetched(state, generation, result),
+        AuthDialogMsg::TokenFetched { generation, result } => {
+            token_fetched(state, generation, result)
+        }
         edit => edit_draft(state, edit),
     }
     Task::none()
@@ -36,7 +38,11 @@ fn open(state: &mut AppState, target: AuthTarget) {
             }
             auth
         }),
-        AuthTarget::Group(id) => state.groups.iter().find(|g| &g.id == id).map(|g| g.auth.clone()),
+        AuthTarget::Group(id) => state
+            .groups
+            .iter()
+            .find(|g| &g.id == id)
+            .map(|g| g.auth.clone()),
     };
     let Some(draft) = draft else {
         return;
@@ -57,14 +63,16 @@ fn edit_draft(state: &mut AppState, msg: AuthDialogMsg) {
     match msg {
         AuthDialogMsg::TypeChanged(id) => {
             let kind = AuthKind::from(AuthType::from_str(&id).unwrap_or(AuthType::None));
-            let collection_cannot_inherit = matches!(dialog.target, AuthTarget::Collection(_)) && kind == AuthKind::Inherit;
+            let collection_cannot_inherit =
+                matches!(dialog.target, AuthTarget::Collection(_)) && kind == AuthKind::Inherit;
             if !collection_cannot_inherit {
                 draft.active = kind;
             }
         }
         AuthDialogMsg::Edited(field, text) => *draft.text_mut(field) = text,
         AuthDialogMsg::ApiKeyLocationChanged(id) => {
-            draft.api_key.location = ApiKeyLocation::from_str(&id).unwrap_or(ApiKeyLocation::Header);
+            draft.api_key.location =
+                ApiKeyLocation::from_str(&id).unwrap_or(ApiKeyLocation::Header);
         }
         AuthDialogMsg::GrantChanged(id) => draft.oauth2.grant = OAuth2Grant::from_id(&id),
         AuthDialogMsg::Opened(_)
@@ -115,7 +123,10 @@ fn fetch_token(state: &mut AppState) -> Task<Message> {
     dialog.token_fetch = TokenFetch::Fetching;
     let generation = dialog.generation;
     call.run(CancellationToken::new(), move |result| {
-        Message::Sidebar(SidebarMsg::AuthDialog(AuthDialogMsg::TokenFetched { generation, result }))
+        Message::Sidebar(SidebarMsg::AuthDialog(AuthDialogMsg::TokenFetched {
+            generation,
+            result,
+        }))
     })
 }
 
@@ -153,7 +164,10 @@ fn save(state: &mut AppState) {
                 return;
             };
             group.auth = dialog.draft.clone();
-            state.write(vec![Change::SetGroupAuth { id, auth: dialog.draft }]);
+            state.write(vec![Change::SetGroupAuth {
+                id,
+                auth: dialog.draft,
+            }]);
         }
     }
 }
@@ -169,7 +183,12 @@ mod tests {
         let _ = crate::app::update::update(state, Message::Sidebar(SidebarMsg::AuthDialog(msg)));
     }
 
-    fn state_with_tree() -> (crate::app::AppState, crate::test_support::TempDir, String, String) {
+    fn state_with_tree() -> (
+        crate::app::AppState,
+        crate::test_support::TempDir,
+        String,
+        String,
+    ) {
         let dir = crate::test_support::TempDir::new("auth-dialog");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
         let collection = crate::domain::collection::Collection::new("API".into());
@@ -184,9 +203,15 @@ mod tests {
     #[test]
     fn a_collection_keeps_the_auth_typed_into_the_dialog() {
         let (mut state, _dir, collection_id, _) = state_with_tree();
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
         send(&mut state, AuthDialogMsg::TypeChanged("bearer".into()));
-        send(&mut state, AuthDialogMsg::Edited(AuthField::BearerToken, "{{token}}".into()));
+        send(
+            &mut state,
+            AuthDialogMsg::Edited(AuthField::BearerToken, "{{token}}".into()),
+        );
         send(&mut state, AuthDialogMsg::Saved);
 
         assert!(state.sidebar.auth_dialog.is_none());
@@ -197,30 +222,57 @@ mod tests {
     #[test]
     fn a_collection_cannot_inherit_but_a_folder_can() {
         let (mut state, _dir, collection_id, group_id) = state_with_tree();
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
         send(&mut state, AuthDialogMsg::TypeChanged("inherit".into()));
-        assert_eq!(state.sidebar.auth_dialog.as_ref().unwrap().draft.active, AuthKind::None);
+        assert_eq!(
+            state.sidebar.auth_dialog.as_ref().unwrap().draft.active,
+            AuthKind::None
+        );
 
         send(&mut state, AuthDialogMsg::Closed);
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Group(group_id)));
-        assert_eq!(state.sidebar.auth_dialog.as_ref().unwrap().draft.active, AuthKind::Inherit);
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Group(group_id)),
+        );
+        assert_eq!(
+            state.sidebar.auth_dialog.as_ref().unwrap().draft.active,
+            AuthKind::Inherit
+        );
         send(&mut state, AuthDialogMsg::TypeChanged("basic".into()));
         send(&mut state, AuthDialogMsg::TypeChanged("inherit".into()));
-        assert_eq!(state.sidebar.auth_dialog.as_ref().unwrap().draft.active, AuthKind::Inherit);
+        assert_eq!(
+            state.sidebar.auth_dialog.as_ref().unwrap().draft.active,
+            AuthKind::Inherit
+        );
     }
 
     #[test]
     fn a_folder_saves_its_auth_and_closing_discards_edits() {
         let (mut state, _dir, _, group_id) = state_with_tree();
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Group(group_id.clone())));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Group(group_id.clone())),
+        );
         send(&mut state, AuthDialogMsg::TypeChanged("basic".into()));
-        send(&mut state, AuthDialogMsg::Edited(AuthField::BasicUser, "ada".into()));
+        send(
+            &mut state,
+            AuthDialogMsg::Edited(AuthField::BasicUser, "ada".into()),
+        );
         send(&mut state, AuthDialogMsg::Closed);
         assert!(state.groups[0].auth.is_inheriting());
 
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Group(group_id)));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Group(group_id)),
+        );
         send(&mut state, AuthDialogMsg::TypeChanged("basic".into()));
-        send(&mut state, AuthDialogMsg::Edited(AuthField::BasicUser, "ada".into()));
+        send(
+            &mut state,
+            AuthDialogMsg::Edited(AuthField::BasicUser, "ada".into()),
+        );
         send(&mut state, AuthDialogMsg::Saved);
         assert_eq!(state.groups[0].auth.active, AuthKind::Basic);
         assert_eq!(state.groups[0].auth.basic.user, "ada");
@@ -229,13 +281,54 @@ mod tests {
     #[test]
     fn only_the_latest_token_answer_lands() {
         let (mut state, _dir, collection_id, _) = state_with_tree();
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
         state.sidebar.auth_dialog.as_mut().unwrap().generation = 2;
-        send(&mut state, AuthDialogMsg::TokenFetched { generation: 1, result: Ok("stale".into()) });
-        assert_eq!(state.sidebar.auth_dialog.as_ref().unwrap().draft.oauth2.access_token, "");
-        send(&mut state, AuthDialogMsg::TokenFetched { generation: 2, result: Ok("fresh".into()) });
-        assert_eq!(state.sidebar.auth_dialog.as_ref().unwrap().draft.oauth2.access_token, "fresh");
-        send(&mut state, AuthDialogMsg::TokenFetched { generation: 2, result: Err("boom".into()) });
+        send(
+            &mut state,
+            AuthDialogMsg::TokenFetched {
+                generation: 1,
+                result: Ok("stale".into()),
+            },
+        );
+        assert_eq!(
+            state
+                .sidebar
+                .auth_dialog
+                .as_ref()
+                .unwrap()
+                .draft
+                .oauth2
+                .access_token,
+            ""
+        );
+        send(
+            &mut state,
+            AuthDialogMsg::TokenFetched {
+                generation: 2,
+                result: Ok("fresh".into()),
+            },
+        );
+        assert_eq!(
+            state
+                .sidebar
+                .auth_dialog
+                .as_ref()
+                .unwrap()
+                .draft
+                .oauth2
+                .access_token,
+            "fresh"
+        );
+        send(
+            &mut state,
+            AuthDialogMsg::TokenFetched {
+                generation: 2,
+                result: Err("boom".into()),
+            },
+        );
         assert_eq!(
             state.sidebar.auth_dialog.as_ref().unwrap().token_fetch,
             crate::state::tabs::TokenFetch::Failed("boom".into())
@@ -245,7 +338,10 @@ mod tests {
     #[test]
     fn the_open_dialog_builds_its_view_for_every_type() {
         let (mut state, _dir, collection_id, _) = state_with_tree();
-        send(&mut state, AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)));
+        send(
+            &mut state,
+            AuthDialogMsg::Opened(AuthTarget::Collection(collection_id)),
+        );
         for id in ["none", "bearer", "basic", "apikey", "jwt-user", "oauth2"] {
             send(&mut state, AuthDialogMsg::TypeChanged(id.into()));
             assert!(state.modal_open());

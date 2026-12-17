@@ -18,7 +18,11 @@ pub(super) fn save(state: &mut AppState) -> Task<Message> {
     if let Some((request_id, placement)) = current_placement(state, &tab_id) {
         return save_request(state, &tab_id, request_id, placement);
     }
-    let name = if tab.url.is_empty() { tab.title.clone() } else { tab.url.clone() };
+    let name = if tab.url.is_empty() {
+        tab.title.clone()
+    } else {
+        tab.url.clone()
+    };
     state.save_dialog = Some(SaveDialog {
         tab_id,
         name,
@@ -34,8 +38,13 @@ pub(super) fn save_as(state: &mut AppState) -> Task<Message> {
     state.chrome.open_menu = None;
     let tab = state.tabs.active_tab();
     let tab_id = tab.id.clone();
-    let parent = current_placement(state, &tab_id).map(|(_, p)| p.group_id.unwrap_or(p.collection_id));
-    let name = if tab.url.is_empty() || tab.saved_as.is_some() { tab.title.clone() } else { tab.url.clone() };
+    let parent =
+        current_placement(state, &tab_id).map(|(_, p)| p.group_id.unwrap_or(p.collection_id));
+    let name = if tab.url.is_empty() || tab.saved_as.is_some() {
+        tab.title.clone()
+    } else {
+        tab.url.clone()
+    };
     state.save_dialog = Some(SaveDialog {
         tab_id,
         name,
@@ -96,12 +105,21 @@ fn confirm(state: &mut AppState) -> Task<Message> {
         name.clone_into(&mut tab.title);
     }
     let placement = Placement::last_in(state, collection_id, group_id);
-    save_request(state, &dialog.tab_id, uuid::Uuid::new_v4().to_string(), placement)
+    save_request(
+        state,
+        &dialog.tab_id,
+        uuid::Uuid::new_v4().to_string(),
+        placement,
+    )
 }
 
 fn destination(state: &mut AppState, dialog: &SaveDialog) -> Option<(String, Option<String>)> {
     if let Some(typed) = &dialog.new_collection {
-        let name = if typed.trim().is_empty() { NEW_COLLECTION } else { typed.trim() };
+        let name = if typed.trim().is_empty() {
+            NEW_COLLECTION
+        } else {
+            typed.trim()
+        };
         return Some((new_collection(state, name), None));
     }
     let parent = dialog.parent.as_ref()?;

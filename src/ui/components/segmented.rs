@@ -234,7 +234,10 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Segmented<'_, M> {
                 },
                 Background::Gradient(iced::Gradient::Linear(
                     iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
-                        .add_stop(0.0, crate::ui::animation::mix(self.colors.pill, Color::WHITE, 0.08))
+                        .add_stop(
+                            0.0,
+                            crate::ui::animation::mix(self.colors.pill, Color::WHITE, 0.08),
+                        )
                         .add_stop(1.0, self.colors.pill),
                 )),
             );

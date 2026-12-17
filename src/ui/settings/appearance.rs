@@ -7,8 +7,8 @@ use crate::message::{AppMsg, MenuId, Message, SettingsMsg};
 use crate::ui::components::menu::{self, Align, Item};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_LG, CONTROL_MD, HAIRLINE, ICON_SM, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD,
-    SPACE_XL, SPACE_XS, TEXT_SM, APPLE_DARK, APPLE_LIGHT, THEMES, Tokens,
+    APPLE_DARK, APPLE_LIGHT, CONTROL_LG, CONTROL_MD, HAIRLINE, ICON_SM, RADIUS_SM, SPACE_2XL,
+    SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_SM, THEMES, Tokens,
 };
 
 use super::{rule, section, setting_row};
@@ -77,23 +77,38 @@ fn grid<'a>(cards: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 }
 
 /// A selectable card: a preview on top, its name and a check below.
-fn card<'a>(t: &'static Tokens, preview: Element<'a, Message>, name: &'static str, on: bool, message: Message) -> Element<'a, Message> {
-    let mut label = row![text(name).size(TEXT_SM).color(t.text), Space::new().width(Length::Fill)].align_y(Alignment::Center);
+fn card<'a>(
+    t: &'static Tokens,
+    preview: Element<'a, Message>,
+    name: &'static str,
+    on: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let mut label = row![
+        text(name).size(TEXT_SM).color(t.text),
+        Space::new().width(Length::Fill)
+    ]
+    .align_y(Alignment::Center);
     if on {
         label = label.push(icons::check().size(ICON_SM).color(t.accent_text));
     }
-    let label = container(label).height(CONTROL_LG).align_y(Alignment::Center).padding(Padding {
-        left: SPACE_LG,
-        right: SPACE_MD,
-        ..Padding::ZERO
-    });
-    let ring = container(Space::new().width(Length::Fill).height(Length::Fill)).style(move |_| container::Style {
-        border: Border {
-            color: if on { t.accent } else { Color::TRANSPARENT },
-            width: 2.0 * HAIRLINE,
-            radius: RADIUS_SM.into(),
-        },
-        ..Default::default()
+    let label = container(label)
+        .height(CONTROL_LG)
+        .align_y(Alignment::Center)
+        .padding(Padding {
+            left: SPACE_LG,
+            right: SPACE_MD,
+            ..Padding::ZERO
+        });
+    let ring = container(Space::new().width(Length::Fill).height(Length::Fill)).style(move |_| {
+        container::Style {
+            border: Border {
+                color: if on { t.accent } else { Color::TRANSPARENT },
+                width: 2.0 * HAIRLINE,
+                radius: RADIUS_SM.into(),
+            },
+            ..Default::default()
+        }
     });
     let button = iced::widget::button(column![preview, label])
         .on_press(message)
@@ -123,7 +138,11 @@ fn card<'a>(t: &'static Tokens, preview: Element<'a, Message>, name: &'static st
 
 /// The preview area: the given fill, rounded only at the card's top, with
 /// a hairline under it.
-fn preview_frame<'a>(fill: Color, line: Color, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+fn preview_frame<'a>(
+    fill: Color,
+    line: Color,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
     container(content)
         .width(Length::Fill)
         .height(PREVIEW_HEIGHT)
@@ -144,16 +163,37 @@ fn preview_frame<'a>(fill: Color, line: Color, content: impl Into<Element<'a, Me
         .into()
 }
 
-fn theme_card<'a>(t: &'static Tokens, index: usize, name: &'static str, on: bool) -> Element<'a, Message> {
-    card(t, theme_preview(t, index), name, on, Message::Settings(SettingsMsg::ThemeChanged(index)))
+fn theme_card<'a>(
+    t: &'static Tokens,
+    index: usize,
+    name: &'static str,
+    on: bool,
+) -> Element<'a, Message> {
+    card(
+        t,
+        theme_preview(t, index),
+        name,
+        on,
+        Message::Settings(SettingsMsg::ThemeChanged(index)),
+    )
 }
 
 fn automatic_card<'a>(t: &'static Tokens, on: bool) -> Element<'a, Message> {
     let halves = row![
-        container(theme_preview(t, APPLE_LIGHT)).width(Length::Fill).clip(true),
-        container(theme_preview(t, APPLE_DARK)).width(Length::Fill).clip(true),
+        container(theme_preview(t, APPLE_LIGHT))
+            .width(Length::Fill)
+            .clip(true),
+        container(theme_preview(t, APPLE_DARK))
+            .width(Length::Fill)
+            .clip(true),
     ];
-    card(t, halves.into(), "Automatic", on, Message::Settings(SettingsMsg::AppearanceAutomatic))
+    card(
+        t,
+        halves.into(),
+        "Automatic",
+        on,
+        Message::Settings(SettingsMsg::AppearanceAutomatic),
+    )
 }
 
 fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
@@ -171,15 +211,27 @@ fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
             .into()
     };
     let divided = |content: Element<'a, Message>, width: f32| -> Element<'a, Message> {
-        row![content, vline(p.border)].width(width + HAIRLINE).into()
+        row![content, vline(p.border)]
+            .width(width + HAIRLINE)
+            .into()
     };
-    let side = column![bar(18.0, p.methods.get), bar(14.0, p.methods.post), bar(20.0, p.text_subtle), bar(12.0, p.methods.delete)]
-        .spacing(SPACE_XS + 2.0)
-        .padding([SPACE_MD, 5.0]);
-    let url = container(row![Space::new().width(Length::Fill), container(Space::new().width(PREVIEW_SEND).height(Length::Fill)).style(move |_| container::Style {
-        background: Some(Background::Color(p.accent_fill)),
-        ..Default::default()
-    })])
+    let side = column![
+        bar(18.0, p.methods.get),
+        bar(14.0, p.methods.post),
+        bar(20.0, p.text_subtle),
+        bar(12.0, p.methods.delete)
+    ]
+    .spacing(SPACE_XS + 2.0)
+    .padding([SPACE_MD, 5.0]);
+    let url = container(row![
+        Space::new().width(Length::Fill),
+        container(Space::new().width(PREVIEW_SEND).height(Length::Fill)).style(move |_| {
+            container::Style {
+                background: Some(Background::Color(p.accent_fill)),
+                ..Default::default()
+            }
+        })
+    ])
     .height(PREVIEW_URL)
     .width(Length::Fill)
     .style(move |_| container::Style {
@@ -192,7 +244,9 @@ fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
         ..Default::default()
     })
     .clip(true);
-    let code = |key: f32, value: f32, color: Color| row![bar(key, p.syntax.key), bar(value, color)].spacing(SPACE_XS);
+    let code = |key: f32, value: f32, color: Color| {
+        row![bar(key, p.syntax.key), bar(value, color)].spacing(SPACE_XS)
+    };
     let main = column![
         url,
         code(22.0, 30.0, p.syntax.string),
@@ -207,7 +261,10 @@ fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
             p.canvas,
             t.on_raised.border,
             row![
-                divided(Space::new().width(PREVIEW_RAIL).height(Length::Fill).into(), PREVIEW_RAIL),
+                divided(
+                    Space::new().width(PREVIEW_RAIL).height(Length::Fill).into(),
+                    PREVIEW_RAIL
+                ),
                 divided(side.width(PREVIEW_SIDEBAR).into(), PREVIEW_SIDEBAR),
                 main,
             ]
@@ -217,7 +274,12 @@ fn theme_preview<'a>(t: &'static Tokens, index: usize) -> Element<'a, Message> {
     preview.into()
 }
 
-fn layout_card<'a>(t: &'static Tokens, name: &'static str, horizontal: bool, on: bool) -> Element<'a, Message> {
+fn layout_card<'a>(
+    t: &'static Tokens,
+    name: &'static str,
+    horizontal: bool,
+    on: bool,
+) -> Element<'a, Message> {
     let pane = || -> Element<'a, Message> {
         container(Space::new().width(Length::Fill).height(Length::Fill))
             .style(move |_| container::Style {
@@ -237,7 +299,11 @@ fn layout_card<'a>(t: &'static Tokens, name: &'static str, horizontal: bool, on:
         column![pane(), pane()].spacing(SPACE_XS).into()
     };
     let preview = column![
-        preview_frame(t.canvas, t.on_raised.border, container(panes).padding(SPACE_MD)),
+        preview_frame(
+            t.canvas,
+            t.on_raised.border,
+            container(panes).padding(SPACE_MD)
+        ),
         hline(t.on_raised.border),
     ];
     let message = if on {
@@ -252,7 +318,9 @@ fn zoom<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let open = state.chrome.open_menu == Some(MenuId::SettingsZoom);
     let label = row![
         text(zoom_label(state.ui_scale)).size(TEXT_SM).color(t.text),
-        icons::chevron_down().size(ICON_SM).color(t.on_raised.text_muted),
+        icons::chevron_down()
+            .size(ICON_SM)
+            .color(t.on_raised.text_muted),
     ]
     .spacing(SPACE_MD)
     .align_y(Alignment::Center);
@@ -270,7 +338,11 @@ fn zoom<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
                 background: Some(Background::Color(t.surface)),
                 text_color: t.text,
                 border: Border {
-                    color: if open || matches!(status, Status::Hovered) { t.border_strong } else { t.border },
+                    color: if open || matches!(status, Status::Hovered) {
+                        t.border_strong
+                    } else {
+                        t.border
+                    },
                     width: HAIRLINE,
                     radius: RADIUS_SM.into(),
                 },
@@ -281,14 +353,22 @@ fn zoom<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
         let items = ZOOM_LEVELS
             .iter()
             .map(|&level| {
-                Item::new(zoom_label(level), Message::Settings(SettingsMsg::ZoomSelected(level)))
-                    .checked((state.ui_scale - level).abs() < f64::EPSILON)
-                    .into()
+                Item::new(
+                    zoom_label(level),
+                    Message::Settings(SettingsMsg::ZoomSelected(level)),
+                )
+                .checked((state.ui_scale - level).abs() < f64::EPSILON)
+                .into()
             })
             .collect();
         menu::panel(t, items, ZOOM_MENU_WIDTH)
     });
-    menu::popover(trigger, panel, Align::End, Message::App(AppMsg::MenuDismissed))
+    menu::popover(
+        trigger,
+        panel,
+        Align::End,
+        Message::App(AppMsg::MenuDismissed),
+    )
 }
 
 /// "100%".
@@ -322,6 +402,9 @@ mod tests {
     fn zoom_levels_read_as_percentages() {
         assert_eq!(zoom_label(1.0), "100%");
         assert_eq!(zoom_label(1.25), "125%");
-        assert!(ZOOM_LEVELS.contains(&1.0), "the default is one of the choices");
+        assert!(
+            ZOOM_LEVELS.contains(&1.0),
+            "the default is one of the choices"
+        );
     }
 }

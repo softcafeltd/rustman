@@ -36,7 +36,9 @@ pub fn modal_layer<'a, Message: Clone + 'a>(
     }
     .backdrop(scrim);
     let scrim = mouse_area(motion(
-        container(layout_card(card)).width(Length::Fill).height(Length::Fill),
+        container(layout_card(card))
+            .width(Length::Fill)
+            .height(Length::Fill),
         fade_in,
         0,
     ))

@@ -12,7 +12,9 @@ pub(super) fn handle(state: &mut AppState, msg: CookiesMsg) {
         return;
     }
     let jar = state.cookie_jar.clone();
-    let Some(dialog) = state.cookies_dialog.as_mut() else { return };
+    let Some(dialog) = state.cookies_dialog.as_mut() else {
+        return;
+    };
     match msg {
         CookiesMsg::Opened => {}
         CookiesMsg::Closed => state.cookies_dialog = None,
@@ -76,7 +78,8 @@ pub(super) fn handle(state: &mut AppState, msg: CookiesMsg) {
         CookiesMsg::AllCleared => {
             jar.clear();
             refresh(state);
-            state.status_message = Some("Cookies cleared: the next request starts without any".to_owned());
+            state.status_message =
+                Some("Cookies cleared: the next request starts without any".to_owned());
         }
     }
 }
@@ -113,34 +116,72 @@ mod tests {
     fn cookies_are_added_edited_and_deleted_through_the_dialog() {
         let dir = crate::test_support::TempDir::new("cookies-dialog");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
-        state.cookie_jar.put(&cookie("api.test", "session", "abc"), 0).unwrap();
-        state.cookie_jar.put(&cookie("other.test", "theme", "dark"), 0).unwrap();
+        state
+            .cookie_jar
+            .put(&cookie("api.test", "session", "abc"), 0)
+            .unwrap();
+        state
+            .cookie_jar
+            .put(&cookie("other.test", "theme", "dark"), 0)
+            .unwrap();
         send(&mut state, CookiesMsg::Opened);
         assert_eq!(state.cookies_dialog.as_ref().unwrap().cookies.len(), 2);
         std::hint::black_box(crate::ui::layout::view(&state));
 
         send(&mut state, CookiesMsg::Edited(0));
-        send(&mut state, CookiesMsg::FieldChanged(CookieField::Name, "sid".into()));
-        send(&mut state, CookiesMsg::FieldChanged(CookieField::Value, "xyz".into()));
+        send(
+            &mut state,
+            CookiesMsg::FieldChanged(CookieField::Name, "sid".into()),
+        );
+        send(
+            &mut state,
+            CookiesMsg::FieldChanged(CookieField::Value, "xyz".into()),
+        );
         send(&mut state, CookiesMsg::FlagToggled(CookieFlag::HttpOnly));
         std::hint::black_box(crate::ui::layout::view(&state));
         send(&mut state, CookiesMsg::DraftSaved);
-        let names: Vec<(String, String, bool)> =
-            state.cookie_jar.list().into_iter().map(|c| (c.name, c.value, c.http_only)).collect();
-        assert_eq!(names, [("sid".into(), "xyz".into(), true), ("theme".into(), "dark".into(), false)], "a renamed cookie replaces the old one");
+        let names: Vec<(String, String, bool)> = state
+            .cookie_jar
+            .list()
+            .into_iter()
+            .map(|c| (c.name, c.value, c.http_only))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("sid".into(), "xyz".into(), true),
+                ("theme".into(), "dark".into(), false)
+            ],
+            "a renamed cookie replaces the old one"
+        );
 
         send(&mut state, CookiesMsg::Added(Some("api.test".into())));
-        send(&mut state, CookiesMsg::FieldChanged(CookieField::Name, "bad name".into()));
+        send(
+            &mut state,
+            CookiesMsg::FieldChanged(CookieField::Name, "bad name".into()),
+        );
         send(&mut state, CookiesMsg::DraftSaved);
         let dialog = state.cookies_dialog.as_ref().unwrap();
-        assert!(dialog.error.is_some() && dialog.draft.is_some(), "a refused cookie keeps the editor open with the reason");
-        send(&mut state, CookiesMsg::FieldChanged(CookieField::Name, "lang".into()));
-        send(&mut state, CookiesMsg::FieldChanged(CookieField::Expires, "2999-01-01".into()));
+        assert!(
+            dialog.error.is_some() && dialog.draft.is_some(),
+            "a refused cookie keeps the editor open with the reason"
+        );
+        send(
+            &mut state,
+            CookiesMsg::FieldChanged(CookieField::Name, "lang".into()),
+        );
+        send(
+            &mut state,
+            CookiesMsg::FieldChanged(CookieField::Expires, "2999-01-01".into()),
+        );
         send(&mut state, CookiesMsg::DraftSaved);
         assert_eq!(state.cookie_jar.list().len(), 3);
 
         send(&mut state, CookiesMsg::Deleted(0));
-        assert!(state.cookie_jar.list().iter().all(|c| c.name != "lang"), "the list is by domain, then name");
+        assert!(
+            state.cookie_jar.list().iter().all(|c| c.name != "lang"),
+            "the list is by domain, then name"
+        );
         assert_eq!(state.cookie_jar.list().len(), 2);
         send(&mut state, CookiesMsg::DomainDeleted("api.test".into()));
         assert_eq!(state.cookie_jar.list().len(), 1);
@@ -153,9 +194,16 @@ mod tests {
     fn the_jar_survives_a_new_client() {
         let dir = crate::test_support::TempDir::new("cookies-client");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
-        state.cookie_jar.put(&cookie("api.test", "session", "abc"), 0).unwrap();
+        state
+            .cookie_jar
+            .put(&cookie("api.test", "session", "abc"), 0)
+            .unwrap();
         state.invalidate_http_client();
         let _ = state.http().unwrap();
-        assert_eq!(state.cookie_jar.list().len(), 1, "changing network settings keeps the cookies");
+        assert_eq!(
+            state.cookie_jar.list().len(),
+            1,
+            "changing network settings keeps the cookies"
+        );
     }
 }

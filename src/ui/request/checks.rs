@@ -1,6 +1,8 @@
 use iced::{
     Alignment, Element, Length,
-    widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input},
+    widget::{
+        Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+    },
 };
 use rustman_core::checks::{Check, Extractor, Op, Subject, VariableScope};
 
@@ -26,7 +28,9 @@ pub fn op_from_label(label: &str) -> Option<Op> {
 }
 
 pub fn scope_from_label(label: &str) -> Option<VariableScope> {
-    VariableScope::ALL.into_iter().find(|scope| scope.label() == label)
+    VariableScope::ALL
+        .into_iter()
+        .find(|scope| scope.label() == label)
 }
 
 pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
@@ -42,7 +46,10 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
     for check in &tab.checks.rules {
         content = content.push(check_row(check));
     }
-    content = content.push(add_button("Add check", Message::Request(RequestMsg::CheckAdd)));
+    content = content.push(add_button(
+        "Add check",
+        Message::Request(RequestMsg::CheckAdd),
+    ));
 
     content = content.push(Space::new().height(12));
     content = content.push(
@@ -80,13 +87,18 @@ fn add_button(label: &'static str, msg: Message) -> Element<'static, Message> {
     .into()
 }
 
-fn kind_picker<'a>(subject: &Subject, on_pick: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
-    pick_list(&KINDS[..], Some(subject.kind()), move |kind: &str| on_pick(kind.to_owned()))
-        .text_size(TEXT_SM)
-        .padding([5, 10])
-        .style(styles::pick_list)
-        .width(110)
-        .into()
+fn kind_picker<'a>(
+    subject: &Subject,
+    on_pick: impl Fn(String) -> Message + 'a,
+) -> Element<'a, Message> {
+    pick_list(&KINDS[..], Some(subject.kind()), move |kind: &str| {
+        on_pick(kind.to_owned())
+    })
+    .text_size(TEXT_SM)
+    .padding([5, 10])
+    .style(styles::pick_list)
+    .width(110)
+    .into()
 }
 
 fn argument_input<'a>(
@@ -143,9 +155,7 @@ fn check_row(check: &Check) -> Element<'_, Message> {
         }),
         pick_list(op_labels(), Some(check.op.label()), {
             let edit = edit.clone();
-            move |label: &str| {
-                edit(CheckEdit::Op(op_from_label(label).unwrap_or(Op::Equals)))
-            }
+            move |label: &str| edit(CheckEdit::Op(op_from_label(label).unwrap_or(Op::Equals)))
         })
         .text_size(TEXT_SM)
         .padding([5, 10])

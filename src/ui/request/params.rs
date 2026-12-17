@@ -1,20 +1,21 @@
 //! The Params tab: a key-value table kept in sync with the URL's query.
 
-use iced::widget::{column, container, text};
 use iced::Element;
+use iced::widget::{column, container, text};
 
 use crate::message::{Message, RequestMsg};
 use crate::state::tabs::RequestTabState;
+use crate::state::var_card::{param_field, param_key_field};
 use crate::ui::components::kv_table::{Actions, Row, kv_table};
 use crate::ui::components::scroll;
+use crate::ui::request::var_card::Vars;
 use crate::ui::theme::{SPACE_LG, TEXT_SM, Tokens};
 use crate::ui::widgets::kv_table as bulk;
-use crate::state::var_card::{param_field, param_key_field};
-use crate::ui::request::var_card::Vars;
 use crate::ui::widgets::var_hover::Overdraw;
 
 const PATH_HEADING: &str = "Path variables: values for the :name segments of the URL.";
-const HELP: &str = "Query parameters stay in sync with the URL. Type ?key=value there, or add a row here.";
+const HELP: &str =
+    "Query parameters stay in sync with the URL. Type ?key=value there, or add a row here.";
 
 const ACTIONS: Actions<Message> = Actions {
     toggle: |i| Message::Request(RequestMsg::ParamToggled(i)),

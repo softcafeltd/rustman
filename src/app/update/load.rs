@@ -60,16 +60,27 @@ pub(super) fn handle(state: &mut AppState, msg: LoadMsg) -> Task<Message> {
         LoadMsg::MaxUsersChanged(text) => edit(state, |form| form.max_vus = text),
         LoadMsg::ThinkChanged(text) => edit(state, |form| form.think = text),
         LoadMsg::ScriptsToggled => edit(state, |form| form.scripts = !form.scripts),
-        LoadMsg::EnvironmentChosen(id) => edit(state, |form| form.env_id = (!id.is_empty()).then_some(id)),
+        LoadMsg::EnvironmentChosen(id) => {
+            edit(state, |form| form.env_id = (!id.is_empty()).then_some(id))
+        }
         LoadMsg::ThresholdsChanged(text) => edit(state, |form| form.thresholds = text),
         LoadMsg::Event { generation, event } => on_event(state, generation, event),
-        LoadMsg::PastRunsLoaded { collection_id, runs } => match runs {
+        LoadMsg::PastRunsLoaded {
+            collection_id,
+            runs,
+        } => match runs {
             Ok(runs) => {
-                if let Some(load) = state.load.as_mut().filter(|l| l.collection_id == collection_id) {
+                if let Some(load) = state
+                    .load
+                    .as_mut()
+                    .filter(|l| l.collection_id == collection_id)
+                {
                     load.past_runs = runs;
                 }
             }
-            Err(e) => state.status_message = Some(format!("Couldn't read the saved load runs: {e}")),
+            Err(e) => {
+                state.status_message = Some(format!("Couldn't read the saved load runs: {e}"))
+            }
         },
         LoadMsg::PastRunOpened(id) => {
             if state.load.as_ref().is_some_and(|l| !l.is_running()) {
@@ -77,8 +88,12 @@ pub(super) fn handle(state: &mut AppState, msg: LoadMsg) -> Task<Message> {
             }
         }
         LoadMsg::PastRunLoaded(Ok(Some(run))) => show_past_run(state, *run),
-        LoadMsg::PastRunLoaded(Ok(None)) => state.status_message = Some("That load run is no longer saved".to_owned()),
-        LoadMsg::PastRunLoaded(Err(e)) => state.status_message = Some(format!("Couldn't read that load run: {e}")),
+        LoadMsg::PastRunLoaded(Ok(None)) => {
+            state.status_message = Some("That load run is no longer saved".to_owned())
+        }
+        LoadMsg::PastRunLoaded(Err(e)) => {
+            state.status_message = Some(format!("Couldn't read that load run: {e}"))
+        }
         LoadMsg::CompareChosen(id) => {
             if let Some(load) = state.load.as_mut() {
                 load.compare = load.past_runs.iter().find(|run| run.id == id).cloned();
@@ -90,8 +105,12 @@ pub(super) fn handle(state: &mut AppState, msg: LoadMsg) -> Task<Message> {
             }
         }
         LoadMsg::ExportRequested(format) => return export(state, format),
-        LoadMsg::Exported(Ok(path)) => state.status_message = Some(format!("Saved the report to {path}")),
-        LoadMsg::Exported(Err(e)) => state.status_message = Some(format!("Couldn't save the report: {e}")),
+        LoadMsg::Exported(Ok(path)) => {
+            state.status_message = Some(format!("Saved the report to {path}"))
+        }
+        LoadMsg::Exported(Err(e)) => {
+            state.status_message = Some(format!("Couldn't save the report: {e}"))
+        }
     }
     Task::none()
 }
@@ -129,25 +148,37 @@ fn open(state: &mut AppState, target: AuthTarget) -> Option<String> {
 
 fn open_request(state: &mut AppState, request_id: &str) -> Option<String> {
     state.sidebar.context_menu = None;
-    let (collection_id, request) = state
-        .requests
-        .iter()
-        .find_map(|(collection_id, requests)| {
-            requests.iter().find(|r| r.id == request_id).map(|r| (collection_id.clone(), r.clone()))
-        })?;
+    let (collection_id, request) =
+        state
+            .requests
+            .iter()
+            .find_map(|(collection_id, requests)| {
+                requests
+                    .iter()
+                    .find(|r| r.id == request_id)
+                    .map(|r| (collection_id.clone(), r.clone()))
+            })?;
     let collection = state.collections.iter().find(|c| c.id == collection_id)?;
     let title = format!("{} / {}", collection.name, request.name);
     install(state, collection_id.clone(), title, vec![request]);
     Some(collection_id)
 }
 
-fn install(state: &mut AppState, collection_id: String, title: String, requests: Vec<SavedRequest>) {
+fn install(
+    state: &mut AppState,
+    collection_id: String,
+    title: String,
+    requests: Vec<SavedRequest>,
+) {
     if let Some(previous) = state.load.take()
         && let Some(cancel) = previous.cancel
     {
         cancel.cancel();
     }
-    let form = LoadForm { env_id: state.active_env().map(|e| e.id.clone()), ..LoadForm::default() };
+    let form = LoadForm {
+        env_id: state.active_env().map(|e| e.id.clone()),
+        ..LoadForm::default()
+    };
     state.load = Some(LoadState {
         collection_id,
         title,
@@ -167,7 +198,10 @@ fn install(state: &mut AppState, collection_id: String, title: String, requests:
 }
 
 fn plan_from_form(state: &AppState) -> Result<LoadPlan, String> {
-    let load = state.load.as_ref().ok_or_else(|| "The load test is closed".to_owned())?;
+    let load = state
+        .load
+        .as_ref()
+        .ok_or_else(|| "The load test is closed".to_owned())?;
     let profile = load.form.profile()?;
     let think_time = load.form.think_time()?;
     let thresholds = load.form.threshold_list()?;
@@ -177,9 +211,15 @@ fn plan_from_form(state: &AppState) -> Result<LoadPlan, String> {
         .find(|c| c.id == load.collection_id)
         .cloned()
         .ok_or_else(|| "The collection was deleted".to_owned())?;
-    let saved = state.requests.get(&collection.id).map_or(&[][..], Vec::as_slice);
-    let requests: Vec<SavedRequest> =
-        load.requests.iter().filter_map(|r| saved.iter().find(|s| s.id == r.id).cloned()).collect();
+    let saved = state
+        .requests
+        .get(&collection.id)
+        .map_or(&[][..], Vec::as_slice);
+    let requests: Vec<SavedRequest> = load
+        .requests
+        .iter()
+        .filter_map(|r| saved.iter().find(|s| s.id == r.id).cloned())
+        .collect();
     if requests.is_empty() {
         return Err("There is no request to run".to_owned());
     }
@@ -231,7 +271,13 @@ fn start(state: &mut AppState) -> Task<Message> {
         pre_request: state.global_pre_request_editor.text(),
         test: state.global_test_editor.text(),
     };
-    let runner = Runner::new(ReqwestTransport::new(client), SendOptions { timeout, ..SendOptions::default() });
+    let runner = Runner::new(
+        ReqwestTransport::new(client),
+        SendOptions {
+            timeout,
+            ..SendOptions::default()
+        },
+    );
     let Some(load) = state.load.as_mut() else {
         return Task::none();
     };
@@ -246,16 +292,24 @@ fn start(state: &mut AppState) -> Task<Message> {
     let cancel = CancellationToken::new();
     load.cancel = Some(cancel.clone());
 
-    let stream = iced::stream::channel(64, async move |mut out: iced::futures::channel::mpsc::Sender<LoadMsg>| {
-        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let worker = tokio::task::spawn_blocking(move || work(plan, batch, runner, cancel, sender));
-        while let Some(event) = receiver.recv().await {
-            if out.send(LoadMsg::Event { generation, event }).await.is_err() {
-                break;
+    let stream = iced::stream::channel(
+        64,
+        async move |mut out: iced::futures::channel::mpsc::Sender<LoadMsg>| {
+            let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+            let worker =
+                tokio::task::spawn_blocking(move || work(plan, batch, runner, cancel, sender));
+            while let Some(event) = receiver.recv().await {
+                if out
+                    .send(LoadMsg::Event { generation, event })
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
             }
-        }
-        let _ = worker.await;
-    });
+            let _ = worker.await;
+        },
+    );
     Task::run(stream, Message::Load)
 }
 
@@ -282,7 +336,9 @@ fn work(
             ));
         }
         Err(e) => {
-            let _ = events.send(LoadEvent::Failed(format!("The load test couldn't start: {e}")));
+            let _ = events.send(LoadEvent::Failed(format!(
+                "The load test couldn't start: {e}"
+            )));
         }
     }
 }
@@ -304,7 +360,12 @@ fn on_event(state: &mut AppState, generation: u64, event: LoadEvent) {
             let Some(setup) = load.setup.clone() else {
                 return;
             };
-            let run = StoredLoadRun::new(load.collection_id.clone(), load.started_at, setup, summary.clone());
+            let run = StoredLoadRun::new(
+                load.collection_id.clone(),
+                load.started_at,
+                setup,
+                summary.clone(),
+            );
             let mut listed = run.clone();
             listed.summary.series.clear();
             load.past_runs.insert(0, listed);
@@ -321,9 +382,15 @@ fn load_past_runs(state: &AppState, collection_id: String) -> Task<Message> {
         return Task::none();
     };
     let wanted = collection_id.clone();
-    let read =
-        store.read(move |store| rustman_store::list_load_runs(store.connection(), &wanted).map_err(StoreError::new));
-    Task::perform(read, move |runs| Message::Load(LoadMsg::PastRunsLoaded { collection_id, runs }))
+    let read = store.read(move |store| {
+        rustman_store::list_load_runs(store.connection(), &wanted).map_err(StoreError::new)
+    });
+    Task::perform(read, move |runs| {
+        Message::Load(LoadMsg::PastRunsLoaded {
+            collection_id,
+            runs,
+        })
+    })
 }
 
 fn read_past_run(state: &AppState, id: String) -> Task<Message> {
@@ -331,13 +398,19 @@ fn read_past_run(state: &AppState, id: String) -> Task<Message> {
         return Task::none();
     };
     let read = store.read(move |store| {
-        rustman_store::get_load_run(store.connection(), &id).map(|run| run.map(Box::new)).map_err(StoreError::new)
+        rustman_store::get_load_run(store.connection(), &id)
+            .map(|run| run.map(Box::new))
+            .map_err(StoreError::new)
     });
     Task::perform(read, |run| Message::Load(LoadMsg::PastRunLoaded(run)))
 }
 
 fn show_past_run(state: &mut AppState, run: StoredLoadRun) {
-    let Some(load) = state.load.as_mut().filter(|l| !l.is_running() && l.collection_id == run.collection_id) else {
+    let Some(load) = state
+        .load
+        .as_mut()
+        .filter(|l| !l.is_running() && l.collection_id == run.collection_id)
+    else {
         return;
     };
     load.series.clone_from(&run.summary.series);
@@ -353,7 +426,10 @@ fn render_report(state: &AppState, format: ReportFormat) -> Option<String> {
     let summary = load.summary.as_ref()?;
     match format {
         ReportFormat::Json => serde_json::to_string_pretty(summary).ok(),
-        ReportFormat::Html => Some(rustman_formats::report::load_html(&format!("Load test of {}", load.title), summary)),
+        ReportFormat::Html => Some(rustman_formats::report::load_html(
+            &format!("Load test of {}", load.title),
+            summary,
+        )),
         ReportFormat::Junit => None,
     }
 }
@@ -362,7 +438,11 @@ fn export(state: &AppState, format: ReportFormat) -> Task<Message> {
     let (Some(load), Some(report)) = (state.load.as_ref(), render_report(state, format)) else {
         return Task::none();
     };
-    let file_name = format!("load-{}.{}", load.title.replace(['/', '\\'], "-"), format.extension());
+    let file_name = format!(
+        "load-{}.{}",
+        load.title.replace(['/', '\\'], "-"),
+        format.extension()
+    );
     let extension = format.extension();
     Task::perform(
         async move {
@@ -384,7 +464,6 @@ fn export(state: &AppState, format: ReportFormat) -> Task<Message> {
         },
     )
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -416,7 +495,9 @@ mod tests {
                 let hits = hits.clone();
                 thread::spawn(move || {
                     stream.set_nonblocking(false).unwrap();
-                    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
                     let mut seen = Vec::new();
                     let mut chunk = [0_u8; 1024];
                     while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -426,7 +507,9 @@ mod tests {
                         }
                     }
                     hits.fetch_add(1, Ordering::SeqCst);
-                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    );
                 });
             }
         });
@@ -465,7 +548,11 @@ mod tests {
     fn done_event(requests: u64) -> LoadEvent {
         LoadEvent::Done(LoadSummary {
             requests,
-            series: vec![SecondStats { second: 1, requests, ..SecondStats::default() }],
+            series: vec![SecondStats {
+                second: 1,
+                requests,
+                ..SecondStats::default()
+            }],
             ..LoadSummary::default()
         })
     }
@@ -488,13 +575,22 @@ mod tests {
         let (mut state, _dir, id) = state_with("http://x.test");
         send(&mut state, LoadMsg::OpenedCurrentTab);
         assert!(state.load.is_none());
-        assert!(state.status_message.as_deref().unwrap().contains("Save the request first"));
+        assert!(
+            state
+                .status_message
+                .as_deref()
+                .unwrap()
+                .contains("Save the request first")
+        );
 
         let request_id = state.requests[&id][0].id.clone();
         state.tabs.active_tab_mut().saved_as = Some((id, request_id));
         send(&mut state, LoadMsg::OpenedCurrentTab);
         let open = load(&state);
-        assert_eq!((open.title.as_str(), open.requests.len()), ("Shop / List", 1));
+        assert_eq!(
+            (open.title.as_str(), open.requests.len()),
+            ("Shop / List", 1)
+        );
     }
 
     #[test]
@@ -514,26 +610,54 @@ mod tests {
     #[test]
     fn events_of_a_replaced_run_are_dropped_and_ticks_and_the_end_are_kept() {
         let (mut state, _dir, id) = state_with("http://x.test");
-        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(
+            &mut state,
+            LoadMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
         state.load.as_mut().unwrap().generation = 2;
         state.load.as_mut().unwrap().phase = LoadPhase::Running;
-        state.load.as_mut().unwrap().setup = Some(load(&state).form.profile().map(|profile| {
-            rustman_core::load::LoadSetup {
-                profile,
-                think_time_ms: 0,
-                scripts: false,
-                env_id: String::new(),
-                request_ids: Vec::new(),
-                thresholds: Vec::new(),
-            }
-        }).unwrap());
+        state.load.as_mut().unwrap().setup = Some(
+            load(&state)
+                .form
+                .profile()
+                .map(|profile| rustman_core::load::LoadSetup {
+                    profile,
+                    think_time_ms: 0,
+                    scripts: false,
+                    env_id: String::new(),
+                    request_ids: Vec::new(),
+                    thresholds: Vec::new(),
+                })
+                .unwrap(),
+        );
 
-        send(&mut state, LoadMsg::Event { generation: 1, event: LoadEvent::Tick(SecondStats::default()) });
+        send(
+            &mut state,
+            LoadMsg::Event {
+                generation: 1,
+                event: LoadEvent::Tick(SecondStats::default()),
+            },
+        );
         assert!(load(&state).series.is_empty(), "a stale tick is dropped");
-        send(&mut state, LoadMsg::Event { generation: 2, event: LoadEvent::Tick(SecondStats { second: 1, ..SecondStats::default() }) });
+        send(
+            &mut state,
+            LoadMsg::Event {
+                generation: 2,
+                event: LoadEvent::Tick(SecondStats {
+                    second: 1,
+                    ..SecondStats::default()
+                }),
+            },
+        );
         assert_eq!(load(&state).series.len(), 1);
 
-        send(&mut state, LoadMsg::Event { generation: 2, event: done_event(7) });
+        send(
+            &mut state,
+            LoadMsg::Event {
+                generation: 2,
+                event: done_event(7),
+            },
+        );
         let finished = load(&state);
         assert_eq!(finished.phase, LoadPhase::Finished);
         assert_eq!(finished.summary.as_ref().unwrap().requests, 7);
@@ -541,19 +665,37 @@ mod tests {
 
         let stored = rustman_store::list_load_runs(&state.db(), &id).unwrap();
         assert_eq!(stored.len(), 1);
-        let whole = rustman_store::get_load_run(&state.db(), &stored[0].id).unwrap().unwrap();
-        assert_eq!(whole.summary.series.len(), 1, "the series is kept with the run");
+        let whole = rustman_store::get_load_run(&state.db(), &stored[0].id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            whole.summary.series.len(),
+            1,
+            "the series is kept with the run"
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
     }
 
     #[test]
     fn a_failure_returns_to_ready_with_the_reason_and_a_saved_run_can_be_opened_and_compared() {
         let (mut state, _dir, id) = state_with("http://x.test");
-        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(
+            &mut state,
+            LoadMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
         state.load.as_mut().unwrap().phase = LoadPhase::Running;
-        send(&mut state, LoadMsg::Event { generation: 0, event: LoadEvent::Failed("no luck".into()) });
+        send(
+            &mut state,
+            LoadMsg::Event {
+                generation: 0,
+                event: LoadEvent::Failed("no luck".into()),
+            },
+        );
         let failed = load(&state);
-        assert_eq!((failed.phase, failed.error.as_deref()), (LoadPhase::Ready, Some("no luck")));
+        assert_eq!(
+            (failed.phase, failed.error.as_deref()),
+            (LoadPhase::Ready, Some("no luck"))
+        );
 
         let setup = rustman_core::load::LoadSetup {
             profile: failed.form.profile().unwrap(),
@@ -563,11 +705,25 @@ mod tests {
             request_ids: Vec::new(),
             thresholds: Vec::new(),
         };
-        let run = StoredLoadRun::new(id.clone(), 5, setup, LoadSummary { requests: 9, ..LoadSummary::default() });
+        let run = StoredLoadRun::new(
+            id.clone(),
+            5,
+            setup,
+            LoadSummary {
+                requests: 9,
+                ..LoadSummary::default()
+            },
+        );
         let run_id = run.id.clone();
         state.write(vec![Change::PutLoadRun(Box::new(run))]);
         let listed = rustman_store::list_load_runs(&state.db(), &id).unwrap();
-        send(&mut state, LoadMsg::PastRunsLoaded { collection_id: id.clone(), runs: Ok(listed) });
+        send(
+            &mut state,
+            LoadMsg::PastRunsLoaded {
+                collection_id: id.clone(),
+                runs: Ok(listed),
+            },
+        );
         send(&mut state, LoadMsg::PastRunOpened(run_id.clone()));
         assert_eq!(load(&state).summary.as_ref().unwrap().requests, 9);
         assert_eq!(load(&state).phase, LoadPhase::Finished);
@@ -585,10 +741,16 @@ mod tests {
         let hits = Arc::new(AtomicU64::new(0));
         let base = serve_until_told(stop.clone(), hits.clone());
         let (mut state, _dir, id) = state_with(&base);
-        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(
+            &mut state,
+            LoadMsg::Opened(AuthTarget::Collection(id.clone())),
+        );
         send(&mut state, LoadMsg::UsersChanged("2".into()));
         send(&mut state, LoadMsg::DurationChanged("1s".into()));
-        send(&mut state, LoadMsg::ThresholdsChanged("error_rate<1%".into()));
+        send(
+            &mut state,
+            LoadMsg::ThresholdsChanged("error_rate<1%".into()),
+        );
         assert_eq!(load(&state).form.kind, ProfileKind::Constant);
 
         send(&mut state, LoadMsg::Started);
@@ -597,10 +759,18 @@ mod tests {
         let finished = load(&state);
         assert_eq!(finished.phase, LoadPhase::Finished, "{:?}", finished.error);
         let summary = finished.summary.as_ref().unwrap();
-        assert!(summary.requests > 0 && summary.requests == hits.load(Ordering::SeqCst), "{summary:?}");
+        assert!(
+            summary.requests > 0 && summary.requests == hits.load(Ordering::SeqCst),
+            "{summary:?}"
+        );
         assert_eq!(summary.errors, 0);
         assert!(summary.passed());
-        assert_eq!(rustman_store::list_load_runs(&state.db(), &id).unwrap().len(), 1);
+        assert_eq!(
+            rustman_store::list_load_runs(&state.db(), &id)
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(rustman_store::get_history(&state.db()).unwrap().is_empty());
     }
 }

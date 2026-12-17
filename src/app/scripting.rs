@@ -1,10 +1,10 @@
 //! Scripts in the app: the shared engine host, and saving what scripts
 //! change.
 
-#[cfg(feature = "js-scripts")]
-pub(crate) use rustman_js::JsHost as Engine;
 #[cfg(not(feature = "js-scripts"))]
 pub(crate) use rustman_core::script::DisabledHost as Engine;
+#[cfg(feature = "js-scripts")]
+pub(crate) use rustman_js::JsHost as Engine;
 
 use rustman_core::script::ScriptsOutcome;
 use rustman_core::store::Change;
@@ -15,7 +15,11 @@ use super::AppState;
 
 /// Takes the variables a script run left in `ran_in`, the copy it ran on,
 /// into the environment of that id and saves it, as a manual edit would.
-pub(crate) fn apply_env_changes(state: &mut AppState, ran_in: Option<AppEnvironment>, outcome: &ScriptsOutcome) {
+pub(crate) fn apply_env_changes(
+    state: &mut AppState,
+    ran_in: Option<AppEnvironment>,
+    outcome: &ScriptsOutcome,
+) {
     let Some(ran_in) = ran_in.filter(|_| outcome.env_changed) else {
         return;
     };
@@ -29,14 +33,25 @@ pub(crate) fn apply_env_changes(state: &mut AppState, ran_in: Option<AppEnvironm
 /// Applies the collection variables a script changed to collection
 /// `collection_id` and saves it. They become current values, which stay on
 /// this machine.
-pub(crate) fn save_collection_changes(state: &mut AppState, collection_id: Option<&str>, outcome: &ScriptsOutcome) {
+pub(crate) fn save_collection_changes(
+    state: &mut AppState,
+    collection_id: Option<&str>,
+    outcome: &ScriptsOutcome,
+) {
     if outcome.collection_vars.is_empty() {
         return;
     }
-    let Some(collection) = state.collections.iter_mut().find(|c| Some(c.id.as_str()) == collection_id) else {
+    let Some(collection) = state
+        .collections
+        .iter_mut()
+        .find(|c| Some(c.id.as_str()) == collection_id)
+    else {
         return;
     };
-    rustman_core::domain::variable::apply_script_changes(&mut collection.variables, &outcome.collection_vars);
+    rustman_core::domain::variable::apply_script_changes(
+        &mut collection.variables,
+        &outcome.collection_vars,
+    );
     let changed = collection.clone();
     state.write(vec![Change::PutCollection(changed)]);
 }
@@ -65,7 +80,11 @@ mod tests {
         ScriptInput::pre_request(&tab.to_request(), env)
     }
 
-    fn test_host_input(tab: &RequestTabState, env: Option<&AppEnvironment>, resp: &HttpResponse) -> ScriptInput {
+    fn test_host_input(
+        tab: &RequestTabState,
+        env: Option<&AppEnvironment>,
+        resp: &HttpResponse,
+    ) -> ScriptInput {
         ScriptInput::test(&tab.to_request(), env, resp)
     }
 

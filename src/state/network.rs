@@ -78,8 +78,12 @@ impl NetworkSettings {
         let client_cert = match (path(&self.client_cert_pem), path(&self.client_key_pem)) {
             (Some(cert_pem), Some(key_pem)) => Some(ClientCert { cert_pem, key_pem }),
             (None, None) => None,
-            (Some(_), None) => return Err("The client certificate needs its private key file too".to_owned()),
-            (None, Some(_)) => return Err("The private key needs its client certificate file too".to_owned()),
+            (Some(_), None) => {
+                return Err("The client certificate needs its private key file too".to_owned());
+            }
+            (None, Some(_)) => {
+                return Err("The private key needs its client certificate file too".to_owned());
+            }
         };
         Ok(ClientOptions {
             tls,
@@ -114,7 +118,12 @@ mod tests {
             client_cert_pem: "/c.pem".into(),
             ..NetworkSettings::default()
         };
-        assert!(settings.client_options(TlsOptions::default()).unwrap_err().contains("private key"));
+        assert!(
+            settings
+                .client_options(TlsOptions::default())
+                .unwrap_err()
+                .contains("private key")
+        );
         settings.client_key_pem = "/k.pem".into();
         settings.proxy_url = "  ".into();
         let options = settings.client_options(TlsOptions::default()).unwrap();

@@ -42,11 +42,20 @@ fn example_row(example: &SavedExample, can_compare: bool) -> Element<'_, Message
     let id = example.id.clone();
     let rename = {
         let id = id.clone();
-        move |name: String| Message::Request(RequestMsg::ExampleRename { id: id.clone(), name })
+        move |name: String| {
+            Message::Request(RequestMsg::ExampleRename {
+                id: id.clone(),
+                name,
+            })
+        }
     };
     let status = text(format!("{} {}", example.status, example.status_text))
         .size(TEXT_SM)
-        .color(if example.status < 400 { Palette::success() } else { Palette::error() });
+        .color(if example.status < 400 {
+            Palette::success()
+        } else {
+            Palette::error()
+        });
     let size = text(format!("{} B", example.body.len()))
         .size(TEXT_CAPTION)
         .color(Palette::text_subtle());
@@ -76,11 +85,21 @@ fn example_row(example: &SavedExample, can_compare: bool) -> Element<'_, Message
                 Some(Message::Request(RequestMsg::ExampleOpen(id.clone()))),
             ),
             action(
-                if can_compare { "Compare with the current response" } else { "Send the request to compare" },
+                if can_compare {
+                    "Compare with the current response"
+                } else {
+                    "Send the request to compare"
+                },
                 icons::columns(),
-                can_compare.then(|| Message::Response(ResponseMsg::CompareStart(CompareSource::Example(id.clone())))),
+                can_compare.then(|| Message::Response(ResponseMsg::CompareStart(
+                    CompareSource::Example(id.clone())
+                ))),
             ),
-            action("Delete", icons::trash(), Some(Message::Request(RequestMsg::ExampleDelete(id)))),
+            action(
+                "Delete",
+                icons::trash(),
+                Some(Message::Request(RequestMsg::ExampleDelete(id)))
+            ),
         ]
         .spacing(8)
         .align_y(Alignment::Center),

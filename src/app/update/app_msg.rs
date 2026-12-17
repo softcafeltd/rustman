@@ -35,7 +35,9 @@ impl Preview {
     fn of(resp: &HttpResponse) -> Self {
         if !resp.is_binary {
             Preview::Text
-        } else if matches!(resp.binary_preview_kind(), BinaryPreviewKind::Spreadsheet) && resp.body_size <= PREVIEW_BYTE_LIMIT {
+        } else if matches!(resp.binary_preview_kind(), BinaryPreviewKind::Spreadsheet)
+            && resp.body_size <= PREVIEW_BYTE_LIMIT
+        {
             Preview::Spreadsheet
         } else {
             Preview::Nothing
@@ -107,7 +109,13 @@ fn run_tests_task(
             })
             .await;
             match ran {
-                Ok((env, scripts)) => AppMsg::TestsDone { generation, tab_id, collection_id, env, scripts },
+                Ok((env, scripts)) => AppMsg::TestsDone {
+                    generation,
+                    tab_id,
+                    collection_id,
+                    env,
+                    scripts,
+                },
                 Err(_) => AppMsg::Noop,
             }
         },
@@ -117,9 +125,17 @@ fn run_tests_task(
 
 /// Lays out what the tab's response shows besides its raw body, off the UI
 /// thread.
-fn start_viewer(t: &mut crate::state::tabs::RequestTabState, tab_id: String, preview: Preview) -> Task<Message> {
+fn start_viewer(
+    t: &mut crate::state::tabs::RequestTabState,
+    tab_id: String,
+    preview: Preview,
+) -> Task<Message> {
     let body = match preview {
-        Preview::Text => t.response.as_ref().map(|r| r.body.clone()).unwrap_or_default(),
+        Preview::Text => t
+            .response
+            .as_ref()
+            .map(|r| r.body.clone())
+            .unwrap_or_default(),
         Preview::Nothing => {
             t.response_preview = crate::state::tabs::ResponsePreview::None;
             t.viewer_processing = false;
@@ -179,8 +195,14 @@ fn start_viewer(t: &mut crate::state::tabs::RequestTabState, tab_id: String, pre
 pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
     match msg {
         AppMsg::HttpResponse { generation, result } => {
-            let HttpResult { tab_id, env_id, request, response } = result;
-            let timeout_ms = u64::try_from(state.timeout_for(request.timeout_ms).as_millis()).unwrap_or(u64::MAX);
+            let HttpResult {
+                tab_id,
+                env_id,
+                request,
+                response,
+            } = result;
+            let timeout_ms = u64::try_from(state.timeout_for(request.timeout_ms).as_millis())
+                .unwrap_or(u64::MAX);
             let Some(tab) = state.tabs.get_mut(&tab_id) else {
                 return Task::none();
             };
@@ -193,35 +215,64 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let preview = Preview::of(&response);
             tab.set_response(response, timeout_ms);
 
-            let chain = state
+            let chain = state.tabs.tabs.iter().find(|t| t.id == tab_id).map(|t| {
+                (
+                    state.script_chain(t, rustman_core::script_chain::Listen::Test),
+                    t.saved_as.clone(),
+                )
+            });
+            let Some((chain, saved_as)) = chain else {
+                return Task::none();
+            };
+            let env = state
+                .environments
+                .iter()
+                .find(|e| Some(&e.id) == env_id.as_ref())
+                .cloned();
+            let Some(response) = state
                 .tabs
                 .tabs
                 .iter()
                 .find(|t| t.id == tab_id)
-                .map(|t| (state.script_chain(t, rustman_core::script_chain::Listen::Test), t.saved_as.clone()));
-            let Some((chain, saved_as)) = chain else {
+                .and_then(|t| t.response.as_ref())
+            else {
                 return Task::none();
             };
-            let env = state.environments.iter().find(|e| Some(&e.id) == env_id.as_ref()).cloned();
-            let Some(response) = state.tabs.tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.response.as_ref()) else {
-                return Task::none();
-            };
-            let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty()) || !request.scripts.test.trim().is_empty()
+            let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty())
+                || !request.scripts.test.trim().is_empty()
                 || !request.checks.is_empty();
             let tests = has_tests.then(|| {
-                let response = HttpResponse { binary_data: None, ..response.clone() };
+                let response = HttpResponse {
+                    binary_data: None,
+                    ..response.clone()
+                };
                 let collection_id = saved_as.map(|(collection_id, _)| collection_id);
-                run_tests_task(generation, tab_id.clone(), collection_id, chain, request.clone(), response, env)
+                run_tests_task(
+                    generation,
+                    tab_id.clone(),
+                    collection_id,
+                    chain,
+                    request.clone(),
+                    response,
+                    env,
+                )
             });
 
             // What was sent, under an id of its own: the tab's id would make
             // every entry from one tab reopen that tab.
             let mut sent = SavedRequest::from(request);
             sent.id = uuid::Uuid::new_v4().to_string();
-            let entry = HistoryEntry::new(sent, i32::from(status), i64::try_from(duration_ms).unwrap_or(i64::MAX));
+            let entry = HistoryEntry::new(
+                sent,
+                i32::from(status),
+                i64::try_from(duration_ms).unwrap_or(i64::MAX),
+            );
             state.history.insert(0, entry.summary());
             if let Some(store) = &state.store {
-                store.write_with(move |store| store.append_history(entry), |e| Message::App(AppMsg::StoreFailed(e)));
+                store.write_with(
+                    move |store| store.append_history(entry),
+                    |e| Message::App(AppMsg::StoreFailed(e)),
+                );
             }
             if state.history.len() > 100 {
                 state.history.truncate(100);
@@ -233,10 +284,31 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             let viewer = start_viewer(t, tab_id, preview);
             return Task::batch(tests.into_iter().chain([viewer]));
         }
-        AppMsg::PreRequestDone { generation, tab_id, collection_id, request, env, scripts } => {
-            return crate::app::request_ops::finish_pre_request(state, generation, &tab_id, collection_id.as_deref(), *request, env, scripts);
+        AppMsg::PreRequestDone {
+            generation,
+            tab_id,
+            collection_id,
+            request,
+            env,
+            scripts,
+        } => {
+            return crate::app::request_ops::finish_pre_request(
+                state,
+                generation,
+                &tab_id,
+                collection_id.as_deref(),
+                *request,
+                env,
+                scripts,
+            );
         }
-        AppMsg::TestsDone { generation, tab_id, collection_id, env, scripts } => {
+        AppMsg::TestsDone {
+            generation,
+            tab_id,
+            collection_id,
+            env,
+            scripts,
+        } => {
             save_env_and_collection(state, collection_id.as_deref(), env, &scripts);
             if let Some(t) = state.tabs.get_mut(&tab_id)
                 && t.jobs.is_current(JobKind::Request, generation)
@@ -244,13 +316,20 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
                 t.test_results = scripts
                     .tests
                     .into_iter()
-                    .map(|test| TestResult { name: test.name, passed: test.passed })
+                    .map(|test| TestResult {
+                        name: test.name,
+                        passed: test.passed,
+                    })
                     .collect();
                 t.script_error = scripts.error;
                 t.extend_script_logs(scripts.logs);
             }
         }
-        AppMsg::OAuth2TokenFetched { generation, tab_id, result } => {
+        AppMsg::OAuth2TokenFetched {
+            generation,
+            tab_id,
+            result,
+        } => {
             if let Some(tab) = state.tabs.get_mut(&tab_id)
                 && tab.jobs.is_current(JobKind::Token, generation)
             {
@@ -361,8 +440,16 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             state.chrome.open_menu = (state.chrome.open_menu != Some(menu)).then_some(menu);
         }
         AppMsg::MenuDismissed => state.chrome.open_menu = None,
-        AppMsg::TabStripScrolled { offset, viewport, content } => {
-            state.chrome.strip = crate::app::StripScroll { offset, viewport, content };
+        AppMsg::TabStripScrolled {
+            offset,
+            viewport,
+            content,
+        } => {
+            state.chrome.strip = crate::app::StripScroll {
+                offset,
+                viewport,
+                content,
+            };
         }
         AppMsg::FocusNextField => {
             return if state.modal_open() {
@@ -409,12 +496,20 @@ mod response_tests {
         (generation, tab.to_request())
     }
 
-    fn respond(state: &mut AppState, generation: u64, request: crate::domain::model::Request, env_id: Option<&str>) {
+    fn respond(
+        state: &mut AppState,
+        generation: u64,
+        request: crate::domain::model::Request,
+        env_id: Option<&str>,
+    ) {
         let result = HttpResult {
             tab_id: state.tabs.active_tab().id.clone(),
             env_id: env_id.map(str::to_owned),
             request,
-            response: HttpResponse { status: 200, ..Default::default() },
+            response: HttpResponse {
+                status: 200,
+                ..Default::default()
+            },
         };
         let task = handle(state, AppMsg::HttpResponse { generation, result });
         crate::test_support::complete(state, task);
@@ -427,20 +522,34 @@ mod response_tests {
     fn a_resend_whose_script_fails_shows_the_failure_not_the_older_response() {
         let dir = TempDir::new("response-resend-script");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().set_url("http://127.0.0.1:9/slow".to_owned());
+        state
+            .tabs
+            .active_tab_mut()
+            .set_url("http://127.0.0.1:9/slow".to_owned());
         let (generation, request) = send(&mut state);
         state.tabs.active_tab_mut().is_loading = true;
 
         state.tabs.active_tab_mut().pre_request_editor = make_code_editor("set_env(", "txt");
-        let task = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::Send));
+        let task = crate::app::update::update(
+            &mut state,
+            Message::Request(crate::message::RequestMsg::Send),
+        );
         respond(&mut state, generation, request, None);
         crate::test_support::complete(&mut state, task);
 
         let tab = state.tabs.active_tab();
         assert!(!tab.is_loading);
-        let shown = tab.response.as_ref().and_then(|r| r.error.as_deref()).unwrap_or_default();
+        let shown = tab
+            .response
+            .as_ref()
+            .and_then(|r| r.error.as_deref())
+            .unwrap_or_default();
         assert!(shown.starts_with("Pre-request script error"), "{shown:?}");
-        let kind = tab.response_view.as_ref().and_then(|v| v.failure.as_ref()).map(|f| f.kind);
+        let kind = tab
+            .response_view
+            .as_ref()
+            .and_then(|v| v.failure.as_ref())
+            .map(|f| f.kind);
         assert_eq!(kind, Some(crate::state::response_view::FailureKind::Script));
     }
 
@@ -449,14 +558,18 @@ mod response_tests {
     fn test_scripts_write_to_the_environment_the_request_was_sent_with() {
         let dir = TempDir::new("response-env");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().test_editor = make_code_editor("pm.environment.set(\"token\", \"new\");", "txt");
+        state.tabs.active_tab_mut().test_editor =
+            make_code_editor("pm.environment.set(\"token\", \"new\");", "txt");
         state.environments = vec![env("a", true), env("b", false)];
         let (generation, request) = send(&mut state);
         state.environments[0].is_active = false;
         state.environments[1].is_active = true;
         respond(&mut state, generation, request, Some("a"));
         assert_eq!(state.environments[0].variables["token"], "new");
-        assert_eq!(state.environments[1].variables["token"], "old", "switched to after the send");
+        assert_eq!(
+            state.environments[1].variables["token"], "old",
+            "switched to after the send"
+        );
     }
 
     #[test]
@@ -469,7 +582,11 @@ mod response_tests {
             Check::new(Subject::Status, Op::Equals, "200"),
             Check::new(Subject::Status, Op::Equals, "404"),
         ];
-        tab.checks.extractors = vec![Extractor::new(Subject::Status, VariableScope::Environment, "code")];
+        tab.checks.extractors = vec![Extractor::new(
+            Subject::Status,
+            VariableScope::Environment,
+            "code",
+        )];
         state.environments = vec![crate::domain::environment::AppEnvironment {
             id: "a".into(),
             name: "a".into(),
@@ -502,14 +619,30 @@ mod response_tests {
     #[ignore = "bench: test-script run per response"]
     fn test_script_run_time() {
         let mut tab = crate::state::tabs::RequestTabState::new();
-        tab.test_editor = make_code_editor("pm.test(\"ok\", () => pm.response.to.have.status(200))", "txt");
+        tab.test_editor = make_code_editor(
+            "pm.test(\"ok\", () => pm.response.to.have.status(200))",
+            "txt",
+        );
         let request = tab.to_request();
-        let response = HttpResponse { status: 200, body: "{}".into(), ..Default::default() };
+        let response = HttpResponse {
+            status: 200,
+            body: "{}".into(),
+            ..Default::default()
+        };
         let runs = 20;
-        for (label, script) in [("no scripts", ""), ("one global test", "pm.test(\"g\", () => {})")] {
+        for (label, script) in [
+            ("no scripts", ""),
+            ("one global test", "pm.test(\"g\", () => {})"),
+        ] {
             let start = std::time::Instant::now();
             for _ in 0..runs {
-                std::hint::black_box(run_tests(&Engine, &rustman_core::script::ScriptChain::single("Global test script", script), &request, &response, None));
+                std::hint::black_box(run_tests(
+                    &Engine,
+                    &rustman_core::script::ScriptChain::single("Global test script", script),
+                    &request,
+                    &response,
+                    None,
+                ));
             }
             println!("{label}: {:?} per response", start.elapsed() / runs);
         }
@@ -521,7 +654,10 @@ mod response_tests {
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
         for (typed, used) in [(0, 30_000), (500, 30_000), (4_500, 4_500)] {
             state.default_timeout_ms = typed;
-            assert_eq!(state.request_timeout(), std::time::Duration::from_millis(used));
+            assert_eq!(
+                state.request_timeout(),
+                std::time::Duration::from_millis(used)
+            );
             assert_eq!(state.timeout_overridden(), typed != used);
         }
         state.default_timeout_ms = 500;
@@ -530,10 +666,19 @@ mod response_tests {
             tab_id: state.tabs.active_tab().id.clone(),
             env_id: None,
             request,
-            response: HttpResponse { error: Some("Request timed out: operation timed out".into()), ..Default::default() },
+            response: HttpResponse {
+                error: Some("Request timed out: operation timed out".into()),
+                ..Default::default()
+            },
         };
         let _ = handle(&mut state, AppMsg::HttpResponse { generation, result });
-        let failure = state.tabs.active_tab().response_view.as_ref().and_then(|v| v.failure.clone()).unwrap();
+        let failure = state
+            .tabs
+            .active_tab()
+            .response_view
+            .as_ref()
+            .and_then(|v| v.failure.clone())
+            .unwrap();
         assert_eq!(failure.title, "Timed out after 30 s");
     }
 
@@ -541,14 +686,25 @@ mod response_tests {
     fn history_keeps_what_was_sent_under_an_id_of_its_own() {
         let dir = TempDir::new("response-history");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().set_url("https://sent.example/a".to_owned());
+        state
+            .tabs
+            .active_tab_mut()
+            .set_url("https://sent.example/a".to_owned());
         for _ in 0..2 {
             let (generation, request) = send(&mut state);
-            state.tabs.active_tab_mut().set_url("https://edited.example/b".to_owned());
+            state
+                .tabs
+                .active_tab_mut()
+                .set_url("https://edited.example/b".to_owned());
             respond(&mut state, generation, request, None);
-            state.tabs.active_tab_mut().set_url("https://sent.example/a".to_owned());
+            state
+                .tabs
+                .active_tab_mut()
+                .set_url("https://sent.example/a".to_owned());
         }
-        let [newer, older] = &state.history[..2] else { panic!("two entries") };
+        let [newer, older] = &state.history[..2] else {
+            panic!("two entries")
+        };
         assert_eq!(newer.url, "https://sent.example/a");
         assert_ne!(newer.id, older.id);
         assert_ne!(newer.id, state.tabs.active_tab().id);
@@ -568,6 +724,9 @@ mod exit_tests {
         assert!(nothing_left_to_write(&state));
 
         state.git.jobs.push(GitJob::Refresh);
-        assert!(!nothing_left_to_write(&state), "a git job may be writing the working tree");
+        assert!(
+            !nothing_left_to_write(&state),
+            "a git job may be writing the working tree"
+        );
     }
 }

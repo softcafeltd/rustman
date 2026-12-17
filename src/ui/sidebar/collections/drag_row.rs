@@ -387,10 +387,15 @@ where
             );
         } else if let Some(color) = self.hover_background
             && !self.dragging
-            && let level = tree.state.downcast_ref::<State>().now.map_or(0.0, |now| tree.state.downcast_ref::<State>().hover.level(now))
+            && let level = tree.state.downcast_ref::<State>().now.map_or(0.0, |now| {
+                tree.state.downcast_ref::<State>().hover.level(now)
+            })
             && level > 0.0
         {
-            let color = iced::Color { a: color.a * level, ..color };
+            let color = iced::Color {
+                a: color.a * level,
+                ..color
+            };
             renderer.fill_quad(
                 renderer::Quad {
                     bounds,

@@ -24,11 +24,16 @@ pub fn view<'a>(tab: &'a RequestTabState, global_ms: u64, t: &'a Tokens) -> Elem
     let hint = match (tab.timeout_text.trim().is_empty(), tab.timeout_ms()) {
         (true, _) => format!("Empty uses the global timeout, {global_ms} ms (Settings, General)."),
         (false, Some(ms)) if ms >= 1000 => format!("This request waits up to {ms} ms."),
-        (false, _) => format!("Not a number of at least 1000, so the global {global_ms} ms is used."),
+        (false, _) => {
+            format!("Not a number of at least 1000, so the global {global_ms} ms is used.")
+        }
     };
     column![
         row![
-            text("Timeout (ms)").size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text),
+            text("Timeout (ms)")
+                .size(TEXT_MD)
+                .font(UI_FONT_MEDIUM)
+                .color(t.text),
             Space::new().width(Length::Fill),
             input,
         ]
@@ -98,18 +103,48 @@ fn retry_section<'a>(retry: Option<Retry>, t: &'a Tokens) -> Element<'a, Message
     .spacing(SPACE_XS);
     if let Some(retry) = retry {
         section = section
-            .push(number_field("Retries (at most 10)", retry.count.to_string(), RetryEdit::Count, t))
-            .push(number_field("Delay (ms, at most 60000)", retry.delay_ms.to_string(), RetryEdit::DelayMs, t))
+            .push(number_field(
+                "Retries (at most 10)",
+                retry.count.to_string(),
+                RetryEdit::Count,
+                t,
+            ))
+            .push(number_field(
+                "Delay (ms, at most 60000)",
+                retry.delay_ms.to_string(),
+                RetryEdit::DelayMs,
+                t,
+            ))
             .push(toggle(
                 "Double the delay after each attempt",
                 retry.backoff == Backoff::Exponential,
                 RetryEdit::Exponential,
                 t,
             ))
-            .push(text("Retry on").size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text))
-            .push(toggle("No response (refused, reset, timed out)", retry.on.network, RetryEdit::Network, t))
-            .push(toggle("Server errors (5xx)", retry.on.status_5xx, RetryEdit::ServerErrors, t))
-            .push(toggle("Too many requests (429)", retry.on.status_429, RetryEdit::RateLimits, t))
+            .push(
+                text("Retry on")
+                    .size(TEXT_MD)
+                    .font(UI_FONT_MEDIUM)
+                    .color(t.text),
+            )
+            .push(toggle(
+                "No response (refused, reset, timed out)",
+                retry.on.network,
+                RetryEdit::Network,
+                t,
+            ))
+            .push(toggle(
+                "Server errors (5xx)",
+                retry.on.status_5xx,
+                RetryEdit::ServerErrors,
+                t,
+            ))
+            .push(toggle(
+                "Too many requests (429)",
+                retry.on.status_429,
+                RetryEdit::RateLimits,
+                t,
+            ))
             .push(
                 text("A Retry-After header of up to 60 seconds replaces the delay.")
                     .size(TEXT_SM)

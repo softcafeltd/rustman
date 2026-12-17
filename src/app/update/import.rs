@@ -31,7 +31,9 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             Task::none()
         }
 
-        ImportMsg::ExportCollectionJson(col_id) => export_collection(state, &col_id, Format::Rustman),
+        ImportMsg::ExportCollectionJson(col_id) => {
+            export_collection(state, &col_id, Format::Rustman)
+        }
         ImportMsg::ExportCollection(col_id) => export_collection(state, &col_id, Format::Postman),
 
         ImportMsg::ExportAllCollections => {
@@ -57,18 +59,26 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             pick_spec_file(collection_id)
         }
 
-        ImportMsg::SpecPicked { collection_id, name, source } => {
-            state.status_message = Some(match state.attach_spec(&collection_id, name.clone(), source) {
-                Ok(_) => format!("Responses of this collection are now checked against {name}"),
-                Err(e) => format!("Couldn't use {name} as an API spec: {e}"),
-            });
+        ImportMsg::SpecPicked {
+            collection_id,
+            name,
+            source,
+        } => {
+            state.status_message = Some(
+                match state.attach_spec(&collection_id, name.clone(), source) {
+                    Ok(_) => format!("Responses of this collection are now checked against {name}"),
+                    Err(e) => format!("Couldn't use {name} as an API spec: {e}"),
+                },
+            );
             Task::none()
         }
 
         ImportMsg::DetachSpec(collection_id) => {
             state.sidebar.context_menu = None;
             if state.detach_spec(&collection_id) {
-                state.status_message = Some("API spec detached: responses are no longer checked against it".to_owned());
+                state.status_message = Some(
+                    "API spec detached: responses are no longer checked against it".to_owned(),
+                );
             }
             Task::none()
         }
@@ -93,7 +103,8 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             let Some(environment) = state.environments.iter().find(|e| e.id == id) else {
                 return Task::none();
             };
-            let json = crate::services::import::postman_environment::export(environment, include_secrets);
+            let json =
+                crate::services::import::postman_environment::export(environment, include_secrets);
             save_json(
                 format!("{}.postman_environment.json", environment.name),
                 "Export Postman Environment",
@@ -133,10 +144,20 @@ enum Format {
 /// secrets only when the dialog's switch was on.
 fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task<Message> {
     state.export_dialog_collection = None;
-    let Some((name, json)) = exported(state, col_id, format) else { return Task::none() };
+    let Some((name, json)) = exported(state, col_id, format) else {
+        return Task::none();
+    };
     match format {
-        Format::Postman => save_json(format!("{name}.postman_collection.json"), "Export Postman Collection", json),
-        Format::Rustman => save_json(format!("{name}.rustman.json"), "Export Rustman Collection", json),
+        Format::Postman => save_json(
+            format!("{name}.postman_collection.json"),
+            "Export Postman Collection",
+            json,
+        ),
+        Format::Rustman => save_json(
+            format!("{name}.rustman.json"),
+            "Export Rustman Collection",
+            json,
+        ),
     }
 }
 
@@ -147,12 +168,18 @@ fn import_environment(
 ) {
     let mut environment = imported.environment;
     environment.is_active = state.environments.is_empty();
-    state.write(vec![rustman_core::store::Change::PutEnvironment(environment.clone())]);
+    state.write(vec![rustman_core::store::Change::PutEnvironment(
+        environment.clone(),
+    )]);
     let mut summary = format!(
         "Imported environment \"{}\" with {} variable{}",
         environment.name,
         environment.variables.len(),
-        if environment.variables.len() == 1 { "" } else { "s" }
+        if environment.variables.len() == 1 {
+            ""
+        } else {
+            "s"
+        }
     );
     for warning in &imported.warnings {
         let _ = write!(summary, " · {warning}");
@@ -163,7 +190,10 @@ fn import_environment(
 
 /// Merges imported globals into the workspace's: a name already there takes
 /// the imported row, new names are added at the end.
-fn import_globals(state: &mut AppState, imported: crate::services::import::postman_environment::ImportedGlobals) {
+fn import_globals(
+    state: &mut AppState,
+    imported: crate::services::import::postman_environment::ImportedGlobals,
+) {
     let count = imported.variables.len();
     for variable in imported.variables {
         match state.globals.iter_mut().find(|g| g.key == variable.key) {
@@ -171,8 +201,13 @@ fn import_globals(state: &mut AppState, imported: crate::services::import::postm
             None => state.globals.push(variable),
         }
     }
-    state.write(vec![rustman_core::store::Change::PutGlobals(state.globals.clone())]);
-    let mut summary = format!("Imported {count} global variable{}", if count == 1 { "" } else { "s" });
+    state.write(vec![rustman_core::store::Change::PutGlobals(
+        state.globals.clone(),
+    )]);
+    let mut summary = format!(
+        "Imported {count} global variable{}",
+        if count == 1 { "" } else { "s" }
+    );
     for warning in &imported.warnings {
         let _ = write!(summary, " · {warning}");
     }
@@ -221,13 +256,23 @@ fn pick_spec_file(collection_id: String) -> Task<Message> {
                 .await?;
             let limit = crate::consts::IMPORT_FILE_LIMIT;
             let name = file.file_name();
-            Some(match crate::services::files::read_capped(file.path(), limit).await {
-                Ok(bytes) => Ok((collection_id, name, String::from_utf8_lossy(&bytes).into_owned())),
-                Err(e) => Err(e.describe(&name, limit)),
-            })
+            Some(
+                match crate::services::files::read_capped(file.path(), limit).await {
+                    Ok(bytes) => Ok((
+                        collection_id,
+                        name,
+                        String::from_utf8_lossy(&bytes).into_owned(),
+                    )),
+                    Err(e) => Err(e.describe(&name, limit)),
+                },
+            )
         },
         |outcome| match outcome {
-            Some(Ok((collection_id, name, source))) => Message::Import(ImportMsg::SpecPicked { collection_id, name, source }),
+            Some(Ok((collection_id, name, source))) => Message::Import(ImportMsg::SpecPicked {
+                collection_id,
+                name,
+                source,
+            }),
             Some(Err(e)) => Message::Import(ImportMsg::Error(e)),
             None => Message::App(AppMsg::Noop),
         },
@@ -239,19 +284,29 @@ fn pick_collection_file() -> Task<Message> {
         async {
             let file = rfd::AsyncFileDialog::new()
                 .add_filter("JSON | YAML", &["json", "yml", "yaml"])
-                .set_title("Import a collection or environment (Postman, OpenAPI, HTTPie or Rustman)")
+                .set_title(
+                    "Import a collection or environment (Postman, OpenAPI, HTTPie or Rustman)",
+                )
                 .pick_file()
                 .await?;
             let limit = crate::consts::IMPORT_FILE_LIMIT;
-            Some(match crate::services::files::read_capped(file.path(), limit).await {
-                Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes)),
-                Err(e) => Err(e.describe(&file.file_name(), limit)),
-            })
+            Some(
+                match crate::services::files::read_capped(file.path(), limit).await {
+                    Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes)),
+                    Err(e) => Err(e.describe(&file.file_name(), limit)),
+                },
+            )
         },
         |outcome| match outcome {
-            Some(Ok(Picked::Collections(outcome))) => Message::Import(ImportMsg::CollectionsImported(outcome)),
-            Some(Ok(Picked::Environment(imported))) => Message::Import(ImportMsg::EnvironmentImported(imported)),
-            Some(Ok(Picked::Globals(imported))) => Message::Import(ImportMsg::GlobalsImported(imported)),
+            Some(Ok(Picked::Collections(outcome))) => {
+                Message::Import(ImportMsg::CollectionsImported(outcome))
+            }
+            Some(Ok(Picked::Environment(imported))) => {
+                Message::Import(ImportMsg::EnvironmentImported(imported))
+            }
+            Some(Ok(Picked::Globals(imported))) => {
+                Message::Import(ImportMsg::GlobalsImported(imported))
+            }
             Some(Err(e)) => Message::Import(ImportMsg::Error(e)),
             None => Message::App(AppMsg::Noop),
         },
@@ -263,13 +318,23 @@ const WARNINGS_LISTED: usize = 3;
 
 /// "Imported 12 requests · 2 warnings: …", naming what didn't carry over.
 fn import_summary(requests: usize, warnings: &[String]) -> String {
-    let mut summary = format!("Imported {requests} request{}", if requests == 1 { "" } else { "s" });
+    let mut summary = format!(
+        "Imported {requests} request{}",
+        if requests == 1 { "" } else { "s" }
+    );
     if warnings.is_empty() {
         return summary;
     }
     let s = if warnings.len() == 1 { "" } else { "s" };
     let _ = write!(summary, " · {} warning{s}: ", warnings.len());
-    summary.push_str(&warnings.iter().take(WARNINGS_LISTED).cloned().collect::<Vec<_>>().join("; "));
+    summary.push_str(
+        &warnings
+            .iter()
+            .take(WARNINGS_LISTED)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; "),
+    );
     if warnings.len() > WARNINGS_LISTED {
         let _ = write!(summary, "; and {} more", warnings.len() - WARNINGS_LISTED);
     }
@@ -333,11 +398,19 @@ mod tests {
     fn the_import_summary_names_what_did_not_carry_over() {
         let clean: ImportOutcome = vec![crate::test_support::sample_collection()].into();
         let requests = clean.collections[0].all_requests().len();
-        assert_eq!(import_summary(requests, &[]), format!("Imported {requests} requests"));
-        let warnings = ["PROPFIND imported as GET".to_owned(), "Digest auth isn't supported".to_owned()];
+        assert_eq!(
+            import_summary(requests, &[]),
+            format!("Imported {requests} requests")
+        );
+        let warnings = [
+            "PROPFIND imported as GET".to_owned(),
+            "Digest auth isn't supported".to_owned(),
+        ];
         assert_eq!(
             import_summary(requests, &warnings),
-            format!("Imported {requests} requests · 2 warnings: PROPFIND imported as GET; Digest auth isn't supported")
+            format!(
+                "Imported {requests} requests · 2 warnings: PROPFIND imported as GET; Digest auth isn't supported"
+            )
         );
         let many: Vec<String> = (1..=5).map(|i| format!("w{i}")).collect();
         assert!(import_summary(requests, &many).ends_with("w1; w2; w3; and 2 more"));
@@ -357,14 +430,29 @@ mod tests {
         };
         send(&mut state, super::ImportMsg::OpenExportDialog(id.clone()));
         for format in [super::Format::Postman, super::Format::Rustman] {
-            assert!(!super::exported(&state, &id, format).unwrap().1.contains("s3cret-token"), "{format:?} strips by default");
+            assert!(
+                !super::exported(&state, &id, format)
+                    .unwrap()
+                    .1
+                    .contains("s3cret-token"),
+                "{format:?} strips by default"
+            );
         }
         send(&mut state, super::ImportMsg::ExportIncludeSecretsToggled);
         for format in [super::Format::Postman, super::Format::Rustman] {
-            assert!(super::exported(&state, &id, format).unwrap().1.contains("s3cret-token"), "{format:?} keeps them when asked");
+            assert!(
+                super::exported(&state, &id, format)
+                    .unwrap()
+                    .1
+                    .contains("s3cret-token"),
+                "{format:?} keeps them when asked"
+            );
         }
         send(&mut state, super::ImportMsg::OpenExportDialog(id));
-        assert!(!state.sidebar.export_include_secrets, "every export starts with secrets left out");
+        assert!(
+            !state.sidebar.export_include_secrets,
+            "every export starts with secrets left out"
+        );
     }
 
     #[test]
@@ -382,12 +470,22 @@ mod tests {
         let super::Picked::Globals(imported) = super::read_picked(file).expect("reads") else {
             panic!("a globals file is neither a collection nor an environment")
         };
-        let _ = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::GlobalsImported(imported)));
+        let _ = crate::app::update::update(
+            &mut state,
+            crate::message::Message::Import(super::ImportMsg::GlobalsImported(imported)),
+        );
 
-        let rows: Vec<(&str, &str)> = state.globals.iter().map(|g| (g.key.as_str(), g.value.as_str())).collect();
+        let rows: Vec<(&str, &str)> = state
+            .globals
+            .iter()
+            .map(|g| (g.key.as_str(), g.value.as_str()))
+            .collect();
         assert_eq!(rows, [("tenant", "acme"), ("region", "eu")]);
         assert!(state.environments.is_empty());
-        assert_eq!(state.status_message.as_deref(), Some("Imported 2 global variables"));
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("Imported 2 global variables")
+        );
 
         drop(state);
         let reloaded = crate::app::boot::load(dir.path().to_path_buf());
@@ -401,14 +499,25 @@ mod tests {
         let file = r#"{"name": "Staging", "values": [{"key": "base_url", "value": "https://s.test", "enabled": true}]}"#;
         for _ in 0..2 {
             let picked = super::read_picked(file).expect("reads");
-            let super::Picked::Environment(imported) = picked else { panic!("an environment file is not a collection") };
-            let _ = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::EnvironmentImported(imported)));
+            let super::Picked::Environment(imported) = picked else {
+                panic!("an environment file is not a collection")
+            };
+            let _ = crate::app::update::update(
+                &mut state,
+                crate::message::Message::Import(super::ImportMsg::EnvironmentImported(imported)),
+            );
         }
         assert_eq!(state.environments.len(), 2);
         assert!(state.environments[0].is_active && !state.environments[1].is_active);
         assert_ne!(state.environments[0].id, state.environments[1].id);
-        assert_eq!(state.environments[0].variables["base_url"], "https://s.test");
-        assert_eq!(state.status_message.as_deref(), Some("Imported environment \"Staging\" with 1 variable"));
+        assert_eq!(
+            state.environments[0].variables["base_url"],
+            "https://s.test"
+        );
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("Imported environment \"Staging\" with 1 variable")
+        );
 
         let reloaded = crate::app::boot::load(dir.path().to_path_buf());
         assert_eq!(reloaded.environments.len(), 2, "saved to the database");
@@ -417,19 +526,34 @@ mod tests {
     #[test]
     fn a_collection_file_is_still_read_as_a_collection() {
         let file = r#"{"info": {"name": "c"}, "item": []}"#;
-        assert!(matches!(super::read_picked(file), Ok(super::Picked::Collections(_))));
+        assert!(matches!(
+            super::read_picked(file),
+            Ok(super::Picked::Collections(_))
+        ));
     }
 
     #[test]
     fn importing_a_postman_file_reports_its_warnings() {
         let postman = r#"{"info":{"name":"Dav","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
             "item":[{"name":"Find","request":{"method":"PROPFIND","url":"https://dav.example/files"}}]}"#;
-        let outcome = crate::services::import::import_collection(postman).expect("valid Postman file");
-        assert!(!outcome.warnings.is_empty(), "PROPFIND has no Rustman method");
+        let outcome =
+            crate::services::import::import_collection(postman).expect("valid Postman file");
+        assert!(
+            !outcome.warnings.is_empty(),
+            "PROPFIND has no Rustman method"
+        );
         let dir = TempDir::new("postman-warnings");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
-        let _ = crate::app::update::update(&mut state, crate::message::Message::Import(super::ImportMsg::CollectionsImported(outcome)));
-        assert!(state.status_message.as_deref().is_some_and(|m| m.contains("1 warning")));
+        let _ = crate::app::update::update(
+            &mut state,
+            crate::message::Message::Import(super::ImportMsg::CollectionsImported(outcome)),
+        );
+        assert!(
+            state
+                .status_message
+                .as_deref()
+                .is_some_and(|m| m.contains("1 warning"))
+        );
     }
 
     #[test]
@@ -448,8 +572,14 @@ mod tests {
         let target = dir.path().join("taken");
         std::fs::create_dir(&target).unwrap();
         std::fs::write(target.join("keep"), b"data").unwrap();
-        assert!(write_atomically(&target, b"new").is_err(), "a file can't replace a directory");
+        assert!(
+            write_atomically(&target, b"new").is_err(),
+            "a file can't replace a directory"
+        );
         assert_eq!(std::fs::read(target.join("keep")).unwrap(), b"data");
-        assert!(!dir.path().join("taken.tmp").exists(), "the temp file is cleaned up");
+        assert!(
+            !dir.path().join("taken.tmp").exists(),
+            "the temp file is cleaned up"
+        );
     }
 }

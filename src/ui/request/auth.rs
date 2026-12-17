@@ -4,17 +4,17 @@ use iced::{
 };
 
 use crate::{
-    domain::oauth2::{OAuth2Auth, OAuth2Field, OAuth2Grant},
     domain::model::AuthField,
+    domain::oauth2::{OAuth2Auth, OAuth2Field, OAuth2Grant},
     domain::request::AuthType,
     message::{Message, RequestMsg},
     state::tabs::{RequestTabState, TokenFetch},
     state::var_card::auth_field,
     ui::{
         icons::{self, eye, eye_closed},
+        request::var_card::Vars,
         styles::{self, tip},
         theme::{ICON_SM, Palette, TEXT_CAPTION, TEXT_MD, TEXT_SM},
-        request::var_card::Vars,
         widgets::var_hover::{FieldText, Overdraw},
     },
 };
@@ -158,9 +158,11 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
                     ),
                     tip(
                         button(eye_icon.size(ICON_SM).color(Palette::text_muted()))
-                            .on_press_maybe((!tab.basic_pass.is_empty()).then_some(
-                                Message::Request(RequestMsg::ToggleBasicPassVisibility)
-                            ))
+                            .on_press_maybe(
+                                (!tab.basic_pass.is_empty()).then_some(Message::Request(
+                                    RequestMsg::ToggleBasicPassVisibility
+                                ))
+                            )
                             .style(styles::ghost_button)
                             .padding(6),
                         eye_tip,
@@ -215,12 +217,20 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
         .into(),
 
         AuthType::JwtUser => column![
-            labeled_input(&vars, "Subject", "sub claim, e.g. user-42", &tab.jwt_subject, |s| {
-                Message::Request(RequestMsg::JwtSubjectChanged(s))
-            }),
-            labeled_input(&vars, "Secret", "HMAC signing secret", &tab.jwt_secret, |s| {
-                Message::Request(RequestMsg::JwtSecretChanged(s))
-            }),
+            labeled_input(
+                &vars,
+                "Subject",
+                "sub claim, e.g. user-42",
+                &tab.jwt_subject,
+                |s| { Message::Request(RequestMsg::JwtSubjectChanged(s)) }
+            ),
+            labeled_input(
+                &vars,
+                "Secret",
+                "HMAC signing secret",
+                &tab.jwt_secret,
+                |s| { Message::Request(RequestMsg::JwtSecretChanged(s)) }
+            ),
             row![
                 field_label("Algorithm"),
                 pick_list(&["HS256"][..], Some(tab.jwt_algo.as_str()), |s| {
@@ -287,9 +297,13 @@ pub fn view<'a>(tab: &'a RequestTabState, vars: Vars<'a>) -> Element<'a, Message
 fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, Message> {
     let oauth2 = &tab.oauth2;
     let input = |label, placeholder, field| {
-        labeled_input(vars, label, placeholder, oauth2_value(oauth2, field), move |s| {
-            Message::Request(RequestMsg::OAuth2Edited(field, s))
-        })
+        labeled_input(
+            vars,
+            label,
+            placeholder,
+            oauth2_value(oauth2, field),
+            move |s| Message::Request(RequestMsg::OAuth2Edited(field, s)),
+        )
     };
     let mut fields = column![
         row![
@@ -310,9 +324,17 @@ fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, M
     .spacing(6);
     if oauth2.grant != OAuth2Grant::Manual {
         fields = fields
-            .push(input("Token URL", "Where the access token is requested", OAuth2Field::TokenUrl))
+            .push(input(
+                "Token URL",
+                "Where the access token is requested",
+                OAuth2Field::TokenUrl,
+            ))
             .push(input("Client ID", "Client ID", OAuth2Field::ClientId))
-            .push(input("Client secret", "Client secret", OAuth2Field::ClientSecret))
+            .push(input(
+                "Client secret",
+                "Client secret",
+                OAuth2Field::ClientSecret,
+            ))
             .push(input("Scope", "Space-separated scopes", OAuth2Field::Scope));
     }
     if oauth2.grant == OAuth2Grant::Password {
@@ -321,18 +343,35 @@ fn oauth2_fields<'a>(tab: &'a RequestTabState, vars: &Vars<'a>) -> Element<'a, M
             .push(input("Password", "Password", OAuth2Field::Password));
     }
     fields = fields
-        .push(input("Access token", "Paste a token or get one below", OAuth2Field::AccessToken))
+        .push(input(
+            "Access token",
+            "Paste a token or get one below",
+            OAuth2Field::AccessToken,
+        ))
         .push(input("Header prefix", "Bearer", OAuth2Field::HeaderPrefix));
     if oauth2.grant != OAuth2Grant::Manual {
         let fetching = tab.token_fetch == TokenFetch::Fetching;
-        let get = button(text(if fetching { "Getting token…" } else { "Get token" }).size(TEXT_SM))
-            .on_press_maybe((!fetching).then_some(Message::Request(RequestMsg::FetchOAuth2Token)))
-            .style(styles::ghost_button)
-            .padding([5, 10]);
+        let get = button(
+            text(if fetching {
+                "Getting token…"
+            } else {
+                "Get token"
+            })
+            .size(TEXT_SM),
+        )
+        .on_press_maybe((!fetching).then_some(Message::Request(RequestMsg::FetchOAuth2Token)))
+        .style(styles::ghost_button)
+        .padding([5, 10]);
         let status: Element<Message> = match &tab.token_fetch {
             TokenFetch::Idle | TokenFetch::Fetching => Space::new().into(),
-            TokenFetch::Done => text("Token received").size(TEXT_CAPTION).color(Palette::text_muted()).into(),
-            TokenFetch::Failed(error) => text(error.as_str()).size(TEXT_CAPTION).color(Palette::error()).into(),
+            TokenFetch::Done => text("Token received")
+                .size(TEXT_CAPTION)
+                .color(Palette::text_muted())
+                .into(),
+            TokenFetch::Failed(error) => text(error.as_str())
+                .size(TEXT_CAPTION)
+                .color(Palette::error())
+                .into(),
         };
         fields = fields.push(
             row![Space::new().width(LABEL_WIDTH), get, status]
@@ -466,7 +505,10 @@ fn labeled_input_secure<'a>(
         overdraw: Some(overdraw),
         colors: Some(vars.colors.clone()),
     };
-    row![field_label(label), vars.wrap(input, auth_field(label), hovered)]
+    row![
+        field_label(label),
+        vars.wrap(input, auth_field(label), hovered)
+    ]
     .spacing(8)
     .align_y(Alignment::Center)
     .into()

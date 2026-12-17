@@ -78,7 +78,10 @@ pub struct AppSession {
     #[serde(default)]
     pub tls_force_tls13: bool,
     /// Certificate authority, client certificate and proxy.
-    #[serde(default, skip_serializing_if = "crate::state::network::NetworkSettings::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::state::network::NetworkSettings::is_empty"
+    )]
     pub network: crate::state::network::NetworkSettings,
     /// Check GitHub releases on launch (issue #57). Off by default: old
     /// sessions that predate the setting get the new quiet behavior too.

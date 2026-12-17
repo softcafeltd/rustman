@@ -23,8 +23,16 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
         return Space::new().into();
     };
     let name = match &dialog.target {
-        AuthTarget::Collection(id) => state.collections.iter().find(|c| &c.id == id).map(|c| c.name.as_str()),
-        AuthTarget::Group(id) => state.groups.iter().find(|g| &g.id == id).map(|g| g.name.as_str()),
+        AuthTarget::Collection(id) => state
+            .collections
+            .iter()
+            .find(|c| &c.id == id)
+            .map(|c| c.name.as_str()),
+        AuthTarget::Group(id) => state
+            .groups
+            .iter()
+            .find(|g| &g.id == id)
+            .map(|g| g.name.as_str()),
     }
     .unwrap_or_default();
     let body = column![
@@ -34,7 +42,8 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
             t,
             "Pre-request",
             EDITOR_HEIGHT,
-            text_editor(&dialog.pre_request).on_action(|a| send(ScriptsDialogMsg::PreRequestEdited(a))),
+            text_editor(&dialog.pre_request)
+                .on_action(|a| send(ScriptsDialogMsg::PreRequestEdited(a))),
         ),
         Space::new().height(SPACE_LG),
         script_editor(
@@ -51,7 +60,13 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
         subtitle: Some(paragraph(t, name)),
         body: body.into(),
         footer: vec![
-            cancel(t, "Help", Message::Sidebar(SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(HelpOrigin::ScriptsDialog)))),
+            cancel(
+                t,
+                "Help",
+                Message::Sidebar(SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(
+                    HelpOrigin::ScriptsDialog,
+                ))),
+            ),
             cancel(t, "Cancel", send(ScriptsDialogMsg::Closed)),
             confirm(t, "Save", send(ScriptsDialogMsg::Saved)),
         ],

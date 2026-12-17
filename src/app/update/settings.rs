@@ -13,7 +13,9 @@ fn apply_theme(state: &mut AppState, idx: usize) {
     for tab in &mut state.tabs.tabs {
         tab.sync_editor_themes();
     }
-    state.curl_modal_editor.set_theme(crate::ui::theme::Palette::code_editor_style());
+    state
+        .curl_modal_editor
+        .set_theme(crate::ui::theme::Palette::code_editor_style());
 }
 
 fn theme_for_mode(mode: iced::theme::Mode) -> usize {
@@ -33,7 +35,8 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         }
         SettingsMsg::AppearanceAutomatic => {
             state.appearance_auto = true;
-            return iced::system::theme().map(|mode| Message::Settings(SettingsMsg::SystemThemeChanged(mode)));
+            return iced::system::theme()
+                .map(|mode| Message::Settings(SettingsMsg::SystemThemeChanged(mode)));
         }
         SettingsMsg::SystemThemeChanged(mode) => {
             if state.appearance_auto {
@@ -48,7 +51,9 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         }
         SettingsMsg::GitNameChanged(name) => state.git_user_name = name,
         SettingsMsg::GitEmailChanged(email) => state.git_user_email = email,
-        SettingsMsg::GlobalPreRequestScriptEdited(action) => state.global_pre_request_editor.perform(action),
+        SettingsMsg::GlobalPreRequestScriptEdited(action) => {
+            state.global_pre_request_editor.perform(action)
+        }
         SettingsMsg::GlobalTestScriptEdited(action) => state.global_test_editor.perform(action),
         SettingsMsg::TlsOptionToggled(option) => toggle_tls(state, option),
         SettingsMsg::NetworkEdited(field, text) => {
@@ -110,7 +115,11 @@ fn toggle_tls(state: &mut AppState, option: TlsOption) {
 
 /// Selecting the active pin clears it; selecting another replaces it.
 fn toggled_pin(current: TlsPin, selected: TlsPin) -> TlsPin {
-    if current == selected { TlsPin::Any } else { selected }
+    if current == selected {
+        TlsPin::Any
+    } else {
+        selected
+    }
 }
 
 #[cfg(test)]
@@ -157,7 +166,10 @@ mod tests {
         let (mut state, _dir) = app();
         let _ = send(&mut state, SettingsMsg::PageSelected(Page::General));
         assert_eq!(state.settings_page, Some(Page::General));
-        assert!(state.any_visible_code_editor_focused(), "app undo stands down for the script editors");
+        assert!(
+            state.any_visible_code_editor_focused(),
+            "app undo stands down for the script editors"
+        );
         let _ = send(&mut state, SettingsMsg::PageSelected(Page::Appearance));
         assert!(!state.any_visible_code_editor_focused());
         let _ = send(&mut state, SettingsMsg::Closed);
@@ -176,16 +188,35 @@ mod tests {
     #[test]
     fn the_identity_is_kept_in_settings_and_never_written_to_git_config() {
         let (mut state, _dir) = app();
-        assert_eq!(send(&mut state, SettingsMsg::GitNameChanged("Ada".into())).units(), 0);
-        assert_eq!(send(&mut state, SettingsMsg::GitEmailChanged("ada@example.invalid".into())).units(), 0);
-        assert_eq!((state.git_user_name.as_str(), state.git_user_email.as_str()), ("Ada", "ada@example.invalid"));
+        assert_eq!(
+            send(&mut state, SettingsMsg::GitNameChanged("Ada".into())).units(),
+            0
+        );
+        assert_eq!(
+            send(
+                &mut state,
+                SettingsMsg::GitEmailChanged("ada@example.invalid".into())
+            )
+            .units(),
+            0
+        );
+        assert_eq!(
+            (state.git_user_name.as_str(), state.git_user_email.as_str()),
+            ("Ada", "ada@example.invalid")
+        );
     }
 
     #[test]
     fn the_tls_version_pins_exclude_each_other() {
         let (mut state, _dir) = app();
-        let _ = send(&mut state, SettingsMsg::TlsOptionToggled(TlsOption::ForceTls12));
-        let _ = send(&mut state, SettingsMsg::TlsOptionToggled(TlsOption::ForceTls13));
+        let _ = send(
+            &mut state,
+            SettingsMsg::TlsOptionToggled(TlsOption::ForceTls12),
+        );
+        let _ = send(
+            &mut state,
+            SettingsMsg::TlsOptionToggled(TlsOption::ForceTls13),
+        );
         assert_eq!(state.tls_options.pin, TlsPin::Tls13);
     }
 }

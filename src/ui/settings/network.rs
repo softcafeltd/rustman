@@ -10,7 +10,8 @@ use crate::ui::components::tooltip::tooltip;
 use crate::ui::components::{Surface, field};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_SM, MONO, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_CAPTION, TEXT_SM, Tokens,
+    CONTROL_SM, MONO, RADIUS_XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_CAPTION, TEXT_SM,
+    Tokens,
 };
 
 use super::{Page, rows, section, setting_row, switch};
@@ -20,7 +21,16 @@ const PATH_FIELD_WIDTH: f32 = 340.0;
 pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let tls = state.tls_options;
     let toggle = |label, hint, on, option| {
-        setting_row(t, label, hint, switch(t, on, Message::Settings(SettingsMsg::TlsOptionToggled(option))))
+        setting_row(
+            t,
+            label,
+            hint,
+            switch(
+                t,
+                on,
+                Message::Settings(SettingsMsg::TlsOptionToggled(option)),
+            ),
+        )
     };
     column![
         rows(
@@ -99,8 +109,14 @@ fn network_row<'a>(
     let mut control = row![input].spacing(SPACE_XS).align_y(Alignment::Center);
     if which.is_file() {
         control = control.push(
-            button_on(t, Surface::Raised, "Browse…", Variant::Secondary, Size::Regular)
-                .on_press(Message::Settings(SettingsMsg::NetworkBrowse(which))),
+            button_on(
+                t,
+                Surface::Raised,
+                "Browse…",
+                Variant::Secondary,
+                Size::Regular,
+            )
+            .on_press(Message::Settings(SettingsMsg::NetworkBrowse(which))),
         );
     }
     setting_row(t, label, description, control)
@@ -111,19 +127,34 @@ fn network_row<'a>(
 fn apply_bar<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let edited = state.network_draft != state.network;
     let status: Element<'a, Message> = match (&state.network_error, edited) {
-        (Some(error), _) => text(error.as_str()).size(TEXT_SM).color(t.status.error).into(),
-        (None, true) => text("Not in use until you apply them.").size(TEXT_SM).color(t.on_raised.text_muted).into(),
+        (Some(error), _) => text(error.as_str())
+            .size(TEXT_SM)
+            .color(t.status.error)
+            .into(),
+        (None, true) => text("Not in use until you apply them.")
+            .size(TEXT_SM)
+            .color(t.on_raised.text_muted)
+            .into(),
         (None, false) => Space::new().into(),
     };
     row![
         container(status).width(Length::Fill),
-        button_on(t, Surface::Raised, "Revert", Variant::Secondary, Size::Regular)
-            .on_press_maybe(edited.then_some(Message::Settings(SettingsMsg::NetworkReverted))),
+        button_on(
+            t,
+            Surface::Raised,
+            "Revert",
+            Variant::Secondary,
+            Size::Regular
+        )
+        .on_press_maybe(edited.then_some(Message::Settings(SettingsMsg::NetworkReverted))),
         button_on(t, Surface::Raised, "Apply", Variant::Primary, Size::Regular)
             .on_press_maybe(edited.then_some(Message::Settings(SettingsMsg::NetworkApplied))),
     ]
     .spacing(SPACE_MD)
-    .padding(Padding { top: SPACE_LG, ..Padding::ZERO })
+    .padding(Padding {
+        top: SPACE_LG,
+        ..Padding::ZERO
+    })
     .align_y(Alignment::Center)
     .into()
 }
@@ -131,7 +162,10 @@ fn apply_bar<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message
 /// The status-bar note while a proxy or a private certificate authority is
 /// in use, so a request that behaves oddly has an obvious suspect.
 pub fn network_chip<'a>(state: &AppState, t: &'a Tokens) -> Option<Element<'a, Message>> {
-    let label = match (state.network.uses_proxy(), !state.network.ca_pem.trim().is_empty()) {
+    let label = match (
+        state.network.uses_proxy(),
+        !state.network.ca_pem.trim().is_empty(),
+    ) {
         (true, true) => "Proxy and private CA",
         (true, false) => "Proxy on",
         (false, true) => "Private CA",
@@ -152,7 +186,14 @@ pub fn network_chip<'a>(state: &AppState, t: &'a Tokens) -> Option<Element<'a, M
             ..Default::default()
         });
     let tip = "Requests use the network settings from Network & TLS. Click to change them.";
-    Some(container(tooltip(t, pill, tip, None)).padding(Padding { left: SPACE_XS, ..Padding::ZERO }).into())
+    Some(
+        container(tooltip(t, pill, tip, None))
+            .padding(Padding {
+                left: SPACE_XS,
+                ..Padding::ZERO
+            })
+            .into(),
+    )
 }
 
 /// The status-bar warning while certificate checks are off. It holds for
@@ -182,7 +223,14 @@ pub fn tls_chip<'a>(state: &AppState, t: &'a Tokens) -> Option<Element<'a, Messa
             ..Default::default()
         });
     let tip = "Certificates aren't checked on any request. Click to change it in Network & TLS.";
-    Some(container(tooltip(t, pill, tip, None)).padding(Padding { left: SPACE_XS, ..Padding::ZERO }).into())
+    Some(
+        container(tooltip(t, pill, tip, None))
+            .padding(Padding {
+                left: SPACE_XS,
+                ..Padding::ZERO
+            })
+            .into(),
+    )
 }
 
 #[cfg(test)]
@@ -206,7 +254,10 @@ mod tests {
     fn a_refused_apply_keeps_the_settings_in_use_and_says_why() {
         let dir = crate::test_support::TempDir::new("network-apply");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        send(&mut state, SettingsMsg::NetworkEdited(NetworkField::CaPem, fixture("missing.pem")));
+        send(
+            &mut state,
+            SettingsMsg::NetworkEdited(NetworkField::CaPem, fixture("missing.pem")),
+        );
         send(&mut state, SettingsMsg::NetworkApplied);
         assert!(state.network.is_empty(), "nothing broken is put in use");
         let error = state.network_error.clone().unwrap();
@@ -214,16 +265,25 @@ mod tests {
         state.settings_page = Some(super::Page::Network);
         std::hint::black_box(crate::ui::layout::view(&state));
 
-        send(&mut state, SettingsMsg::NetworkEdited(NetworkField::CaPem, fixture("ca.pem")));
+        send(
+            &mut state,
+            SettingsMsg::NetworkEdited(NetworkField::CaPem, fixture("ca.pem")),
+        );
         assert!(state.network_error.is_none(), "editing clears the refusal");
-        send(&mut state, SettingsMsg::NetworkEdited(NetworkField::ProxyUrl, "http://127.0.0.1:3128".into()));
+        send(
+            &mut state,
+            SettingsMsg::NetworkEdited(NetworkField::ProxyUrl, "http://127.0.0.1:3128".into()),
+        );
         send(&mut state, SettingsMsg::NetworkApplied);
         assert_eq!(state.network_error, None);
         assert_eq!(state.network.ca_pem, fixture("ca.pem"));
         assert!(state.http().is_ok());
         assert!(super::network_chip(&state, state.tokens()).is_some());
 
-        send(&mut state, SettingsMsg::NetworkEdited(NetworkField::ProxyUrl, String::new()));
+        send(
+            &mut state,
+            SettingsMsg::NetworkEdited(NetworkField::ProxyUrl, String::new()),
+        );
         send(&mut state, SettingsMsg::NetworkReverted);
         assert_eq!(state.network_draft, state.network);
     }

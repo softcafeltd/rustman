@@ -1,9 +1,9 @@
 use iced::{Task, clipboard};
 
+use super::examples;
 use crate::app::AppState;
 use crate::domain::response::HttpResponse;
 use crate::message::{Message, ResponseMsg, ResponseTab};
-use super::examples;
 use crate::services::format;
 use crate::state::response_filter::{FilterStatus, ResponseFilter};
 use crate::state::tabs::{RequestTabState, editor_message_edits_content};
@@ -95,9 +95,8 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
                 return Task::none();
             };
             if resp.is_binary || resp.body_stored {
-                state.status_message = Some(
-                    "Only complete text responses can be opened in the browser.".to_owned(),
-                );
+                state.status_message =
+                    Some("Only complete text responses can be opened in the browser.".to_owned());
                 return Task::none();
             }
             let html = resp.body.clone();
@@ -275,7 +274,9 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
             }
         }
         ResponseMsg::FilterEdited(msg) => {
-            if editor_message_edits_content(&msg) || matches!(msg, iced_code_editor::Message::VimKey(_)) {
+            if editor_message_edits_content(&msg)
+                || matches!(msg, iced_code_editor::Message::VimKey(_))
+            {
                 return Task::none();
             }
             if let Some(filter) = state.tabs.active_tab_mut().response_filter.as_mut() {
@@ -298,7 +299,8 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
                     value,
                 ));
                 tab.modified = true;
-                state.status_message = Some("Added a check to this request (Checks tab)".to_owned());
+                state.status_message =
+                    Some("Added a check to this request (Checks tab)".to_owned());
             }
         }
         ResponseMsg::SentSecretsToggled => {
@@ -331,8 +333,15 @@ pub(super) fn handle(state: &mut AppState, msg: ResponseMsg) -> Task<Message> {
         }
         ResponseMsg::SaveExample => examples::save(state),
         ResponseMsg::CompareStart(source) => return examples::compare(state, source),
-        ResponseMsg::CompareDone { tab_id, generation, result } => {
-            if let Some(comparison) = state.tabs.get_mut(&tab_id).and_then(|tab| tab.comparison.as_mut())
+        ResponseMsg::CompareDone {
+            tab_id,
+            generation,
+            result,
+        } => {
+            if let Some(comparison) = state
+                .tabs
+                .get_mut(&tab_id)
+                .and_then(|tab| tab.comparison.as_mut())
                 && comparison.generation == generation
             {
                 comparison.result = Some(result);
@@ -587,11 +596,17 @@ mod body_search_tests {
     #[test]
     fn ctrl_f_in_the_viewer_opens_the_whole_body_find_bar() {
         let (mut state, _dir, _) = paged_state();
-        send(&mut state, ResponseMsg::ViewerEdited(EditorMessage::OpenSearch));
+        send(
+            &mut state,
+            ResponseMsg::ViewerEdited(EditorMessage::OpenSearch),
+        );
         assert!(state.tabs.active_tab().viewer_search.open);
 
         // Escape in the viewer closes it again.
-        send(&mut state, ResponseMsg::ViewerEdited(EditorMessage::CloseSearch));
+        send(
+            &mut state,
+            ResponseMsg::ViewerEdited(EditorMessage::CloseSearch),
+        );
         assert!(!state.tabs.active_tab().viewer_search.open);
     }
 
@@ -605,10 +620,15 @@ mod body_search_tests {
 
         let tab = state.tabs.active_tab();
         assert_eq!(tab.viewer_search.matches.len(), 2, "both pages searched");
-        let first_page = format::locate_in_pages(&body, &tab.viewer_page_starts, body.find("Needle").unwrap()).page;
+        let first_page =
+            format::locate_in_pages(&body, &tab.viewer_page_starts, body.find("Needle").unwrap())
+                .page;
         let last_page = tab.viewer_page_count() - 1;
         assert!(first_page > 0, "first match is not on the initial page");
-        assert_eq!(tab.viewer_page, first_page, "typing jumps to the first match");
+        assert_eq!(
+            tab.viewer_page, first_page,
+            "typing jumps to the first match"
+        );
         assert_eq!(tab.viewer_search.counter().as_deref(), Some("1 / 2"));
         assert_eq!(selected_word(tab, 6), "Needle");
 
@@ -619,14 +639,20 @@ mod body_search_tests {
         assert_eq!(selected_word(tab, 6), "needle");
 
         // F3 in the viewer steps the same whole-body search, wrapping.
-        send(&mut state, ResponseMsg::ViewerEdited(EditorMessage::FindNext));
+        send(
+            &mut state,
+            ResponseMsg::ViewerEdited(EditorMessage::FindNext),
+        );
         let tab = state.tabs.active_tab();
         assert_eq!(tab.viewer_page, first_page, "next wraps to the first match");
         assert_eq!(tab.viewer_search.counter().as_deref(), Some("1 / 2"));
 
         send(&mut state, ResponseMsg::SearchPrev);
         let tab = state.tabs.active_tab();
-        assert_eq!(tab.viewer_page, last_page, "previous wraps to the last match");
+        assert_eq!(
+            tab.viewer_page, last_page,
+            "previous wraps to the last match"
+        );
         assert_eq!(tab.viewer_search.counter().as_deref(), Some("2 / 2"));
     }
 
@@ -656,7 +682,10 @@ mod body_search_tests {
         assert!(state.tabs.active_tab().viewer_search.current.is_some());
 
         let tab = state.tabs.active_tab_mut();
-        tab.set_viewer_content("{\"needle\": 1, \"other\": \"needle\", \"x\": \"NEEDLE\"}", true);
+        tab.set_viewer_content(
+            "{\"needle\": 1, \"other\": \"needle\", \"x\": \"NEEDLE\"}",
+            true,
+        );
         assert_eq!(tab.viewer_search.current, None);
         assert_eq!(tab.viewer_search.counter().as_deref(), Some("3 results"));
         assert_eq!(tab.viewer_page, 0);
@@ -682,7 +711,10 @@ mod body_search_tests {
     #[test]
     fn line_shortcuts_leave_the_response_as_received() {
         let (mut state, _dir, _) = paged_state();
-        state.tabs.active_tab_mut().set_viewer_content("{\n  \"a\": 1,\n  \"b\": 2\n}", true);
+        state
+            .tabs
+            .active_tab_mut()
+            .set_viewer_content("{\n  \"a\": 1,\n  \"b\": 2\n}", true);
         let shown = state.tabs.active_tab().response_editor.content();
         for msg in [
             EditorMessage::MoveLineDown,
@@ -691,9 +723,19 @@ mod body_search_tests {
             EditorMessage::DuplicateLineUp,
             EditorMessage::ToggleComment,
         ] {
-            send(&mut state, ResponseMsg::ViewerEdited(EditorMessage::ArrowKey(iced_code_editor::ArrowDirection::Down, false)));
+            send(
+                &mut state,
+                ResponseMsg::ViewerEdited(EditorMessage::ArrowKey(
+                    iced_code_editor::ArrowDirection::Down,
+                    false,
+                )),
+            );
             send(&mut state, ResponseMsg::ViewerEdited(msg.clone()));
-            assert_eq!(state.tabs.active_tab().response_editor.content(), shown, "{msg:?}");
+            assert_eq!(
+                state.tabs.active_tab().response_editor.content(),
+                shown,
+                "{msg:?}"
+            );
         }
     }
 }
@@ -736,7 +778,10 @@ mod filter_tests {
         let (mut state, _dir) = state_with_body("{\"items\":[{\"n\":1},{\"n\":20}]}", true);
         let _ = handle(&mut state, ResponseMsg::FilterOpen);
         assert!(state.tabs.active_tab().response_filter.is_some());
-        let _ = handle(&mut state, ResponseMsg::FilterChanged("$.items[?(@.n > 5)].n".into()));
+        let _ = handle(
+            &mut state,
+            ResponseMsg::FilterChanged("$.items[?(@.n > 5)].n".into()),
+        );
         let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
         assert!(matches!(filter.status, FilterStatus::Running));
         let generation = filter.generation;
@@ -752,7 +797,13 @@ mod filter_tests {
         let (mut state, _dir) = state_with_body("{\"a\":1,\"b\":2}", true);
         let _ = handle(&mut state, ResponseMsg::FilterOpen);
         let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
-        let old = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        let old = state
+            .tabs
+            .active_tab()
+            .response_filter
+            .as_ref()
+            .unwrap()
+            .generation;
         let _ = handle(&mut state, ResponseMsg::FilterChanged("$.b".into()));
         finish(&mut state, old, "$.a");
         let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
@@ -769,10 +820,22 @@ mod filter_tests {
         let (mut state, _dir) = state_with_body("{\"a\":1}", true);
         let _ = handle(&mut state, ResponseMsg::FilterOpen);
         let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
-        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        let generation = state
+            .tabs
+            .active_tab()
+            .response_filter
+            .as_ref()
+            .unwrap()
+            .generation;
         finish(&mut state, generation, "$.a");
         let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a[".into()));
-        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        let generation = state
+            .tabs
+            .active_tab()
+            .response_filter
+            .as_ref()
+            .unwrap()
+            .generation;
         finish(&mut state, generation, "$.a[");
         let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
         assert!(filter.is_error());
@@ -784,7 +847,13 @@ mod filter_tests {
         let (mut state, _dir) = state_with_body("{\"a\":1}", true);
         let _ = handle(&mut state, ResponseMsg::FilterOpen);
         let _ = handle(&mut state, ResponseMsg::FilterChanged("$.a".into()));
-        let generation = state.tabs.active_tab().response_filter.as_ref().unwrap().generation;
+        let generation = state
+            .tabs
+            .active_tab()
+            .response_filter
+            .as_ref()
+            .unwrap()
+            .generation;
         finish(&mut state, generation, "$.a");
         let _ = handle(&mut state, ResponseMsg::FilterChanged(String::new()));
         let filter = state.tabs.active_tab().response_filter.as_ref().unwrap();
@@ -802,7 +871,13 @@ mod filter_tests {
         assert!(state.status_message.is_some());
 
         let (mut state, _dir) = state_with_body("{\"a\":1}", true);
-        state.tabs.active_tab_mut().response.as_mut().unwrap().body_stored = true;
+        state
+            .tabs
+            .active_tab_mut()
+            .response
+            .as_mut()
+            .unwrap()
+            .body_stored = true;
         let _ = handle(&mut state, ResponseMsg::FilterOpen);
         assert!(state.tabs.active_tab().response_filter.is_none());
     }
@@ -849,7 +924,11 @@ mod sent_tests {
                 sent: Some(SentRequest {
                     method: "GET".into(),
                     url: "https://x.io/".into(),
-                    headers: vec![SentHeader { name: "authorization".into(), value: "Bearer t".into(), secret: true }],
+                    headers: vec![SentHeader {
+                        name: "authorization".into(),
+                        value: "Bearer t".into(),
+                        secret: true,
+                    }],
                     body: String::new(),
                 }),
                 ..HttpResponse::default()
@@ -866,7 +945,13 @@ mod sent_tests {
         std::hint::black_box(crate::ui::layout::view(&state));
         let raw = |state: &AppState| {
             let tab = state.tabs.active_tab();
-            tab.response.as_ref().unwrap().sent.as_ref().unwrap().raw(tab.sent_secrets_shown)
+            tab.response
+                .as_ref()
+                .unwrap()
+                .sent
+                .as_ref()
+                .unwrap()
+                .raw(tab.sent_secrets_shown)
         };
         assert!(raw(&state).contains(MASKED));
         let _ = handle(&mut state, ResponseMsg::SentSecretsToggled);
@@ -874,7 +959,10 @@ mod sent_tests {
         std::hint::black_box(crate::ui::layout::view(&state));
         let _ = handle(&mut state, ResponseMsg::CopySentRequest);
         assert_eq!(state.status_message.as_deref(), Some("Copied request"));
-        state.tabs.active_tab_mut().set_response(HttpResponse::default(), 30_000);
+        state
+            .tabs
+            .active_tab_mut()
+            .set_response(HttpResponse::default(), 30_000);
         assert!(!state.tabs.active_tab().sent_secrets_shown);
     }
 }

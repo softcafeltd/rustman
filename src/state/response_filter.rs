@@ -92,7 +92,10 @@ impl ResponseFilter {
     }
 
     pub fn is_error(&self) -> bool {
-        matches!(self.status, FilterStatus::BadPath(_) | FilterStatus::NotJson)
+        matches!(
+            self.status,
+            FilterStatus::BadPath(_) | FilterStatus::NotJson
+        )
     }
 }
 

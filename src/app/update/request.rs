@@ -9,9 +9,12 @@ use crate::consts::{IMPORT_FILE_LIMIT, PASTE_GUARD_LEN, URL_GUARD_LEN};
 use crate::domain::request::{BodyType, sync_params_from_url, sync_url_from_params};
 use crate::jobs::JobKind;
 use crate::message::{AppMsg, FormatTarget, Message, PickedFile, RequestMsg};
-use crate::services::{codegen, curl};
 use crate::services::import::{PastedCommand, classify_pasted_command, httpie};
-use crate::state::tabs::{Completion, CompletionField, EditKind, RequestTabState, body_syntax, editor_message_edits_content};
+use crate::services::{codegen, curl};
+use crate::state::tabs::{
+    Completion, CompletionField, EditKind, RequestTabState, body_syntax,
+    editor_message_edits_content,
+};
 use rustman_core::text::human_size;
 
 /// Pasted commands above this size parse on the blocking pool, so a huge
@@ -23,7 +26,11 @@ const ASYNC_IMPORT_LEN: usize = 256 * 1024;
 /// asked to keep them.
 fn export_code(state: &AppState) -> Result<String, String> {
     let keep_variables = state.chrome.curl_keep_variables;
-    let env = if keep_variables { None } else { state.effective_env() };
+    let env = if keep_variables {
+        None
+    } else {
+        state.effective_env()
+    };
     let tab = state.tabs.active_tab();
     let request = state.with_inherited_auth(tab, tab.to_request());
     codegen::generate(
@@ -54,19 +61,27 @@ fn refresh_code(state: &mut AppState) {
 /// still takes the full `curl_modal_command`.
 fn set_code(state: &mut AppState, code: String) {
     let head = crate::services::format::head_capped(&code, crate::consts::EXPORT_PREVIEW_BYTES);
-    state.curl_modal_editor = crate::state::tabs::make_code_editor(head, state.chrome.code_lang.syntax());
+    state.curl_modal_editor =
+        crate::state::tabs::make_code_editor(head, state.chrome.code_lang.syntax());
     state.curl_modal_command = code;
 }
 
 /// Moves the focus into `field` of the row an append just made, cursor at
 /// the end, so typing carries on there: the placeholder the first key went
 /// into is a row further down by the next frame.
-pub(in crate::app::update) fn focus_cell(row_id: &str, field: crate::message::KvField) -> Task<Message> {
+pub(in crate::app::update) fn focus_cell(
+    row_id: &str,
+    field: crate::message::KvField,
+) -> Task<Message> {
     let id = crate::ui::components::kv_table::input_id(row_id, field);
-    iced::widget::operation::focus(id.clone()).chain(iced::widget::operation::move_cursor_to_end(id))
+    iced::widget::operation::focus(id.clone())
+        .chain(iced::widget::operation::move_cursor_to_end(id))
 }
 
-fn row_mut<'a>(rows: &'a mut [crate::domain::request::KeyValue], id: &str) -> Option<&'a mut crate::domain::request::KeyValue> {
+fn row_mut<'a>(
+    rows: &'a mut [crate::domain::request::KeyValue],
+    id: &str,
+) -> Option<&'a mut crate::domain::request::KeyValue> {
     rows.iter_mut().find(|r| r.id == id)
 }
 
@@ -111,7 +126,9 @@ fn tab_ids(state: &AppState) -> Vec<String> {
 }
 
 fn duplicate_tab(state: &mut AppState, id: &str) {
-    let Some(index) = state.tabs.tabs.iter().position(|t| t.id == id) else { return };
+    let Some(index) = state.tabs.tabs.iter().position(|t| t.id == id) else {
+        return;
+    };
     let mut snapshot = crate::state::tabs::TabSnapshot::from(&state.tabs.tabs[index]);
     snapshot.id = uuid::Uuid::new_v4().to_string();
     snapshot.saved_as = None;
@@ -131,7 +148,11 @@ fn send(state: &mut AppState) -> Task<Message> {
     let env = state.effective_env();
     let tab = state.tabs.active_tab_mut();
     let url = rustman_core::template::resolve_url(&tab.url, env.as_ref());
-    tab.sent = Some(crate::state::response_view::Sent::new(&tab.method, &url, std::time::Instant::now()));
+    tab.sent = Some(crate::state::response_view::Sent::new(
+        &tab.method,
+        &url,
+        std::time::Instant::now(),
+    ));
     task
 }
 
@@ -157,7 +178,9 @@ fn complete(state: &mut AppState, name: &str) -> Task<Message> {
         return Task::none();
     };
     let finished = |value: &str| {
-        let kept = value.strip_suffix(completion.typed.as_str()).unwrap_or(value);
+        let kept = value
+            .strip_suffix(completion.typed.as_str())
+            .unwrap_or(value);
         format!("{kept}{name}}}}}")
     };
     match completion.field {
@@ -166,12 +189,19 @@ fn complete(state: &mut AppState, name: &str) -> Task<Message> {
                 tab.url_editor.perform(UrlAction::Select(Motion::Left));
             }
             tab.url_editor
-                .perform(UrlAction::Edit(UrlEdit::Paste(Arc::new(format!("{name}}}}}")))));
+                .perform(UrlAction::Edit(UrlEdit::Paste(Arc::new(format!(
+                    "{name}}}}}"
+                )))));
             let url = tab.url_editor.text();
             handle(state, RequestMsg::UrlChanged(url))
         }
         CompletionField::Param(id) => {
-            let Some(value) = tab.params.iter().find(|p| p.id == id).map(|p| finished(&p.value)) else {
+            let Some(value) = tab
+                .params
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| finished(&p.value))
+            else {
                 return Task::none();
             };
             let task = handle(state, RequestMsg::ParamValueChanged(id, value));
@@ -179,7 +209,12 @@ fn complete(state: &mut AppState, name: &str) -> Task<Message> {
             task
         }
         CompletionField::Header(id) => {
-            let Some(value) = tab.headers.iter().find(|h| h.id == id).map(|h| finished(&h.value)) else {
+            let Some(value) = tab
+                .headers
+                .iter()
+                .find(|h| h.id == id)
+                .map(|h| finished(&h.value))
+            else {
                 return Task::none();
             };
             let task = handle(state, RequestMsg::HeaderValueChanged(id, value));
@@ -216,7 +251,8 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             // would reset the cursor on every keystroke.
             tab.url = v;
             tab.params = sync_params_from_url(&tab.url, &tab.params);
-            tab.path_variables = crate::domain::request::sync_path_variables(&tab.url, &tab.path_variables);
+            tab.path_variables =
+                crate::domain::request::sync_path_variables(&tab.url, &tab.path_variables);
             tab.modified = true;
         }
         RequestMsg::UrlEdited(action) => {
@@ -354,7 +390,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             let keep = keep.unwrap_or_else(|| state.tabs.active_tab().id.clone());
             if let Some(index) = state.tabs.tabs.iter().position(|t| t.id == keep) {
                 state.tabs.switch_to(index);
-                let others = tab_ids(state).into_iter().filter(|id| *id != keep).collect();
+                let others = tab_ids(state)
+                    .into_iter()
+                    .filter(|id| *id != keep)
+                    .collect();
                 request_close(state, others);
             }
             return Task::none();
@@ -455,22 +494,40 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::Noop => {}
         RequestMsg::ParamAppended(field, text) => {
             let _ = handle(state, RequestMsg::ParamAdded);
-            let row = state.tabs.active_tab().params.last().map(|p| p.id.clone()).unwrap_or_default();
+            let row = state
+                .tabs
+                .active_tab()
+                .params
+                .last()
+                .map(|p| p.id.clone())
+                .unwrap_or_default();
             let focus = focus_cell(&row, field);
-            let edited = handle(state, match field {
-                crate::message::KvField::Key => RequestMsg::ParamKeyChanged(row, text),
-                crate::message::KvField::Value => RequestMsg::ParamValueChanged(row, text),
-            });
+            let edited = handle(
+                state,
+                match field {
+                    crate::message::KvField::Key => RequestMsg::ParamKeyChanged(row, text),
+                    crate::message::KvField::Value => RequestMsg::ParamValueChanged(row, text),
+                },
+            );
             return Task::batch([edited, focus]);
         }
         RequestMsg::HeaderAppended(field, text) => {
             let _ = handle(state, RequestMsg::HeaderAdded);
-            let row = state.tabs.active_tab().headers.last().map(|h| h.id.clone()).unwrap_or_default();
+            let row = state
+                .tabs
+                .active_tab()
+                .headers
+                .last()
+                .map(|h| h.id.clone())
+                .unwrap_or_default();
             let focus = focus_cell(&row, field);
-            let edited = handle(state, match field {
-                crate::message::KvField::Key => RequestMsg::HeaderKeyChanged(row, text),
-                crate::message::KvField::Value => RequestMsg::HeaderValueChanged(row, text),
-            });
+            let edited = handle(
+                state,
+                match field {
+                    crate::message::KvField::Key => RequestMsg::HeaderKeyChanged(row, text),
+                    crate::message::KvField::Value => RequestMsg::HeaderValueChanged(row, text),
+                },
+            );
             return Task::batch([edited, focus]);
         }
         RequestMsg::ParamAdded => {
@@ -524,7 +581,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             if let Some(content) = tab.params_bulk.take() {
                 tab.params = parse_bulk_kv(&content.text(), true);
                 let url = sync_url_from_params(&tab.url, &tab.params);
-            tab.set_url(url);
+                tab.set_url(url);
             } else {
                 let text = serialize_bulk_kv(&tab.params);
                 tab.params_bulk = Some(iced::widget::text_editor::Content::with_text(&text));
@@ -537,7 +594,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 let text = content.text();
                 tab.params = parse_bulk_kv(&text, true);
                 let url = sync_url_from_params(&tab.url, &tab.params);
-            tab.set_url(url);
+                tab.set_url(url);
                 tab.modified = true;
             }
         }
@@ -624,7 +681,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             let (tab_id, field_id) = (tab.id.clone(), field.id.clone());
             return Task::perform(
                 async move {
-                    let file = rfd::AsyncFileDialog::new().set_title("Select file").pick_file().await?;
+                    let file = rfd::AsyncFileDialog::new()
+                        .set_title("Select file")
+                        .pick_file()
+                        .await?;
                     Some(read_upload(file.path()).await)
                 },
                 move |picked| match picked {
@@ -642,7 +702,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             let tab_id = tab.id.clone();
             return Task::perform(
                 async move {
-                    let file = rfd::AsyncFileDialog::new().set_title("Select file").pick_file().await?;
+                    let file = rfd::AsyncFileDialog::new()
+                        .set_title("Select file")
+                        .pick_file()
+                        .await?;
                     Some(read_upload(file.path()).await)
                 },
                 move |picked| match picked {
@@ -656,7 +719,12 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 },
             );
         }
-        RequestMsg::FormFieldFilePicked { tab_id, field_id, pasted_path, file } => {
+        RequestMsg::FormFieldFilePicked {
+            tab_id,
+            field_id,
+            pasted_path,
+            file,
+        } => {
             attach_upload(state, &tab_id, &field_id, pasted_path, file);
         }
         RequestMsg::WsMessageChanged(v) => tab.ws.draft = v,
@@ -676,7 +744,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::WsSend => {
             if let Some(tx) = tab.ws.outgoing_tx.clone() {
                 let msg = std::mem::take(&mut tab.ws.draft);
-                tab.ws.messages.push(crate::state::tabs::WsMessage::text(&msg, crate::state::tabs::WsFrame::Sent));
+                tab.ws.messages.push(crate::state::tabs::WsMessage::text(
+                    &msg,
+                    crate::state::tabs::WsFrame::Sent,
+                ));
                 return Task::perform(
                     async move {
                         let _ = tx.send(msg).await;
@@ -687,7 +758,11 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         }
         RequestMsg::ImportCurl(cmd) => return import_command(state, cmd, curl::parse),
         RequestMsg::ImportHttpie(cmd) => return import_command(state, cmd, httpie::parse),
-        RequestMsg::ImportCommandParsed { tab_id, parsed, cmd_len } => {
+        RequestMsg::ImportCommandParsed {
+            tab_id,
+            parsed,
+            cmd_len,
+        } => {
             state.importing = false;
             let Some(target) = state.tabs.get_mut(&tab_id) else {
                 state.status_message =
@@ -987,7 +1062,8 @@ fn toggle_comments(tab: &mut RequestTabState) -> Task<Message> {
         RequestTab::Body if tab.body_editor.has_keyboard_focus() => {
             tab.modified = true;
             let toggled = toggle_js_comments(&tab.body_editor.content());
-            tab.replace_body_text(toggled).map(|m| Message::Request(RequestMsg::BodyEdited(m)))
+            tab.replace_body_text(toggled)
+                .map(|m| Message::Request(RequestMsg::BodyEdited(m)))
         }
         RequestTab::Scripts if tab.test_editor.has_keyboard_focus() => {
             tab.modified = true;
@@ -995,7 +1071,8 @@ fn toggle_comments(tab: &mut RequestTabState) -> Task<Message> {
         }
         RequestTab::Scripts if tab.pre_request_editor.has_keyboard_focus() => {
             tab.modified = true;
-            toggle(&mut tab.pre_request_editor).map(|m| Message::Request(RequestMsg::PreRequestScriptEdited(m)))
+            toggle(&mut tab.pre_request_editor)
+                .map(|m| Message::Request(RequestMsg::PreRequestScriptEdited(m)))
         }
         _ => Task::none(),
     }
@@ -1065,7 +1142,9 @@ fn edit_class(msg: &RequestMsg) -> EditClass {
         M::HeaderDescriptionChanged(id, _) => EditClass::Coalesce(K::HeaderDescription(id.clone())),
         M::ParamDescriptionChanged(id, _) => EditClass::Coalesce(K::ParamDescription(id.clone())),
         M::PathVariableValueChanged(id, _) => EditClass::Coalesce(K::PathVariableValue(id.clone())),
-        M::PathVariableDescriptionChanged(id, _) => EditClass::Coalesce(K::PathVariableDescription(id.clone())),
+        M::PathVariableDescriptionChanged(id, _) => {
+            EditClass::Coalesce(K::PathVariableDescription(id.clone()))
+        }
         M::HeadersBulkEdited(_) => EditClass::Coalesce(K::HeadersBulk),
         M::ParamsBulkEdited(_) => EditClass::Coalesce(K::ParamsBulk),
         M::BearerTokenChanged(_) => EditClass::Coalesce(K::Bearer),
@@ -1297,16 +1376,27 @@ mod path_variable_tests {
     }
 
     fn row_id(tab: &RequestTabState, key: &str) -> String {
-        tab.path_variables.iter().find(|v| v.key == key).unwrap().id.clone()
+        tab.path_variables
+            .iter()
+            .find(|v| v.key == key)
+            .unwrap()
+            .id
+            .clone()
     }
 
     #[test]
     fn typing_a_path_segment_adds_a_row_and_removing_it_drops_the_row() {
         let dir = crate::test_support::TempDir::new("path-variables");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users/:id".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/users/:id".into()),
+        );
         assert_eq!(keys(state.tabs.active_tab()), ["id"]);
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/users".into()),
+        );
         assert!(keys(state.tabs.active_tab()).is_empty());
     }
 
@@ -1314,10 +1404,19 @@ mod path_variable_tests {
     fn a_value_survives_edits_to_the_rest_of_the_url() {
         let dir = crate::test_support::TempDir::new("path-variables");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/:id".into()),
+        );
         let id = row_id(state.tabs.active_tab(), "id");
-        let _ = handle(&mut state, RequestMsg::PathVariableValueChanged(id, "42".into()));
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id/items/:item".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::PathVariableValueChanged(id, "42".into()),
+        );
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/:id/items/:item".into()),
+        );
         let tab = state.tabs.active_tab();
         assert_eq!(keys(tab), ["id", "item"]);
         assert_eq!(tab.path_variables[0].value, "42");
@@ -1328,20 +1427,36 @@ mod path_variable_tests {
     fn the_value_goes_into_the_request_that_is_sent_and_exported() {
         let dir = crate::test_support::TempDir::new("path-variables");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/users/:id".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/users/:id".into()),
+        );
         let id = row_id(state.tabs.active_tab(), "id");
-        let _ = handle(&mut state, RequestMsg::PathVariableValueChanged(id, "42".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::PathVariableValueChanged(id, "42".into()),
+        );
         let resolved = state.tabs.active_tab().to_request();
         assert_eq!(resolved.resolve(None).url, "https://x.io/users/42");
-        assert!(curl::export(&resolved.resolve(None)).unwrap().contains("https://x.io/users/42"));
+        assert!(
+            curl::export(&resolved.resolve(None))
+                .unwrap()
+                .contains("https://x.io/users/42")
+        );
     }
 
     #[test]
     fn undo_restores_the_rows_with_the_url() {
         let dir = crate::test_support::TempDir::new("path-variables");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io/:id".into()));
-        let _ = handle(&mut state, RequestMsg::MethodChanged(crate::domain::request::HttpMethod::Post));
+        let _ = handle(
+            &mut state,
+            RequestMsg::UrlChanged("https://x.io/:id".into()),
+        );
+        let _ = handle(
+            &mut state,
+            RequestMsg::MethodChanged(crate::domain::request::HttpMethod::Post),
+        );
         let _ = handle(&mut state, RequestMsg::UrlChanged("https://x.io".into()));
         assert!(keys(state.tabs.active_tab()).is_empty());
         let _ = handle(&mut state, RequestMsg::Undo);
@@ -1367,7 +1482,11 @@ mod curl_export_tests {
         tab.api_key_location = ApiKeyLocation::Header;
         tab.api_key_name = "X-Api-Key".into();
         tab.api_key_value = "k1".into();
-        assert!(export(&tab).contains("--header 'X-Api-Key: k1'"), "{}", export(&tab));
+        assert!(
+            export(&tab).contains("--header 'X-Api-Key: k1'"),
+            "{}",
+            export(&tab)
+        );
     }
 
     #[test]
@@ -1376,7 +1495,11 @@ mod curl_export_tests {
         tab.set_url("https://x.io".into());
         tab.auth_type = AuthType::Cookie;
         tab.cookie_string = "sid=abc; theme=dark".into();
-        assert!(export(&tab).contains("--cookie 'sid=abc; theme=dark'"), "{}", export(&tab));
+        assert!(
+            export(&tab).contains("--cookie 'sid=abc; theme=dark'"),
+            "{}",
+            export(&tab)
+        );
     }
 
     #[test]
@@ -1392,8 +1515,8 @@ mod curl_export_tests {
 
     #[test]
     fn jwt_is_signed_with_environment_values() {
-        use base64::Engine as _;
         use crate::services::http::make_jwt_at;
+        use base64::Engine as _;
 
         let mut tab = RequestTabState::new();
         tab.set_url("https://x.io".into());
@@ -1420,7 +1543,9 @@ mod curl_export_tests {
         // The token carries the second it was issued: read that back rather
         // than race the clock.
         let payload = token.split('.').nth(1).expect("a JWT has three parts");
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).unwrap();
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload)
+            .unwrap();
         let claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         let issued_at = claims["iat"].as_u64().expect("an iat claim");
         assert_eq!(token, make_jwt_at("user-1", "s3cret", issued_at), "{cmd}");
@@ -1434,7 +1559,10 @@ mod curl_export_tests {
         tab.body_type = BodyType::Json;
         tab.reset_body_editor("{\"a\":1}");
         let cmd = export(&tab);
-        assert!(cmd.contains("--header 'Content-Type: application/json'"), "{cmd}");
+        assert!(
+            cmd.contains("--header 'Content-Type: application/json'"),
+            "{cmd}"
+        );
 
         tab.headers.push(KeyValue {
             id: "ct".into(),
@@ -1444,7 +1572,11 @@ mod curl_export_tests {
             description: String::new(),
         });
         let cmd = export(&tab);
-        assert_eq!(cmd.to_ascii_lowercase().matches("content-type").count(), 1, "{cmd}");
+        assert_eq!(
+            cmd.to_ascii_lowercase().matches("content-type").count(),
+            1,
+            "{cmd}"
+        );
         assert!(cmd.contains("application/vnd.api+json"), "{cmd}");
     }
 
@@ -1511,13 +1643,20 @@ mod command_import_tests {
     #[test]
     fn a_new_command_replaces_the_previous_request() {
         let mut tab = RequestTabState::new();
-        import(&mut tab, "curl -X POST https://a.io -H 'X-Old: 1' -H 'Authorization: Bearer old' -d '{\"a\":1}'");
+        import(
+            &mut tab,
+            "curl -X POST https://a.io -H 'X-Old: 1' -H 'Authorization: Bearer old' -d '{\"a\":1}'",
+        );
         assert_eq!(tab.body_type, BodyType::Json);
 
         import(&mut tab, "curl https://b.io/list");
         assert_eq!(tab.url, "https://b.io/list");
         assert_eq!(tab.method.as_str(), "GET");
-        assert!(tab.headers.is_empty(), "old headers leaked: {:?}", tab.headers);
+        assert!(
+            tab.headers.is_empty(),
+            "old headers leaked: {:?}",
+            tab.headers
+        );
         assert_eq!(tab.body_type, BodyType::None);
         assert!(tab.body_editor.content().is_empty());
         assert_eq!(tab.auth_type, AuthType::None);
@@ -1548,18 +1687,28 @@ mod command_import_tests {
     #[test]
     fn auth_detection_ignores_case_and_keeps_cookies() {
         let mut tab = RequestTabState::new();
-        import(&mut tab, "curl https://x.io -H 'authorization: bearer tok' -b 'sid=a+b/c=='");
+        import(
+            &mut tab,
+            "curl https://x.io -H 'authorization: bearer tok' -b 'sid=a+b/c=='",
+        );
         assert_eq!(tab.auth_type, AuthType::Bearer);
         assert_eq!(tab.bearer_token, "tok");
         // Bearer holds the auth slot, so cookies travel as a header.
-        let cookie: Vec<_> = tab.headers.iter().map(|h| (h.key.as_str(), h.value.as_str())).collect();
+        let cookie: Vec<_> = tab
+            .headers
+            .iter()
+            .map(|h| (h.key.as_str(), h.value.as_str()))
+            .collect();
         assert_eq!(cookie, [("Cookie", "sid=a+b/c==")]);
     }
 
     #[test]
     fn unrecognized_auth_stays_a_header() {
         let mut tab = RequestTabState::new();
-        import(&mut tab, "curl https://x.io -H 'Authorization: Basic {{token}}'");
+        import(
+            &mut tab,
+            "curl https://x.io -H 'Authorization: Basic {{token}}'",
+        );
         assert_eq!(tab.auth_type, AuthType::None);
         assert_eq!(tab.headers[0].value, "Basic {{token}}");
     }
@@ -1567,7 +1716,10 @@ mod command_import_tests {
     #[test]
     fn headers_import_in_command_order() {
         let mut tab = RequestTabState::new();
-        import(&mut tab, "curl https://x.io -H 'C: 3' -H 'A: 1' -H 'B: 2' -H 'A: 4'");
+        import(
+            &mut tab,
+            "curl https://x.io -H 'C: 3' -H 'A: 1' -H 'B: 2' -H 'A: 4'",
+        );
         let keys: Vec<_> = tab.headers.iter().map(|h| h.key.as_str()).collect();
         assert_eq!(keys, ["C", "A", "B", "A"]);
     }
@@ -1589,7 +1741,10 @@ mod command_import_tests {
         tab.reset_body_editor("query { me }");
         tab.graphql_variables_editor = crate::state::tabs::make_code_editor("{\"v\":1}", "json");
 
-        let _ = handle(&mut state, RequestMsg::ImportCurl("curl https://new.io -F a=b".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::ImportCurl("curl https://new.io -F a=b".into()),
+        );
         assert_eq!(state.tabs.active_tab().body_type, BodyType::Multipart);
 
         let _ = handle(&mut state, RequestMsg::Undo);
@@ -1612,7 +1767,10 @@ mod command_import_tests {
     #[test]
     fn httpie_imports_are_undoable() {
         let (_dir, mut state) = app();
-        let _ = handle(&mut state, RequestMsg::ImportHttpie("http POST example.org a=1".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::ImportHttpie("http POST example.org a=1".into()),
+        );
         assert_eq!(state.tabs.active_tab().method, HttpMethod::Post);
 
         let _ = handle(&mut state, RequestMsg::Undo);
@@ -1630,7 +1788,11 @@ mod command_import_tests {
         let cmd = "curl https://x.io";
         let _ = handle(
             &mut state,
-            RequestMsg::ImportCommandParsed { tab_id: background.clone(), parsed: curl::parse(cmd), cmd_len: cmd.len() },
+            RequestMsg::ImportCommandParsed {
+                tab_id: background.clone(),
+                parsed: curl::parse(cmd),
+                cmd_len: cmd.len(),
+            },
         );
 
         assert!(state.tabs.active_tab().undo.is_empty());
@@ -1649,10 +1811,18 @@ mod command_import_tests {
         let big = format!("curl https://y.io -d '{}'", "z".repeat(ASYNC_IMPORT_LEN));
         let tab_id = state.tabs.active_tab().id.clone();
         let _ = handle(&mut state, url_paste(big.clone()));
-        assert_eq!(state.tabs.active_tab().undo.len(), 1, "nothing is recorded before the parse lands");
+        assert_eq!(
+            state.tabs.active_tab().undo.len(),
+            1,
+            "nothing is recorded before the parse lands"
+        );
         let _ = handle(
             &mut state,
-            RequestMsg::ImportCommandParsed { tab_id, parsed: curl::parse(&big), cmd_len: big.len() },
+            RequestMsg::ImportCommandParsed {
+                tab_id,
+                parsed: curl::parse(&big),
+                cmd_len: big.len(),
+            },
         );
         assert_eq!(state.tabs.active_tab().undo.len(), 2);
     }
@@ -1663,32 +1833,54 @@ mod command_import_tests {
         let path = files.path().join("pic.png");
         std::fs::write(&path, b"PNGDATA").unwrap();
         let (_dir, mut state) = app();
-        let cmd = format!("curl https://x.io -F 'a=@{};type=image/x-raw' -F 'b=@rel/x.txt'", path.display());
+        let cmd = format!(
+            "curl https://x.io -F 'a=@{};type=image/x-raw' -F 'b=@rel/x.txt'",
+            path.display()
+        );
 
         let tab = state.tabs.active_tab_mut();
-        let Applied { notes, mut uploads } = apply_parsed_command(tab, curl::parse(&cmd), cmd.len());
+        let Applied { notes, mut uploads } =
+            apply_parsed_command(tab, curl::parse(&cmd), cmd.len());
         assert_eq!(notes.len(), 1, "the relative path is noted: {notes:?}");
         assert_eq!(uploads.len(), 1);
         let upload = uploads.remove(0);
         let field = &tab.form_fields[0];
         assert_eq!(upload.field_id, field.id);
         assert_eq!(field.file_name.as_deref(), Some("pic.png"));
-        assert!(field.file_data.is_none(), "applying a command reads no files");
+        assert!(
+            field.file_data.is_none(),
+            "applying a command reads no files"
+        );
         let tab_id = tab.id.clone();
         state.status_message = Some(import_status(&notes));
 
         let file = block_on(read_upload(&upload.path));
         let _ = handle(
             &mut state,
-            RequestMsg::FormFieldFilePicked { tab_id, field_id: upload.field_id, pasted_path: Some(upload.written), file },
+            RequestMsg::FormFieldFilePicked {
+                tab_id,
+                field_id: upload.field_id,
+                pasted_path: Some(upload.written),
+                file,
+            },
         );
 
         let field = &state.tabs.active_tab().form_fields[0];
-        assert_eq!(field.file_data.as_deref(), Some(STANDARD.encode(b"PNGDATA").as_str()));
-        assert_eq!(field.mime_type.as_deref(), Some("image/x-raw"), "the command's type is kept");
+        assert_eq!(
+            field.file_data.as_deref(),
+            Some(STANDARD.encode(b"PNGDATA").as_str())
+        );
+        assert_eq!(
+            field.mime_type.as_deref(),
+            Some("image/x-raw"),
+            "the command's type is kept"
+        );
         let status = state.status_message.unwrap_or_default();
         assert!(status.starts_with("Command imported."), "{status}");
-        assert!(status.contains(&format!("Attached {} (7 B).", path.display())), "{status}");
+        assert!(
+            status.contains(&format!("Attached {} (7 B).", path.display())),
+            "{status}"
+        );
     }
 
     #[test]
@@ -1704,11 +1896,19 @@ mod command_import_tests {
         let file = block_on(read_upload(&upload.path));
         let _ = handle(
             &mut state,
-            RequestMsg::FormFieldFilePicked { tab_id, field_id: upload.field_id, pasted_path: Some(upload.written), file },
+            RequestMsg::FormFieldFilePicked {
+                tab_id,
+                field_id: upload.field_id,
+                pasted_path: Some(upload.written),
+                file,
+            },
         );
 
         let status = state.status_message.unwrap_or_default();
-        assert!(status.starts_with("Field a:") && status.contains("isn't a regular file"), "{status}");
+        assert!(
+            status.starts_with("Field a:") && status.contains("isn't a regular file"),
+            "{status}"
+        );
         assert!(state.tabs.active_tab().form_fields[0].file_data.is_none());
     }
 
@@ -1721,10 +1921,18 @@ mod command_import_tests {
         let (tab_id, second) = (tab.id.clone(), tab.form_fields[1].id.clone());
         let _ = handle(&mut state, RequestMsg::FormFieldRemoved(0));
 
-        let file = Ok(PickedFile { name: "notes.txt".into(), base64: STANDARD.encode(b"hi") });
+        let file = Ok(PickedFile {
+            name: "notes.txt".into(),
+            base64: STANDARD.encode(b"hi"),
+        });
         let _ = handle(
             &mut state,
-            RequestMsg::FormFieldFilePicked { tab_id, field_id: second.clone(), pasted_path: None, file },
+            RequestMsg::FormFieldFilePicked {
+                tab_id,
+                field_id: second.clone(),
+                pasted_path: None,
+                file,
+            },
         );
 
         let field = &state.tabs.active_tab().form_fields[0];
@@ -1737,14 +1945,19 @@ mod command_import_tests {
     #[test]
     fn picked_file_sizes_count_bytes_not_base64() {
         for len in 0..5 {
-            let file = PickedFile { name: String::new(), base64: STANDARD.encode(vec![0u8; len]) };
+            let file = PickedFile {
+                name: String::new(),
+                base64: STANDARD.encode(vec![0u8; len]),
+            };
             assert_eq!(file.size(), len);
         }
     }
 
     #[test]
     fn a_crashed_parse_ends_the_import_with_a_status() {
-        let failed = block_on(parse_off_thread("tab".into(), "curl x".into(), |_| panic!("parser bug")));
+        let failed = block_on(parse_off_thread("tab".into(), "curl x".into(), |_| {
+            panic!("parser bug")
+        }));
         let RequestMsg::ImportCommandFailed(reason) = failed else {
             panic!("expected a failure, got {failed:?}");
         };
@@ -1762,9 +1975,17 @@ mod command_import_tests {
     fn a_command_file_with_a_byte_order_mark_imports() {
         let (_dir, mut state) = app();
         let bytes = "\u{feff}curl https://bom.example/a".as_bytes().to_vec();
-        let task = handle(&mut state, RequestMsg::ImportFileReady(Some(("cmd.txt".into(), Ok(bytes)))));
+        let task = handle(
+            &mut state,
+            RequestMsg::ImportFileReady(Some(("cmd.txt".into(), Ok(bytes)))),
+        );
         crate::app::settle(&mut state, task);
-        assert_eq!(state.tabs.active_tab().url, "https://bom.example/a", "{:?}", state.status_message);
+        assert_eq!(
+            state.tabs.active_tab().url,
+            "https://bom.example/a",
+            "{:?}",
+            state.status_message
+        );
     }
 }
 
@@ -1787,13 +2008,20 @@ mod undo_tests {
         let _ = handle(&mut state, RequestMsg::ParamsBulkEdited(typed("q=1")));
         let _ = handle(&mut state, RequestMsg::Undo);
         let tab = state.tabs.active_tab();
-        let shown = |bulk: &Option<iced::widget::text_editor::Content>| bulk.as_ref().map(|c| c.text().trim().to_owned());
+        let shown = |bulk: &Option<iced::widget::text_editor::Content>| {
+            bulk.as_ref().map(|c| c.text().trim().to_owned())
+        };
         assert_eq!(shown(&tab.headers_bulk).as_deref(), Some(""));
         assert_eq!(shown(&tab.params_bulk).as_deref(), Some(""));
         let _ = handle(&mut state, RequestMsg::HeadersBulkToggle);
         let _ = handle(&mut state, RequestMsg::ParamsBulkToggle);
         let tab = state.tabs.active_tab();
-        assert!(tab.headers.is_empty() && tab.params.is_empty(), "{:?} {:?}", tab.headers, tab.params);
+        assert!(
+            tab.headers.is_empty() && tab.params.is_empty(),
+            "{:?} {:?}",
+            tab.headers,
+            tab.params
+        );
 
         let _ = handle(&mut state, RequestMsg::HeadersBulkToggle);
         let _ = handle(&mut state, RequestMsg::HeadersBulkEdited(typed("X-B: 2")));
@@ -1845,8 +2073,14 @@ mod undo_tests {
     #[test]
     fn coalesces_a_run_in_one_field() {
         let mut tab = RequestTabState::new();
-        record_undo(&mut tab, &RequestMsg::HeaderValueChanged("h".into(), "a".into()));
-        record_undo(&mut tab, &RequestMsg::HeaderValueChanged("h".into(), "ab".into()));
+        record_undo(
+            &mut tab,
+            &RequestMsg::HeaderValueChanged("h".into(), "a".into()),
+        );
+        record_undo(
+            &mut tab,
+            &RequestMsg::HeaderValueChanged("h".into(), "ab".into()),
+        );
         assert_eq!(tab.undo.len(), 1, "same field keystrokes collapse");
 
         record_undo(&mut tab, &RequestMsg::UrlChanged("x".into()));
@@ -1943,7 +2177,11 @@ async fn parse_off_thread(
 ) -> RequestMsg {
     let cmd_len = cmd.len();
     match tokio::task::spawn_blocking(move || parse(&cmd)).await {
-        Ok(parsed) => RequestMsg::ImportCommandParsed { tab_id, parsed, cmd_len },
+        Ok(parsed) => RequestMsg::ImportCommandParsed {
+            tab_id,
+            parsed,
+            cmd_len,
+        },
         Err(e) => RequestMsg::ImportCommandFailed(e.to_string()),
     }
 }
@@ -1968,29 +2206,39 @@ fn import_pasted_text(state: &mut AppState, text: String) -> Task<Message> {
 /// Read a file for upload. Uploads live in the request itself (and so in
 /// autosave and history), so oversized files are refused before being read.
 async fn read_upload(path: &Path) -> Result<PickedFile, String> {
-    let name = path
-        .file_name()
-        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let bytes = crate::services::files::read_capped(path, IMPORT_FILE_LIMIT)
         .await
         .map_err(|e| e.describe(&name, IMPORT_FILE_LIMIT))?;
-    Ok(PickedFile { name, base64: base64::engine::general_purpose::STANDARD.encode(bytes) })
+    Ok(PickedFile {
+        name,
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
 }
 
 /// One read per file a command attaches, each landing through
 /// `FormFieldFilePicked`.
 fn read_uploads(tab_id: &str, uploads: Vec<PendingUpload>) -> Task<Message> {
-    Task::batch(uploads.into_iter().map(|PendingUpload { field_id, written, path }| {
-        let tab_id = tab_id.to_owned();
-        Task::perform(async move { read_upload(&path).await }, move |file| {
-            Message::Request(RequestMsg::FormFieldFilePicked {
-                tab_id,
-                field_id,
-                pasted_path: Some(written),
-                file,
+    Task::batch(uploads.into_iter().map(
+        |PendingUpload {
+             field_id,
+             written,
+             path,
+         }| {
+            let tab_id = tab_id.to_owned();
+            Task::perform(async move { read_upload(&path).await }, move |file| {
+                Message::Request(RequestMsg::FormFieldFilePicked {
+                    tab_id,
+                    field_id,
+                    pasted_path: Some(written),
+                    file,
+                })
             })
-        })
-    }))
+        },
+    ))
 }
 
 /// Land a file read for form field `field_id`. A file a pasted command named
@@ -2002,13 +2250,27 @@ fn attach_upload(
     pasted_path: Option<String>,
     file: Result<PickedFile, String>,
 ) {
-    let Some(tab) = state.tabs.get_mut(tab_id) else { return };
+    let Some(tab) = state.tabs.get_mut(tab_id) else {
+        return;
+    };
     let (owner, file_name, file_data, mime_type) = if field_id == BINARY_BODY_FIELD {
         let body = &mut tab.binary_file;
-        ("Body".to_owned(), &mut body.file_name, &mut body.file_data, &mut body.mime_type)
+        (
+            "Body".to_owned(),
+            &mut body.file_name,
+            &mut body.file_data,
+            &mut body.mime_type,
+        )
     } else {
-        let Some(field) = tab.form_fields.iter_mut().find(|f| f.id == field_id) else { return };
-        (format!("Field {}", field.key), &mut field.file_name, &mut field.file_data, &mut field.mime_type)
+        let Some(field) = tab.form_fields.iter_mut().find(|f| f.id == field_id) else {
+            return;
+        };
+        (
+            format!("Field {}", field.key),
+            &mut field.file_name,
+            &mut field.file_data,
+            &mut field.mime_type,
+        )
     };
     let note = match (file, pasted_path) {
         (Ok(file), None) => {
@@ -2148,9 +2410,15 @@ fn apply_parsed_command(
 
     let has_body = body.is_some();
     if let Some(body) = body {
-        let is_json = content_type.as_deref().is_some_and(|ct| ct.contains("json"))
+        let is_json = content_type
+            .as_deref()
+            .is_some_and(|ct| ct.contains("json"))
             || rustman_core::text::is_json_document(&body);
-        let (body_type, syntax) = if is_json { (BodyType::Json, "json") } else { (BodyType::Text, "txt") };
+        let (body_type, syntax) = if is_json {
+            (BodyType::Json, "json")
+        } else {
+            (BodyType::Text, "txt")
+        };
         tab.body_type = body_type;
         tab.body_editor = make_code_editor(&body, syntax);
     }
@@ -2169,7 +2437,9 @@ fn apply_parsed_command(
     let has_binary = binary_file.is_some();
     if let Some(written) = binary_file {
         let path = expand_home(&written);
-        let name = path.file_name().map_or_else(|| written.clone(), |n| n.to_string_lossy().into_owned());
+        let name = path
+            .file_name()
+            .map_or_else(|| written.clone(), |n| n.to_string_lossy().into_owned());
         tab.body_type = BodyType::Binary;
         tab.binary_file = crate::domain::request::BinaryFile {
             mime_type: guess_mime(&name),
@@ -2177,9 +2447,15 @@ fn apply_parsed_command(
             file_data: None,
         };
         if path.is_absolute() {
-            uploads.push(PendingUpload { field_id: BINARY_BODY_FIELD.to_owned(), written, path });
+            uploads.push(PendingUpload {
+                field_id: BINARY_BODY_FIELD.to_owned(),
+                written,
+                path,
+            });
         } else {
-            notes.push(format!("Body: {written} is a relative path; pick the file again."));
+            notes.push(format!(
+                "Body: {written} is a relative path; pick the file again."
+            ));
         }
     }
 
@@ -2263,10 +2539,15 @@ fn detect_auth(value: &str) -> Option<DetectedAuth> {
         return Some(DetectedAuth::Bearer(credentials.to_owned()));
     }
     if scheme.eq_ignore_ascii_case("basic") {
-        let decoded = base64::engine::general_purpose::STANDARD.decode(credentials).ok()?;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(credentials)
+            .ok()?;
         let decoded = String::from_utf8(decoded).ok()?;
         let (user, pass) = decoded.split_once(':').unwrap_or((&decoded, ""));
-        return Some(DetectedAuth::Basic { user: user.to_owned(), pass: pass.to_owned() });
+        return Some(DetectedAuth::Basic {
+            user: user.to_owned(),
+            pass: pass.to_owned(),
+        });
     }
     None
 }
@@ -2307,7 +2588,11 @@ fn form_field_from_command(
     }
     field.file_name = Some(name);
     if path.is_absolute() {
-        uploads.push(PendingUpload { field_id: field.id.clone(), written: f.value, path });
+        uploads.push(PendingUpload {
+            field_id: field.id.clone(),
+            written: f.value,
+            path,
+        });
     } else {
         notes.push(format!(
             "Field {}: {} is a relative path; pick the file again.",
@@ -2388,7 +2673,11 @@ mod close_tab_tests {
         assert_eq!(ids(&state), before[..2]);
         assert_eq!(state.tabs.active_tab().id, before[0]);
         let _ = handle(&mut state, RequestMsg::ConfirmCloseTab);
-        assert_eq!(ids(&state), before[..2], "a second confirm has nothing to close");
+        assert_eq!(
+            ids(&state),
+            before[..2],
+            "a second confirm has nothing to close"
+        );
     }
 
     #[test]
@@ -2400,7 +2689,11 @@ mod close_tab_tests {
         tab.body_editor = crate::state::tabs::make_code_editor("{\"a\": 1}", "json");
         let _ = handle(&mut state, RequestMsg::CommentToggle);
         let tab = state.tabs.active_tab();
-        assert_eq!(tab.body_editor.content(), "{\"a\": 1}", "focus is in the URL bar, not the body");
+        assert_eq!(
+            tab.body_editor.content(),
+            "{\"a\": 1}",
+            "focus is in the URL bar, not the body"
+        );
         assert!(!tab.modified);
     }
 
@@ -2420,15 +2713,25 @@ mod close_tab_tests {
         let dir = TempDir::new("close-others");
         let (mut state, before) = three_tabs(&dir);
         state.tabs.tabs[1].modified = true;
-        let _ = handle(&mut state, RequestMsg::CloseOtherTabs(Some(before[0].clone())));
+        let _ = handle(
+            &mut state,
+            RequestMsg::CloseOtherTabs(Some(before[0].clone())),
+        );
         assert_eq!(ids(&state), before, "unsaved tabs wait for the answer");
         assert_eq!(state.close_confirm_tabs, before[1..]);
         let _ = handle(&mut state, RequestMsg::CancelCloseTab);
         assert_eq!(ids(&state), before);
 
         state.tabs.tabs[1].modified = false;
-        let _ = handle(&mut state, RequestMsg::CloseOtherTabs(Some(before[0].clone())));
-        assert_eq!(ids(&state), [before[0].clone(), before[2].clone()], "the clean tab closed at once");
+        let _ = handle(
+            &mut state,
+            RequestMsg::CloseOtherTabs(Some(before[0].clone())),
+        );
+        assert_eq!(
+            ids(&state),
+            [before[0].clone(), before[2].clone()],
+            "the clean tab closed at once"
+        );
         let _ = handle(&mut state, RequestMsg::ConfirmCloseTab);
         assert_eq!(ids(&state), before[..1]);
         assert_eq!(state.tabs.active_tab().id, before[0]);
@@ -2498,10 +2801,14 @@ mod format_race_tests {
     fn typing_after_format_drops_the_formatted_body() {
         let dir = TempDir::new("format-race");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().body_editor = crate::state::tabs::make_code_editor("{\"a\":1}", "json");
+        state.tabs.active_tab_mut().body_editor =
+            crate::state::tabs::make_code_editor("{\"a\":1}", "json");
         let tab_id = state.tabs.active_tab().id.clone();
         let _ = handle(&mut state, RequestMsg::FormatBody);
-        let _ = handle(&mut state, RequestMsg::BodyEdited(iced_code_editor::Message::Paste("x".to_owned())));
+        let _ = handle(
+            &mut state,
+            RequestMsg::BodyEdited(iced_code_editor::Message::Paste("x".to_owned())),
+        );
         let typed = state.tabs.active_tab().body_editor.content();
         let formatted = AppMsg::Formatted {
             generation: 1,
@@ -2510,7 +2817,11 @@ mod format_race_tests {
             text: "{\n  \"a\": 1\n}".to_owned(),
         };
         let _ = crate::app::update::update(&mut state, Message::App(formatted));
-        assert_eq!(state.tabs.active_tab().body_editor.content(), typed, "the edit wins");
+        assert_eq!(
+            state.tabs.active_tab().body_editor.content(),
+            typed,
+            "the edit wins"
+        );
     }
 
     /// A command pasted, or an import undone, while Format runs replaces the
@@ -2529,17 +2840,29 @@ mod format_race_tests {
                 text: "{\n  \"old\": 1\n}".to_owned(),
             })
         };
-        state.tabs.active_tab_mut().body_editor = crate::state::tabs::make_code_editor("{\"old\":1}", "json");
+        state.tabs.active_tab_mut().body_editor =
+            crate::state::tabs::make_code_editor("{\"old\":1}", "json");
 
         let _ = handle(&mut state, RequestMsg::FormatBody);
-        let _ = handle(&mut state, RequestMsg::ImportCurl("curl https://x.io -d '{\"new\":2}'".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::ImportCurl("curl https://x.io -d '{\"new\":2}'".into()),
+        );
         let _ = crate::app::update::update(&mut state, formatted(1));
-        assert_eq!(state.tabs.active_tab().body_editor.content(), "{\"new\":2}", "an import");
+        assert_eq!(
+            state.tabs.active_tab().body_editor.content(),
+            "{\"new\":2}",
+            "an import"
+        );
 
         let _ = handle(&mut state, RequestMsg::FormatBody);
         let _ = handle(&mut state, RequestMsg::Undo);
         let _ = crate::app::update::update(&mut state, formatted(3));
-        assert_eq!(state.tabs.active_tab().body_editor.content(), "{\"old\":1}", "an undo");
+        assert_eq!(
+            state.tabs.active_tab().body_editor.content(),
+            "{\"old\":1}",
+            "an undo"
+        );
     }
 }
 
@@ -2573,9 +2896,18 @@ mod stale_row_tests {
             let _ = handle(&mut state, msg);
         }
         let tab = state.tabs.active_tab();
-        assert_eq!((tab.headers.len(), tab.params.len()), (1, 1), "the double remove took one row each");
-        let untouched = |r: &crate::domain::request::KeyValue| r.enabled && r.key.is_empty() && r.value.is_empty();
-        assert!(untouched(&tab.headers[0]) && untouched(&tab.params[0]), "the next row was left alone");
+        assert_eq!(
+            (tab.headers.len(), tab.params.len()),
+            (1, 1),
+            "the double remove took one row each"
+        );
+        let untouched = |r: &crate::domain::request::KeyValue| {
+            r.enabled && r.key.is_empty() && r.value.is_empty()
+        };
+        assert!(
+            untouched(&tab.headers[0]) && untouched(&tab.params[0]),
+            "the next row was left alone"
+        );
     }
 }
 
@@ -2612,8 +2944,22 @@ mod append_tests {
     fn typing_into_the_placeholder_builds_one_row_and_follows_it() {
         let dir = TempDir::new("kv-append");
         let mut state = crate::app::scratch_state(dir.path().to_path_buf());
-        type_into_placeholder(&mut state, "abc", RequestMsg::ParamAppended, RequestMsg::ParamKeyChanged, |t| &t.params, KvField::Key);
-        type_into_placeholder(&mut state, "xyz", RequestMsg::HeaderAppended, RequestMsg::HeaderValueChanged, |t| &t.headers, KvField::Value);
+        type_into_placeholder(
+            &mut state,
+            "abc",
+            RequestMsg::ParamAppended,
+            RequestMsg::ParamKeyChanged,
+            |t| &t.params,
+            KvField::Key,
+        );
+        type_into_placeholder(
+            &mut state,
+            "xyz",
+            RequestMsg::HeaderAppended,
+            RequestMsg::HeaderValueChanged,
+            |t| &t.headers,
+            KvField::Value,
+        );
         let tab = state.tabs.active_tab();
         assert_eq!(tab.params.len(), 1);
         assert_eq!(tab.params[0].key, "abc");
@@ -2638,10 +2984,14 @@ mod completion_tests {
         state.environments = vec![AppEnvironment {
             id: "env".into(),
             name: "env".into(),
-            variables: [("base_url", "https://a.test"), ("token", "t"), ("tenant", "acme")]
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
+            variables: [
+                ("base_url", "https://a.test"),
+                ("token", "t"),
+                ("tenant", "acme"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect(),
             is_active: true,
             ..Default::default()
         }];
@@ -2658,8 +3008,16 @@ mod completion_tests {
     fn typing_an_open_placeholder_in_the_url_offers_names_and_picking_one_closes_it() {
         let (_dir, mut state) = app();
         type_in_url(&mut state, "{{BA");
-        let completion = state.tabs.active_tab().completion.clone().expect("an open placeholder");
-        assert_eq!((completion.field, completion.typed.as_str()), (CompletionField::Url, "BA"));
+        let completion = state
+            .tabs
+            .active_tab()
+            .completion
+            .clone()
+            .expect("an open placeholder");
+        assert_eq!(
+            (completion.field, completion.typed.as_str()),
+            (CompletionField::Url, "BA")
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
 
         let _ = handle(&mut state, RequestMsg::CompletionChosen("base_url".into()));
@@ -2668,7 +3026,11 @@ mod completion_tests {
         assert!(tab.completion.is_none());
 
         type_in_url(&mut state, "/x");
-        assert_eq!(state.tabs.active_tab().url, "{{base_url}}/x", "the cursor sits after the closing braces");
+        assert_eq!(
+            state.tabs.active_tab().url,
+            "{{base_url}}/x",
+            "the cursor sits after the closing braces"
+        );
         assert!(state.tabs.active_tab().completion.is_none());
     }
 
@@ -2676,24 +3038,49 @@ mod completion_tests {
     fn param_and_header_values_complete_at_their_end() {
         let (_dir, mut state) = app();
         let tab = state.tabs.active_tab_mut();
-        tab.headers = vec![KeyValue { id: "h".into(), key: "Authorization".into(), ..KeyValue::new_empty() }];
-        tab.params = vec![KeyValue { id: "p".into(), key: "org".into(), ..KeyValue::new_empty() }];
+        tab.headers = vec![KeyValue {
+            id: "h".into(),
+            key: "Authorization".into(),
+            ..KeyValue::new_empty()
+        }];
+        tab.params = vec![KeyValue {
+            id: "p".into(),
+            key: "org".into(),
+            ..KeyValue::new_empty()
+        }];
 
-        let _ = handle(&mut state, RequestMsg::HeaderValueChanged("h".into(), "Bearer {{to".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::HeaderValueChanged("h".into(), "Bearer {{to".into()),
+        );
         let _ = handle(&mut state, RequestMsg::CompletionChosen("token".into()));
         assert_eq!(state.tabs.active_tab().headers[0].value, "Bearer {{token}}");
         assert!(state.tabs.active_tab().completion.is_none());
 
-        let _ = handle(&mut state, RequestMsg::ParamValueChanged("p".into(), "{{ten".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::ParamValueChanged("p".into(), "{{ten".into()),
+        );
         let _ = handle(&mut state, RequestMsg::CompletionChosen("tenant".into()));
         assert_eq!(state.tabs.active_tab().params[0].value, "{{tenant}}");
-        assert!(state.tabs.active_tab().url.contains("org={{tenant}}"), "{}", state.tabs.active_tab().url);
+        assert!(
+            state.tabs.active_tab().url.contains("org={{tenant}}"),
+            "{}",
+            state.tabs.active_tab().url
+        );
 
-        let _ = handle(&mut state, RequestMsg::ParamValueChanged("p".into(), "{{x".into()));
+        let _ = handle(
+            &mut state,
+            RequestMsg::ParamValueChanged("p".into(), "{{x".into()),
+        );
         let _ = handle(&mut state, RequestMsg::CompletionDismissed);
         assert!(state.tabs.active_tab().completion.is_none());
         let _ = handle(&mut state, RequestMsg::CompletionChosen("token".into()));
-        assert_eq!(state.tabs.active_tab().params[0].value, "{{x", "nothing to complete once dismissed");
+        assert_eq!(
+            state.tabs.active_tab().params[0].value,
+            "{{x",
+            "nothing to complete once dismissed"
+        );
     }
 }
 

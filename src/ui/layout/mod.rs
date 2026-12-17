@@ -7,9 +7,9 @@ use crate::{
     app::AppState,
     message::{LayoutMsg, Message, RequestMsg, RequestTab, SidebarMsg, SidebarPanel, WindowMsg},
     ui::{
+        components::{hairline, vhairline},
         icons, request, response, sidebar,
         styles::tip_at,
-        components::{hairline, vhairline},
         theme::{HAIRLINE, ICON_LG, Palette, RADIUS_SM, RAIL_WIDTH, REQUEST_PANE, Tokens},
         widgets::panel_splitter::{Orientation, pane_extent, panel_splitter},
     },
@@ -23,9 +23,9 @@ mod title_bar;
 
 pub(crate) use tab_bar::{reveal_active_tab, sync_strip_labels};
 
-use style::{canvas_style, icon_btn_style, sidebar_style};
 use crate::ui::widgets::animated_width::animated_width;
 use crate::ui::widgets::motion::{Entrance, motion};
+use style::{canvas_style, icon_btn_style, sidebar_style};
 
 fn variant_key<T>(value: &T) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -39,16 +39,24 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     let custom_frame = !state.window_prefs.system_title_bar;
     // A press anywhere also closes an open collection row menu; the nested
     // control's own message is published after this one and wins.
-    let body: Element<Message> =
-        mouse_area(row![crate::ui::widgets::typing_scope::typing_scope(left_panel(state)), main_area(state, t)].height(Length::Fill))
-            .on_press(Message::Sidebar(SidebarMsg::ContextMenuClosed))
-            .on_right_press(Message::Sidebar(SidebarMsg::ContextMenuClosed))
-            .into();
+    let body: Element<Message> = mouse_area(
+        row![
+            crate::ui::widgets::typing_scope::typing_scope(left_panel(state)),
+            main_area(state, t)
+        ]
+        .height(Length::Fill),
+    )
+    .on_press(Message::Sidebar(SidebarMsg::ContextMenuClosed))
+    .on_right_press(Message::Sidebar(SidebarMsg::ContextMenuClosed))
+    .into();
     let mut frame = column![];
     if custom_frame {
         frame = frame.push(title_bar::view(state, t));
     }
-    frame = frame.push(body).push(hairline(t)).push(status_bar::status_bar(state, t));
+    frame = frame
+        .push(body)
+        .push(hairline(t))
+        .push(status_bar::status_bar(state, t));
     let root = crate::ui::widgets::resize_frame::resize_frame(
         frame,
         custom_frame && !state.chrome.maximized,
@@ -87,6 +95,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::import_dialog(state)
     } else if state.runner.is_some() {
         crate::ui::runner::view(state)
+    } else if state.find.is_some() {
+        crate::ui::find::view(state)
     } else if state.load.is_some() {
         crate::ui::load::view(state)
     } else if state.settings_page.is_some() {
@@ -105,7 +115,9 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
     let rail = row![icon_rail(state), vhairline(t)];
     if state.sidebar.collapsed {
         let panel = container(rail).style(sidebar_style).height(Length::Fill);
-        return row![animated_width(panel, RAIL_WIDTH, true)].height(Length::Fill).into();
+        return row![animated_width(panel, RAIL_WIDTH, true)]
+            .height(Length::Fill)
+            .into();
     }
     let panel_content: Element<Message> = match state.sidebar.panel {
         SidebarPanel::Collections => sidebar::collections::view(state),
@@ -113,18 +125,34 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
         SidebarPanel::Environments => sidebar::environments::view(state),
         SidebarPanel::Git => sidebar::git::view(state),
     };
-    let panel_content = motion(panel_content, Entrance::reveal(t.sidebar), variant_key(&state.sidebar.panel));
+    let panel_content = motion(
+        panel_content,
+        Entrance::reveal(t.sidebar),
+        variant_key(&state.sidebar.panel),
+    );
     let content_width = state.sidebar_width.clamp(160.0, 600.0);
     let panel = container(
-        row![rail, container(panel_content).width(content_width).height(Length::Fill)].height(Length::Fill),
+        row![
+            rail,
+            container(panel_content)
+                .width(content_width)
+                .height(Length::Fill)
+        ]
+        .height(Length::Fill),
     )
     .style(sidebar_style)
     .height(Length::Fill);
     row![
         animated_width(panel, RAIL_WIDTH + content_width, false),
-        crate::ui::widgets::sidebar_splitter::sidebar_splitter(t, RAIL_WIDTH + content_width, |w| {
-            Message::Layout(crate::message::LayoutMsg::SidebarWidthChanged(w - RAIL_WIDTH))
-        }),
+        crate::ui::widgets::sidebar_splitter::sidebar_splitter(
+            t,
+            RAIL_WIDTH + content_width,
+            |w| {
+                Message::Layout(crate::message::LayoutMsg::SidebarWidthChanged(
+                    w - RAIL_WIDTH,
+                ))
+            }
+        ),
     ]
     .height(Length::Fill)
     .into()
@@ -145,7 +173,12 @@ fn icon_rail(state: &AppState) -> Element<'_, Message> {
     let mut top_col = column![].spacing(crate::ui::theme::SPACE_XS);
     for (panel, icon, label) in top_icons {
         let active = state.sidebar.panel == panel;
-        top_col = top_col.push(icon_btn(icon(), Message::Sidebar(SidebarMsg::PanelSelected(panel)), active, label));
+        top_col = top_col.push(icon_btn(
+            icon(),
+            Message::Sidebar(SidebarMsg::PanelSelected(panel)),
+            active,
+            label,
+        ));
     }
 
     let settings_active = state.settings_page.is_some();
@@ -157,7 +190,9 @@ fn icon_rail(state: &AppState) -> Element<'_, Message> {
             collapse_toggle_btn(collapsed),
             icon_btn(
                 icons::settings(),
-                Message::Settings(crate::message::SettingsMsg::PageSelected(crate::ui::settings::Page::General)),
+                Message::Settings(crate::message::SettingsMsg::PageSelected(
+                    crate::ui::settings::Page::General
+                )),
                 settings_active,
                 "Settings"
             ),
@@ -282,25 +317,34 @@ fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     // top of it: Ctrl+Tab must not switch tabs behind an open dialog.
     let modal_open = state.modal_open();
 
-    container(crate::ui::widgets::key_guard::key_guard(
-        if state.tabs.shows_start() {
-            column![tab_bar::multi_tab_bar(state, !custom_frame(state), t), crate::ui::start::view(t)]
+    container(
+        crate::ui::widgets::key_guard::key_guard(
+            if state.tabs.shows_start() {
+                column![
+                    tab_bar::multi_tab_bar(state, !custom_frame(state), t),
+                    crate::ui::start::view(t)
+                ]
+            } else {
+                column![
+                    tab_bar::multi_tab_bar(state, !custom_frame(state), t),
+                    url_bar,
+                    panes(state, t)
+                ]
+            }
+            .spacing(0)
+            .height(Length::Fill),
+            !editors_focused,
+            Message::Request(RequestMsg::Undo),
+            Message::Request(RequestMsg::Redo),
+            Message::Request(RequestMsg::Send),
+        )
+        .enabled(!modal_open)
+        .shortcuts((!modal_open).then_some(if active_tab.is_loading {
+            loading_shortcuts as _
         } else {
-            column![tab_bar::multi_tab_bar(state, !custom_frame(state), t), url_bar, panes(state, t)]
-        }
-        .spacing(0)
-        .height(Length::Fill),
-        !editors_focused,
-        Message::Request(RequestMsg::Undo),
-        Message::Request(RequestMsg::Redo),
-        Message::Request(RequestMsg::Send),
+            app_shortcuts as _
+        })),
     )
-    .enabled(!modal_open)
-    .shortcuts((!modal_open).then_some(if active_tab.is_loading {
-        loading_shortcuts as _
-    } else {
-        app_shortcuts as _
-    })))
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
@@ -309,9 +353,12 @@ fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
 /// Shortcuts every API client has that the global key listener lacks:
 /// Ctrl+L focuses the URL (browser muscle memory), Ctrl+K opens the palette
 /// (Postman/Insomnia/Bruno all use it), Ctrl+Tab / Ctrl+PageDown cycle tabs.
-fn app_shortcuts(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
-    use iced::keyboard::{Key, key::Named};
+fn app_shortcuts(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
     use crate::message::{AppMsg, PaletteMsg};
+    use iced::keyboard::{Key, key::Named};
     if !modifiers.command() || modifiers.alt() {
         return None;
     }
@@ -358,9 +405,19 @@ fn panes<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     let prefs = state.window_prefs;
     iced::widget::responsive(move |size| {
         let (total, default, saved, orientation) = if side_by_side {
-            (size.width, REQUEST_PANE.width, prefs.request_width, Orientation::SideBySide)
+            (
+                size.width,
+                REQUEST_PANE.width,
+                prefs.request_width,
+                Orientation::SideBySide,
+            )
         } else {
-            (size.height, REQUEST_PANE.height, prefs.request_height, Orientation::Stacked)
+            (
+                size.height,
+                REQUEST_PANE.height,
+                prefs.request_height,
+                Orientation::Stacked,
+            )
         };
         let extent = pane_extent(saved, default, total);
         let request = container(request_pane(state, t)).style(canvas_style);
@@ -369,13 +426,25 @@ fn panes<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
             .width(Length::Fill)
             .height(Length::Fill);
         let split: Element<Message> = if side_by_side {
-            row![request.width(extent - HAIRLINE).height(Length::Fill), vhairline(t), response].into()
+            row![
+                request.width(extent - HAIRLINE).height(Length::Fill),
+                vhairline(t),
+                response
+            ]
+            .into()
         } else {
-            column![request.height(extent - HAIRLINE).width(Length::Fill), hairline(t), response].into()
+            column![
+                request.height(extent - HAIRLINE).width(Length::Fill),
+                hairline(t),
+                response
+            ]
+            .into()
         };
         iced::widget::stack![
             split,
-            panel_splitter(t, extent, orientation, |px| Message::Layout(LayoutMsg::RequestPaneResized(px))),
+            panel_splitter(t, extent, orientation, |px| Message::Layout(
+                LayoutMsg::RequestPaneResized(px)
+            )),
         ]
         .into()
     })
@@ -399,8 +468,14 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
     let tab = state.tabs.active_tab();
     let content: Element<Message> = match tab.active_request_tab {
         RequestTab::Params => request::params::view(tab, vars(state, t), t),
-        RequestTab::Settings => request::settings::view(tab, u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX), t),
-        RequestTab::Headers => request::headers::view(tab, state.chrome.open_menu, vars(state, t), t),
+        RequestTab::Settings => request::settings::view(
+            tab,
+            u64::try_from(state.request_timeout().as_millis()).unwrap_or(u64::MAX),
+            t,
+        ),
+        RequestTab::Headers => {
+            request::headers::view(tab, state.chrome.open_menu, vars(state, t), t)
+        }
         RequestTab::Body => column![
             request::tabs::body_toolbar(tab, t, state.chrome.open_menu),
             request::body::view(tab, &vars(state, t)),
@@ -417,7 +492,11 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
     if state.git.changed_upstream.contains(&tab.id) {
         pane = pane.push(request::upstream::view(&tab.id, t));
     }
-    let content = motion(content, Entrance::reveal(t.canvas), variant_key(&tab.active_request_tab));
+    let content = motion(
+        content,
+        Entrance::reveal(t.canvas),
+        variant_key(&tab.active_request_tab),
+    );
     pane.push(request::tabs::view(tab, t))
         .push(content)
         .height(Length::Fill)
@@ -425,10 +504,15 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
 }
 
 /// While a request runs, a bare Escape cancels it.
-fn loading_shortcuts(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
+fn loading_shortcuts(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
     use iced::keyboard::{Key, key::Named};
     match key.as_ref() {
-        Key::Named(Named::Escape) if modifiers.is_empty() => Some(Message::Request(RequestMsg::Abort)),
+        Key::Named(Named::Escape) if modifiers.is_empty() => {
+            Some(Message::Request(RequestMsg::Abort))
+        }
         _ => app_shortcuts(key, modifiers),
     }
 }
@@ -488,9 +572,15 @@ mod shortcut_tests {
     #[test]
     fn ctrl_tab_cycles_forward_and_shift_reverses() {
         let fwd = app_shortcuts(&Key::Named(Named::Tab), cmd());
-        assert!(matches!(fwd, Some(Message::App(crate::message::AppMsg::CycleTab(1)))));
+        assert!(matches!(
+            fwd,
+            Some(Message::App(crate::message::AppMsg::CycleTab(1)))
+        ));
         let back = app_shortcuts(&Key::Named(Named::Tab), cmd() | Modifiers::SHIFT);
-        assert!(matches!(back, Some(Message::App(crate::message::AppMsg::CycleTab(-1)))));
+        assert!(matches!(
+            back,
+            Some(Message::App(crate::message::AppMsg::CycleTab(-1)))
+        ));
     }
 
     #[test]

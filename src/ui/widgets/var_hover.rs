@@ -5,9 +5,13 @@ use std::time::Duration;
 
 use iced::advanced::text::{self, Paragraph as _, Renderer as _, Span};
 use iced::advanced::widget::{Operation, Tree, tree};
-use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::advanced::{
+    Clipboard, Layout, Renderer as _, Shell, Widget, layout, mouse, overlay, renderer,
+};
 use iced::time::Instant;
-use iced::{Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Vector, keyboard, window};
+use iced::{
+    Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Size, Vector, keyboard, window,
+};
 
 use crate::ui::components::menu::{Align, place};
 
@@ -136,15 +140,23 @@ pub(crate) fn segments(value: &str) -> Vec<(&str, Option<String>)> {
 
 impl State {
     fn shape(&mut self, field: &FieldText<'_>, font: Font) -> &Shaped {
-        let stale = self
-            .shaped
-            .as_ref()
-            .is_none_or(|s| s.text != field.value || s.size != field.size || s.font != font || s.colors != field.colors);
+        let stale = self.shaped.as_ref().is_none_or(|s| {
+            s.text != field.value
+                || s.size != field.size
+                || s.font != font
+                || s.colors != field.colors
+        });
         if stale {
             let parts = segments(field.value);
             let shown: Vec<String> = parts
                 .iter()
-                .map(|(part, _)| if field.masked { MASK.to_string().repeat(part.chars().count()) } else { (*part).to_owned() })
+                .map(|(part, _)| {
+                    if field.masked {
+                        MASK.to_string().repeat(part.chars().count())
+                    } else {
+                        (*part).to_owned()
+                    }
+                })
                 .collect();
             let spans: Vec<Span<'_, (), Font>> = shown
                 .iter()
@@ -183,26 +195,46 @@ impl State {
         self.shaped.as_ref().expect("shaped above")
     }
 
-    fn hit(&mut self, field: &FieldText<'_>, font: Font, bounds: Rectangle, at: Point) -> Option<(usize, String)> {
+    fn hit(
+        &mut self,
+        field: &FieldText<'_>,
+        font: Font,
+        bounds: Rectangle,
+        at: Point,
+    ) -> Option<(usize, String)> {
         let shaped = self.shape(field, font);
         if field.scrolls && shaped.paragraph.min_width() > bounds.width - 2.0 * field.pad_x {
             return None;
         }
-        let local = Point::new(at.x - bounds.x - field.pad_x, shaped.paragraph.min_height() / 2.0);
+        let local = Point::new(
+            at.x - bounds.x - field.pad_x,
+            shaped.paragraph.min_height() / 2.0,
+        );
         let index = shaped.paragraph.hit_span(local)?;
         let name = shaped.names.get(index)?.clone()?;
         Some((index, name))
     }
 
     fn wants_overdraw(&self, field: &FieldText<'_>, bounds: Rectangle) -> bool {
-        let Some(shaped) = self.shaped.as_ref().filter(|s| s.text == field.value && s.colors.is_some()) else {
+        let Some(shaped) = self
+            .shaped
+            .as_ref()
+            .filter(|s| s.text == field.value && s.colors.is_some())
+        else {
             return false;
         };
-        let fits = !field.scrolls || shaped.paragraph.min_width() <= bounds.width - 2.0 * field.pad_x;
+        let fits =
+            !field.scrolls || shaped.paragraph.min_width() <= bounds.width - 2.0 * field.pad_x;
         fits && shaped.names.iter().any(Option::is_some)
     }
 
-    fn anchor(&mut self, field: &FieldText<'_>, font: Font, bounds: Rectangle, name: &str) -> Rectangle {
+    fn anchor(
+        &mut self,
+        field: &FieldText<'_>,
+        font: Font,
+        bounds: Rectangle,
+        name: &str,
+    ) -> Rectangle {
         let remembered = self.anchor_span;
         let shaped = self.shape(field, font);
         let index = remembered
@@ -259,8 +291,16 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         self.content.as_widget().size_hint()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        let node = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let node = self
+            .content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
         if let (Some(_), Some(overdraw)) = (&self.field.colors, &self.field.overdraw) {
             let font = self.font(renderer);
             let state = tree.state.downcast_mut::<State>();
@@ -270,7 +310,13 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         node
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -303,19 +349,26 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         let font = self.font(renderer);
         let state = tree.state.downcast_mut::<State>();
         let now = match event {
-            Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => {
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+            | Event::Keyboard(keyboard::Event::KeyPressed { .. }) => {
                 state.suppressed = true;
                 return;
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => Instant::now(),
-            Event::Window(window::Event::RedrawRequested(now)) if state.since.is_some() && !state.shown => *now,
+            Event::Window(window::Event::RedrawRequested(now))
+                if state.since.is_some() && !state.shown =>
+            {
+                *now
+            }
             _ => return,
         };
         let bounds = layout.bounds();
-        let hit = cursor.position_over(bounds).and_then(|at| match &self.locator {
-            Some(locator) => (locator.hit)(Point::new(at.x - bounds.x, at.y - bounds.y)),
-            None => state.hit(&self.field, font, bounds, at),
-        });
+        let hit = cursor
+            .position_over(bounds)
+            .and_then(|at| match &self.locator {
+                Some(locator) => (locator.hit)(Point::new(at.x - bounds.x, at.y - bounds.y)),
+                None => state.hit(&self.field, font, bounds, at),
+            });
         match hit {
             None => {
                 state.hovered = None;
@@ -355,9 +408,13 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.content
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn draw(
@@ -370,11 +427,26 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.content
-            .as_widget()
-            .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
-        if self.field.overdraw.as_ref().is_some_and(|overdraw| overdraw.get())
-            && let Some(shaped) = tree.state.downcast_ref::<State>().shaped.as_ref().filter(|s| s.text == self.field.value)
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        if self
+            .field
+            .overdraw
+            .as_ref()
+            .is_some_and(|overdraw| overdraw.get())
+            && let Some(shaped) = tree
+                .state
+                .downcast_ref::<State>()
+                .shaped
+                .as_ref()
+                .filter(|s| s.text == self.field.value)
         {
             let bounds = layout.bounds();
             let top = bounds.y + (bounds.height - shaped.paragraph.min_height()) / 2.0;
@@ -394,13 +466,18 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
         let font = self.font(renderer);
-        let Tree { state, children, .. } = tree;
+        let Tree {
+            state, children, ..
+        } = tree;
         let state = state.downcast_mut::<State>();
         let (content_tree, rest) = children.split_first_mut()?;
-        let inner = self
-            .content
-            .as_widget_mut()
-            .overlay(content_tree, layout, renderer, viewport, translation);
+        let inner = self.content.as_widget_mut().overlay(
+            content_tree,
+            layout,
+            renderer,
+            viewport,
+            translation,
+        );
         let card = match (self.card.as_mut(), rest.first_mut()) {
             (Some(card), Some(card_tree)) => {
                 let bounds = layout.bounds() + translation;
@@ -408,7 +485,11 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for VarHover<'_, M> {
                     Some(locator) => state
                         .anchor_span
                         .and_then(|key| (locator.anchor)(key, card.name))
-                        .map_or(bounds, |rect| Rectangle { x: bounds.x + rect.x, y: bounds.y + rect.y, ..rect }),
+                        .map_or(bounds, |rect| Rectangle {
+                            x: bounds.x + rect.x,
+                            y: bounds.y + rect.y,
+                            ..rect
+                        }),
                     None => state.anchor(&self.field, font, bounds, card.name),
                 };
                 Some(overlay::Element::new(Box::new(CardOverlay {
@@ -442,7 +523,10 @@ struct CardOverlay<'a, 'b, M> {
 impl<M: Clone> overlay::Overlay<M, iced::Theme, iced::Renderer> for CardOverlay<'_, '_, M> {
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
         let limits = layout::Limits::new(Size::ZERO, bounds);
-        let node = self.panel.as_widget_mut().layout(self.tree, renderer, &limits);
+        let node = self
+            .panel
+            .as_widget_mut()
+            .layout(self.tree, renderer, &limits);
         let at = place(self.anchor, node.size(), Align::Start, bounds);
         node.move_to(at)
     }
@@ -461,8 +545,15 @@ impl<M: Clone> overlay::Overlay<M, iced::Theme, iced::Renderer> for CardOverlay<
             .draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
     }
 
-    fn operate(&mut self, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
-        self.panel.as_widget_mut().operate(self.tree, layout, renderer, operation);
+    fn operate(
+        &mut self,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.panel
+            .as_widget_mut()
+            .operate(self.tree, layout, renderer, operation);
     }
 
     fn update(
@@ -475,9 +566,9 @@ impl<M: Clone> overlay::Overlay<M, iced::Theme, iced::Renderer> for CardOverlay<
         shell: &mut Shell<'_, M>,
     ) {
         let bounds = layout.bounds();
-        self.panel
-            .as_widget_mut()
-            .update(self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds);
+        self.panel.as_widget_mut().update(
+            self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
+        );
         let inside = cursor.is_over(bounds) || cursor.is_over(self.anchor);
         let now = match event {
             Event::Mouse(mouse::Event::ButtonPressed(_)) if !inside => {
@@ -493,7 +584,9 @@ impl<M: Clone> overlay::Overlay<M, iced::Theme, iced::Renderer> for CardOverlay<
                 return;
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => Instant::now(),
-            Event::Window(window::Event::RedrawRequested(now)) if self.state.left_at.is_some() => *now,
+            Event::Window(window::Event::RedrawRequested(now)) if self.state.left_at.is_some() => {
+                *now
+            }
             _ => return,
         };
         if inside || self.pinned {
@@ -510,7 +603,12 @@ impl<M: Clone> overlay::Overlay<M, iced::Theme, iced::Renderer> for CardOverlay<
         }
     }
 
-    fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &iced::Renderer) -> mouse::Interaction {
+    fn mouse_interaction(
+        &self,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
         let bounds = layout.bounds();
         self.panel
             .as_widget()
@@ -560,7 +658,11 @@ impl VariableColors {
     }
 
     pub fn color_of(&self, name: &str) -> Color {
-        if self.is_known(name) { self.known } else { self.unknown }
+        if self.is_known(name) {
+            self.known
+        } else {
+            self.unknown
+        }
     }
 }
 
@@ -575,7 +677,10 @@ impl text::Highlighter for VariableHighlighter {
     type Iterator<'a> = std::vec::IntoIter<(std::ops::Range<usize>, iced::Color)>;
 
     fn new(settings: &Self::Settings) -> Self {
-        Self { colors: settings.clone(), line: 0 }
+        Self {
+            colors: settings.clone(),
+            line: 0,
+        }
     }
 
     fn update(&mut self, new_settings: &Self::Settings) {
@@ -604,8 +709,14 @@ impl text::Highlighter for VariableHighlighter {
     }
 }
 
-pub fn variable_format(color: &iced::Color, _theme: &iced::Theme) -> text::highlighter::Format<Font> {
-    text::highlighter::Format { color: Some(*color), font: None }
+pub fn variable_format(
+    color: &iced::Color,
+    _theme: &iced::Theme,
+) -> text::highlighter::Format<Font> {
+    text::highlighter::Format {
+        color: Some(*color),
+        font: None,
+    }
 }
 
 #[cfg(test)]
@@ -615,10 +726,16 @@ mod tests {
     #[test]
     fn segments_split_text_around_each_variable() {
         let parts = segments("{{base}}/users/{{ id }}?x=1");
-        let seen: Vec<(&str, Option<&str>)> = parts.iter().map(|(t, n)| (*t, n.as_deref())).collect();
+        let seen: Vec<(&str, Option<&str>)> =
+            parts.iter().map(|(t, n)| (*t, n.as_deref())).collect();
         assert_eq!(
             seen,
-            [("{{base}}", Some("base")), ("/users/", None), ("{{ id }}", Some("id")), ("?x=1", None)]
+            [
+                ("{{base}}", Some("base")),
+                ("/users/", None),
+                ("{{ id }}", Some("id")),
+                ("?x=1", None)
+            ]
         );
         assert!(segments("").is_empty());
         assert_eq!(segments("plain").len(), 1);
@@ -626,23 +743,52 @@ mod tests {
 
     #[test]
     fn the_pointer_finds_the_variable_under_it_and_not_past_the_text() {
-        let field = FieldText { value: "{{base}}/users", font: None, size: 14.0, pad_x: 10.0, scrolls: true, masked: false, text_color: Color::BLACK, overdraw: None, colors: None };
+        let field = FieldText {
+            value: "{{base}}/users",
+            font: None,
+            size: 14.0,
+            pad_x: 10.0,
+            scrolls: true,
+            masked: false,
+            text_color: Color::BLACK,
+            overdraw: None,
+            colors: None,
+        };
         let mut state = State::default();
         let bounds = Rectangle::new(Point::new(100.0, 20.0), Size::new(400.0, 28.0));
         let at = |x: f32| Point::new(bounds.x + field.pad_x + x, bounds.y + 14.0);
-        assert_eq!(state.hit(&field, Font::MONOSPACE, bounds, at(4.0)), Some((0, "base".to_owned())));
+        assert_eq!(
+            state.hit(&field, Font::MONOSPACE, bounds, at(4.0)),
+            Some((0, "base".to_owned()))
+        );
         let width = state.shaped.as_ref().unwrap().paragraph.min_width();
-        assert_eq!(state.hit(&field, Font::MONOSPACE, bounds, at(width - 2.0)), None, "plain text");
-        assert_eq!(state.hit(&field, Font::MONOSPACE, bounds, at(width + 40.0)), None, "past the end");
+        assert_eq!(
+            state.hit(&field, Font::MONOSPACE, bounds, at(width - 2.0)),
+            None,
+            "plain text"
+        );
+        assert_eq!(
+            state.hit(&field, Font::MONOSPACE, bounds, at(width + 40.0)),
+            None,
+            "past the end"
+        );
         let anchor = state.anchor(&field, Font::MONOSPACE, bounds, "base");
         assert!(anchor.x >= bounds.x + field.pad_x && anchor.width > 0.0 && anchor.width < width);
         let narrow = Rectangle::new(bounds.position(), Size::new(30.0, 28.0));
-        assert_eq!(state.hit(&field, Font::MONOSPACE, narrow, at(4.0)), None, "a scrolled field is skipped");
+        assert_eq!(
+            state.hit(&field, Font::MONOSPACE, narrow, at(4.0)),
+            None,
+            "a scrolled field is skipped"
+        );
     }
 
     #[test]
     fn a_field_draws_its_own_text_only_with_colours_a_variable_and_room() {
-        let colors = Rc::new(VariableColors { defined: HashSet::new(), known: Color::BLACK, unknown: Color::WHITE });
+        let colors = Rc::new(VariableColors {
+            defined: HashSet::new(),
+            known: Color::BLACK,
+            unknown: Color::WHITE,
+        });
         let field = |value: &'static str| FieldText {
             value,
             font: None,
@@ -657,38 +803,72 @@ mod tests {
         let bounds = Rectangle::new(Point::new(5.0, 20.0), Size::new(400.0, 28.0));
         let mut state = State::default();
         let with_variable = field("a {{x}} b");
-        assert!(!state.wants_overdraw(&with_variable, bounds), "not shaped yet");
+        assert!(
+            !state.wants_overdraw(&with_variable, bounds),
+            "not shaped yet"
+        );
         state.shape(&with_variable, Font::MONOSPACE);
         assert!(state.wants_overdraw(&with_variable, bounds));
         let narrow = Rectangle::new(bounds.position(), Size::new(30.0, 28.0));
-        assert!(!state.wants_overdraw(&with_variable, narrow), "scrolled text stays with the input");
+        assert!(
+            !state.wants_overdraw(&with_variable, narrow),
+            "scrolled text stays with the input"
+        );
         let plain = field("no variable");
         state.shape(&plain, Font::MONOSPACE);
         assert!(!state.wants_overdraw(&plain, bounds));
-        let uncoloured = FieldText { colors: None, ..field("{{x}}") };
+        let uncoloured = FieldText {
+            colors: None,
+            ..field("{{x}}")
+        };
         state.shape(&uncoloured, Font::MONOSPACE);
         assert!(!state.wants_overdraw(&uncoloured, bounds));
     }
 
     #[test]
     fn a_masked_field_is_hit_tested_on_its_dots() {
-        let field = FieldText { value: "{{pw}}", font: None, size: 14.0, pad_x: 10.0, scrolls: true, masked: true, text_color: Color::BLACK, overdraw: None, colors: None };
+        let field = FieldText {
+            value: "{{pw}}",
+            font: None,
+            size: 14.0,
+            pad_x: 10.0,
+            scrolls: true,
+            masked: true,
+            text_color: Color::BLACK,
+            overdraw: None,
+            colors: None,
+        };
         let mut state = State::default();
         let bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(400.0, 28.0));
-        assert_eq!(state.hit(&field, Font::DEFAULT, bounds, Point::new(12.0, 14.0)), Some((0, "pw".to_owned())));
+        assert_eq!(
+            state.hit(&field, Font::DEFAULT, bounds, Point::new(12.0, 14.0)),
+            Some((0, "pw".to_owned()))
+        );
         let width = state.shaped.as_ref().unwrap().paragraph.min_width();
-        let plain = FieldText { masked: false, ..field.clone() };
+        let plain = FieldText {
+            masked: false,
+            ..field.clone()
+        };
         let mut plain_state = State::default();
         plain_state.hit(&plain, Font::DEFAULT, bounds, Point::new(12.0, 14.0));
-        assert_ne!(width, plain_state.shaped.as_ref().unwrap().paragraph.min_width());
+        assert_ne!(
+            width,
+            plain_state.shaped.as_ref().unwrap().paragraph.min_width()
+        );
     }
 
     #[test]
     fn the_highlighter_marks_defined_and_undefined_variables() {
         use iced::advanced::text::Highlighter as _;
         let (known, unknown) = (iced::Color::BLACK, iced::Color::WHITE);
-        let mut highlighter = VariableHighlighter::new(&VariableColors { defined: HashSet::from(["base".to_owned()]), known, unknown });
-        let marks: Vec<_> = highlighter.highlight_line("{{base}}/{{missing}}/{{$guid}}").collect();
+        let mut highlighter = VariableHighlighter::new(&VariableColors {
+            defined: HashSet::from(["base".to_owned()]),
+            known,
+            unknown,
+        });
+        let marks: Vec<_> = highlighter
+            .highlight_line("{{base}}/{{missing}}/{{$guid}}")
+            .collect();
         assert_eq!(marks, [(0..8, known), (9..20, unknown), (21..30, known)]);
         assert_eq!(highlighter.current_line(), 1);
     }

@@ -42,7 +42,11 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
     .into()
 }
 
-fn script_section_header<'a>(title: &'a str, hint: &'a str, with_help: bool) -> Element<'a, Message> {
+fn script_section_header<'a>(
+    title: &'a str,
+    hint: &'a str,
+    with_help: bool,
+) -> Element<'a, Message> {
     let mut header = row![
         text(title).size(11).color(Palette::text_muted()),
         Space::new().width(Length::Fill),
@@ -50,17 +54,15 @@ fn script_section_header<'a>(title: &'a str, hint: &'a str, with_help: bool) -> 
     ];
     if with_help {
         header = header.push(
-            button(Palette::tokens(), "Help", Variant::Ghost, Size::Compact).on_press(Message::Sidebar(
-                SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(HelpOrigin::RequestTab)),
-            )),
+            button(Palette::tokens(), "Help", Variant::Ghost, Size::Compact).on_press(
+                Message::Sidebar(SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(
+                    HelpOrigin::RequestTab,
+                ))),
+            ),
         );
     }
-    container(
-        header
-        .align_y(iced::Alignment::Center)
-        .padding([4, 10]),
-    )
-    .style(styles::section_header)
-    .width(Length::Fill)
-    .into()
+    container(header.align_y(iced::Alignment::Center).padding([4, 10]))
+        .style(styles::section_header)
+        .width(Length::Fill)
+        .into()
 }

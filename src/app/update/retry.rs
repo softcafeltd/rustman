@@ -25,7 +25,8 @@ fn apply(setting: &mut Retry, edit: RetryEdit) {
         RetryEdit::Enabled(_) => {}
         RetryEdit::Count(text) => {
             if let Some(count) = digits(&text) {
-                setting.count = u8::try_from(count.min(u64::from(MAX_RETRIES))).unwrap_or(MAX_RETRIES);
+                setting.count =
+                    u8::try_from(count.min(u64::from(MAX_RETRIES))).unwrap_or(MAX_RETRIES);
             }
         }
         RetryEdit::DelayMs(text) => {
@@ -35,7 +36,11 @@ fn apply(setting: &mut Retry, edit: RetryEdit) {
             }
         }
         RetryEdit::Exponential(on) => {
-            setting.backoff = if on { Backoff::Exponential } else { Backoff::Fixed };
+            setting.backoff = if on {
+                Backoff::Exponential
+            } else {
+                Backoff::Fixed
+            };
         }
         RetryEdit::Network(on) => setting.on.network = on,
         RetryEdit::ServerErrors(on) => setting.on.status_5xx = on,
@@ -49,7 +54,10 @@ fn digits(text: &str) -> Option<u64> {
     if !text.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    Some(text.parse().unwrap_or(if text.is_empty() { 0 } else { u64::MAX }))
+    Some(
+        text.parse()
+            .unwrap_or(if text.is_empty() { 0 } else { u64::MAX }),
+    )
 }
 
 #[cfg(test)]
@@ -89,7 +97,10 @@ mod tests {
         assert!(!edit(&mut retry, RetryEdit::Count("x".into())));
         assert!(edit(&mut retry, RetryEdit::DelayMs("1500".into())));
         assert_eq!(retry.unwrap().delay_ms, 1500);
-        assert!(edit(&mut retry, RetryEdit::DelayMs("99999999999999999999999".into())));
+        assert!(edit(
+            &mut retry,
+            RetryEdit::DelayMs("99999999999999999999999".into())
+        ));
         assert_eq!(retry.unwrap().delay_ms, 60_000);
         assert!(edit(&mut retry, RetryEdit::DelayMs(String::new())));
         assert_eq!(retry.unwrap().delay_ms, 0);

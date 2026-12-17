@@ -114,8 +114,14 @@ fn apply_specs(
     collection_ids: &[String],
     notes: &mut Vec<String>,
 ) {
-    for spec in specs.into_iter().filter(|s| collection_ids.contains(&s.collection_id)) {
-        if state.spec_of(&spec.collection_id).is_some_and(|own| own.source == spec.source) {
+    for spec in specs
+        .into_iter()
+        .filter(|s| collection_ids.contains(&s.collection_id))
+    {
+        if state
+            .spec_of(&spec.collection_id)
+            .is_some_and(|own| own.source == spec.source)
+        {
             continue;
         }
         let name = format!("{}.{}", spec.collection_id, spec.extension);
@@ -170,14 +176,21 @@ fn split_claimed(
 /// doesn't carry.
 fn apply(state: &mut AppState, mut collections: Vec<ImportedCollection>) {
     for incoming in &mut collections {
-        let local_requests = state.requests.get(&incoming.collection.id).map_or(&[][..], |r| r.as_slice());
+        let local_requests = state
+            .requests
+            .get(&incoming.collection.id)
+            .map_or(&[][..], |r| r.as_slice());
         let local_variables = state
             .collections
             .iter()
             .find(|c| c.id == incoming.collection.id)
             .map_or(&[][..], |c| c.variables.as_slice());
         vcs::keep_local_secrets(incoming, local_requests, local_variables);
-        if let Some(local) = state.collections.iter().find(|c| c.id == incoming.collection.id) {
+        if let Some(local) = state
+            .collections
+            .iter()
+            .find(|c| c.id == incoming.collection.id)
+        {
             vcs::keep_local_auth(incoming, &local.auth, &state.groups);
         }
     }

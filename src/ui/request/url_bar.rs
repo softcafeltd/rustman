@@ -10,17 +10,19 @@ use crate::domain::request::HttpMethod;
 use crate::message::{AppMsg, MenuId, Message, RequestMsg, SidebarMsg, SidebarPanel};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::button::{Size, Variant, button};
+use crate::ui::components::hover_box::focus_box;
 use crate::ui::components::icon_button::{IconSize, icon_button_toggled};
 use crate::ui::components::menu::{self, Align, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
-use crate::ui::components::hover_box::focus_box;
 use crate::ui::components::{Surface, field, status_dot, tooltip};
 use crate::ui::icons;
 use crate::ui::request::var_card::Vars;
-use crate::ui::widgets::var_hover::{FieldText, VariableColors, VariableHighlighter, variable_format};
 use crate::ui::theme::{
-    CONTROL_XL, FOCUS_RING, HAIRLINE, MONO, RADIUS_PILL, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD, TEXT_SM,
-    Tokens,
+    CONTROL_XL, FOCUS_RING, HAIRLINE, MONO, RADIUS_PILL, SPACE_LG, SPACE_MD, SPACE_XS,
+    TEXT_CAPTION, TEXT_MD, TEXT_SM, Tokens,
+};
+use crate::ui::widgets::var_hover::{
+    FieldText, VariableColors, VariableHighlighter, variable_format,
 };
 
 /// Widget id of the URL editor, for Ctrl+L focus.
@@ -52,14 +54,26 @@ pub fn view<'a>(
         .spacing(SPACE_MD)
         .align_y(Alignment::Center)
         .padding([SPACE_MD, SPACE_LG]);
-    bar = bar.push(if ws { ws_action(tab, t) } else { send_or_cancel(tab, t) });
+    bar = bar.push(if ws {
+        ws_action(tab, t)
+    } else {
+        send_or_cancel(tab, t)
+    });
     if !ws {
         bar = bar.push(actions_menu(open_menu == Some(MenuId::UrlActions), t));
     }
     // The environment chip sits a step further out than the other controls.
     bar = bar.push(
-        container(env_menu(env, environments, open_menu == Some(MenuId::Environment), t))
-            .padding(Padding { left: SPACE_MD, ..Padding::ZERO }),
+        container(env_menu(
+            env,
+            environments,
+            open_menu == Some(MenuId::Environment),
+            t,
+        ))
+        .padding(Padding {
+            left: SPACE_MD,
+            ..Padding::ZERO
+        }),
     );
     let mut outer = column![in_flight(bar, tab, t)];
     if let Some(preview) = expanded_url(tab, preview_env, ws, t) {
@@ -74,7 +88,11 @@ pub fn view<'a>(
     outer.into()
 }
 
-fn in_flight<'a>(bar: iced::widget::Row<'a, Message>, tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+fn in_flight<'a>(
+    bar: iced::widget::Row<'a, Message>,
+    tab: &'a RequestTabState,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
     let Some(sent) = tab.sent.as_ref().filter(|_| tab.is_loading) else {
         return bar.into();
     };
@@ -95,11 +113,12 @@ fn url_field<'a>(
     vars: Vars<'a>,
     t: &'a Tokens,
 ) -> Element<'a, Message> {
-    let defined: std::collections::HashSet<String> = rustman_core::template::variable_spans(&tab.url)
-        .into_iter()
-        .map(|(_, name)| name)
-        .filter(|name| env.is_some_and(|env| env.variables.contains_key(name)))
-        .collect();
+    let defined: std::collections::HashSet<String> =
+        rustman_core::template::variable_spans(&tab.url)
+            .into_iter()
+            .map(|(_, name)| name)
+            .filter(|name| env.is_some_and(|env| env.variables.contains_key(name)))
+            .collect();
     let editor = text_editor(&tab.url_editor)
         .id(URL_EDITOR_ID)
         .placeholder("Enter a URL, or paste a cURL command")
@@ -134,9 +153,12 @@ fn url_field<'a>(
         },
     );
     let field = container(
-        row![lead, container(editor).center_y(Length::Fill).width(Length::Fill)]
-            .align_y(Alignment::Center)
-            .height(Length::Fill),
+        row![
+            lead,
+            container(editor).center_y(Length::Fill).width(Length::Fill)
+        ]
+        .align_y(Alignment::Center)
+        .height(Length::Fill),
     )
     .height(CONTROL_XL)
     .width(Length::Fill);
@@ -173,7 +195,11 @@ fn method_menu<'a>(tab: &'a RequestTabState, open: bool, t: &'a Tokens) -> Eleme
     let (fg, bg) = status_dot::pill_colors(t.surface, t.method_color(tab.method.as_str()));
     let trigger = iced::widget::button(
         row![
-            status_dot::badge(text(tab.method.as_str()).font(MONO).size(TEXT_SM).color(fg), bg, SPACE_MD - 2.0),
+            status_dot::badge(
+                text(tab.method.as_str()).font(MONO).size(TEXT_SM).color(fg),
+                bg,
+                SPACE_MD - 2.0
+            ),
             Space::new().width(Length::Fill),
             icons::chevron_down().size(TEXT_SM).color(t.text_muted),
         ]
@@ -191,13 +217,22 @@ fn method_menu<'a>(tab: &'a RequestTabState, open: bool, t: &'a Tokens) -> Eleme
     .style(move |_, status| method_trigger_style(t, status, open));
     let panel = open.then(|| menu::panel(t, method_entries(tab, t), METHOD_WIDTH + SPACE_LG * 4.0));
     row![
-        menu::popover(trigger, panel, Align::Start, Message::App(AppMsg::MenuDismissed)),
+        menu::popover(
+            trigger,
+            panel,
+            Align::Start,
+            Message::App(AppMsg::MenuDismissed)
+        ),
         crate::ui::components::vsep(t, CONTROL_XL - 2.0),
     ]
     .into()
 }
 
-fn method_trigger_style(t: &Tokens, status: iced::widget::button::Status, open: bool) -> iced::widget::button::Style {
+fn method_trigger_style(
+    t: &Tokens,
+    status: iced::widget::button::Status,
+    open: bool,
+) -> iced::widget::button::Style {
     use iced::widget::button::Status;
     let lit = open || matches!(status, Status::Hovered | Status::Pressed);
     iced::widget::button::Style {
@@ -214,10 +249,13 @@ fn method_entries<'a>(tab: &RequestTabState, t: &'a Tokens) -> Vec<Entry<'a, Mes
     HttpMethod::all()
         .iter()
         .map(|m| {
-            Item::new(m.as_str(), Message::Request(RequestMsg::MethodChanged(m.clone())))
-                .styled(t.on_raised.methods.for_method(m.as_str()), MONO)
-                .checked(&tab.method == m)
-                .into()
+            Item::new(
+                m.as_str(),
+                Message::Request(RequestMsg::MethodChanged(m.clone())),
+            )
+            .styled(t.on_raised.methods.for_method(m.as_str()), MONO)
+            .checked(&tab.method == m)
+            .into()
         })
         .collect()
 }
@@ -235,13 +273,12 @@ fn ws_badge(t: &Tokens) -> Element<'_, Message> {
 
 fn send_or_cancel<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
     let hero = |label, variant| {
-        crate::ui::components::button::fixed(t, label, variant, Size::Hero, Size::Hero.min_width()).style(
-            move |_, status| {
+        crate::ui::components::button::fixed(t, label, variant, Size::Hero, Size::Hero.min_width())
+            .style(move |_, status| {
                 let mut style = crate::ui::components::button::style(t, variant, status);
                 style.border.radius = RADIUS_PILL.into();
                 style
-            },
-        )
+            })
     };
     if tab.is_loading {
         return tooltip(
@@ -254,7 +291,8 @@ fn send_or_cancel<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Me
     let ready = !tab.url.trim().is_empty();
     tooltip(
         t,
-        hero("Send", Variant::Primary).on_press_maybe(ready.then_some(Message::Request(RequestMsg::Send))),
+        hero("Send", Variant::Primary)
+            .on_press_maybe(ready.then_some(Message::Request(RequestMsg::Send))),
         "Send",
         Some(shortcut("Enter")),
     )
@@ -262,7 +300,11 @@ fn send_or_cancel<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Me
 
 fn ws_action<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
     let (label, variant, msg) = if tab.ws.connected {
-        ("Disconnect", Variant::Secondary, Some(RequestMsg::WsDisconnect))
+        (
+            "Disconnect",
+            Variant::Secondary,
+            Some(RequestMsg::WsDisconnect),
+        )
     } else if tab.ws.connecting {
         ("Connecting…", Variant::Primary, None)
     } else {
@@ -283,24 +325,35 @@ fn actions_menu(open: bool, t: &Tokens) -> Element<'_, Message> {
                 Item::new("Save as…", Message::Request(RequestMsg::SaveRequestAs))
                     .icon(icons::copy())
                     .into(),
-                Item::new("Import cURL / HTTPie…", Message::Request(RequestMsg::OpenImportDialog))
-                    .icon(icons::import())
-                    .shortcut(shortcut("I"))
-                    .into(),
+                Item::new(
+                    "Import cURL / HTTPie…",
+                    Message::Request(RequestMsg::OpenImportDialog),
+                )
+                .icon(icons::import())
+                .shortcut(shortcut("I"))
+                .into(),
                 Item::new("Copy as cURL", Message::Request(RequestMsg::ExportCurl))
                     .icon(icons::curl())
                     .shortcut(shortcut("E"))
                     .into(),
-                Item::new("Generate code…", Message::Request(RequestMsg::OpenCodeDialog))
-                    .icon(icons::braces())
-                    .into(),
+                Item::new(
+                    "Generate code…",
+                    Message::Request(RequestMsg::OpenCodeDialog),
+                )
+                .icon(icons::braces())
+                .into(),
             ],
             MENU_WIDTH,
         )
     });
     tooltip(
         t,
-        menu::popover(trigger, panel, Align::End, Message::App(AppMsg::MenuDismissed)),
+        menu::popover(
+            trigger,
+            panel,
+            Align::End,
+            Message::App(AppMsg::MenuDismissed),
+        ),
         "Import cURL, copy as cURL",
         None,
     )
@@ -337,13 +390,22 @@ fn env_menu<'a>(
     let panel = open.then(|| menu::panel(t, env_entries(env, environments), MENU_WIDTH));
     tooltip(
         t,
-        menu::popover(trigger, panel, Align::End, Message::App(AppMsg::MenuDismissed)),
+        menu::popover(
+            trigger,
+            panel,
+            Align::End,
+            Message::App(AppMsg::MenuDismissed),
+        ),
         "Environment",
         None,
     )
 }
 
-fn env_chip_style(t: &Tokens, status: iced::widget::button::Status, open: bool) -> iced::widget::button::Style {
+fn env_chip_style(
+    t: &Tokens,
+    status: iced::widget::button::Status,
+    open: bool,
+) -> iced::widget::button::Style {
     use iced::widget::button::Status;
     let lit = open || matches!(status, Status::Hovered | Status::Pressed);
     iced::widget::button::Style {
@@ -358,7 +420,10 @@ fn env_chip_style(t: &Tokens, status: iced::widget::button::Status, open: bool) 
     }
 }
 
-fn env_entries<'a>(active: Option<&AppEnvironment>, environments: &'a [AppEnvironment]) -> Vec<Entry<'a, Message>> {
+fn env_entries<'a>(
+    active: Option<&AppEnvironment>,
+    environments: &'a [AppEnvironment],
+) -> Vec<Entry<'a, Message>> {
     let select = |id: &str| Message::Sidebar(SidebarMsg::EnvironmentSelected(id.to_owned()));
     let mut entries: Vec<Entry<'a, Message>> = environments
         .iter()
@@ -368,17 +433,26 @@ fn env_entries<'a>(active: Option<&AppEnvironment>, environments: &'a [AppEnviro
                 .into()
         })
         .collect();
-    entries.push(Item::new("No environment", select("")).checked(active.is_none()).into());
+    entries.push(
+        Item::new("No environment", select(""))
+            .checked(active.is_none())
+            .into(),
+    );
     entries.push(Entry::Separator);
     entries.push(
-        Item::new("Manage environments…", Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Environments)))
-            .icon(icons::environments())
-            .into(),
+        Item::new(
+            "Manage environments…",
+            Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Environments)),
+        )
+        .icon(icons::environments())
+        .into(),
     );
     entries.push(
         Item::new(
             "Global variables…",
-            Message::Sidebar(SidebarMsg::VariablesDialog(crate::message::VariablesDialogMsg::GlobalsOpened)),
+            Message::Sidebar(SidebarMsg::VariablesDialog(
+                crate::message::VariablesDialogMsg::GlobalsOpened,
+            )),
         )
         .icon(icons::braces())
         .into(),
@@ -399,7 +473,10 @@ fn expanded_url<'a>(
     }
     let mut url = rustman_core::template::resolve_url(&tab.url, env);
     if url.len() > PREVIEW_MAX_BYTES {
-        url = format!("{}…", rustman_core::text::head_capped(&url, PREVIEW_MAX_BYTES));
+        url = format!(
+            "{}…",
+            rustman_core::text::head_capped(&url, PREVIEW_MAX_BYTES)
+        );
     }
     Some(
         container(text(url).size(TEXT_CAPTION).font(MONO).color(t.text_muted))
@@ -414,7 +491,10 @@ fn expanded_url<'a>(
 
 /// `{{names}}` in the URL, params, path variables and headers that nothing
 /// in scope defines, which would be sent as written.
-pub(crate) fn unresolved_in_tab(tab: &RequestTabState, env: Option<&AppEnvironment>) -> Vec<String> {
+pub(crate) fn unresolved_in_tab(
+    tab: &RequestTabState,
+    env: Option<&AppEnvironment>,
+) -> Vec<String> {
     let rows = tab
         .params
         .iter()
@@ -422,7 +502,12 @@ pub(crate) fn unresolved_in_tab(tab: &RequestTabState, env: Option<&AppEnvironme
         .filter(|row| row.enabled && !row.key.is_empty());
     let texts = std::iter::once(tab.url.as_str())
         .chain(rows.flat_map(|row| [row.key.as_str(), row.value.as_str()]))
-        .chain(tab.path_variables.iter().filter(|v| v.enabled).map(|v| v.value.as_str()));
+        .chain(
+            tab.path_variables
+                .iter()
+                .filter(|v| v.enabled)
+                .map(|v| v.value.as_str()),
+        );
     let mut names: Vec<String> = Vec::new();
     for text in texts {
         for name in rustman_core::template::unresolved_names(text, env) {
@@ -439,9 +524,16 @@ const COMPLETIONS_SHOWN: usize = 8;
 
 /// Names in scope that finish the `{{` being typed, as buttons under the
 /// URL bar.
-fn completion_strip<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: &'a Tokens) -> Option<Element<'a, Message>> {
+fn completion_strip<'a>(
+    tab: &RequestTabState,
+    env: Option<&AppEnvironment>,
+    t: &'a Tokens,
+) -> Option<Element<'a, Message>> {
     let completion = tab.completion.as_ref()?;
-    let in_scope = env.map(|env| env.variables.keys().map(String::as_str)).into_iter().flatten();
+    let in_scope = env
+        .map(|env| env.variables.keys().map(String::as_str))
+        .into_iter()
+        .flatten();
     let names = rustman_core::template::completions(
         &completion.typed,
         in_scope.chain(rustman_core::dynamic::DYNAMIC_NAMES.iter().copied()),
@@ -455,13 +547,24 @@ fn completion_strip<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: 
         .align_y(Alignment::Center);
     for name in names {
         strip = strip.push(
-            crate::ui::components::button::button(t, name.to_owned(), crate::ui::components::button::Variant::Ghost, crate::ui::components::button::Size::Compact)
-                .on_press(Message::Request(RequestMsg::CompletionChosen(name.to_owned()))),
+            crate::ui::components::button::button(
+                t,
+                name.to_owned(),
+                crate::ui::components::button::Variant::Ghost,
+                crate::ui::components::button::Size::Compact,
+            )
+            .on_press(Message::Request(RequestMsg::CompletionChosen(
+                name.to_owned(),
+            ))),
         );
     }
     strip = strip.push(
-        crate::ui::components::icon_button::icon_button(t, icons::close(), crate::ui::components::icon_button::IconSize::Small)
-            .on_press(Message::Request(RequestMsg::CompletionDismissed)),
+        crate::ui::components::icon_button::icon_button(
+            t,
+            icons::close(),
+            crate::ui::components::icon_button::IconSize::Small,
+        )
+        .on_press(Message::Request(RequestMsg::CompletionDismissed)),
     );
     Some(
         container(strip)
@@ -474,17 +577,27 @@ fn completion_strip<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: 
     )
 }
 
-fn unresolved_line<'a>(tab: &RequestTabState, env: Option<&AppEnvironment>, t: &'a Tokens) -> Option<Element<'a, Message>> {
+fn unresolved_line<'a>(
+    tab: &RequestTabState,
+    env: Option<&AppEnvironment>,
+    t: &'a Tokens,
+) -> Option<Element<'a, Message>> {
     let names = unresolved_in_tab(tab, env);
     if names.is_empty() {
         return None;
     }
-    let listed = names.iter().map(|n| format!("{{{{{n}}}}}")).collect::<Vec<_>>().join(", ");
+    let listed = names
+        .iter()
+        .map(|n| format!("{{{{{n}}}}}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     Some(
         container(
-            text(format!("Not defined, sent as written unless a script sets it: {listed}"))
-                .size(TEXT_CAPTION)
-                .color(t.status.warning),
+            text(format!(
+                "Not defined, sent as written unless a script sets it: {listed}"
+            ))
+            .size(TEXT_CAPTION)
+            .color(t.status.warning),
         )
         .padding(Padding {
             left: SPACE_LG + METHOD_WIDTH + SPACE_LG,

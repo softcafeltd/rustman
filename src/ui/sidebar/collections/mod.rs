@@ -17,12 +17,15 @@ use crate::app::AppState;
 use crate::message::{AppMsg, ImportMsg, MenuId, Message, SidebarMsg};
 use crate::ui::components::button::{self, Size, Variant, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button};
-use crate::ui::components::{field, hairline, menu::{self as menus, Align}, scroll, tooltip};
+use crate::ui::components::{
+    field, hairline,
+    menu::{self as menus, Align},
+    scroll, tooltip,
+};
 use crate::ui::icons;
 use crate::ui::theme::{
-    LINE_MD, LINE_SM, line,
-    HAIRLINE, ICON_SM, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TAB_STRIP_HEIGHT, TEXT_LG, TEXT_MD,
-    TEXT_SM, Tokens, UI_FONT_MEDIUM,
+    HAIRLINE, ICON_SM, LINE_MD, LINE_SM, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TAB_STRIP_HEIGHT,
+    TEXT_LG, TEXT_MD, TEXT_SM, Tokens, UI_FONT_MEDIUM, line,
 };
 
 use row::{Context, Drag};
@@ -32,9 +35,16 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     let body: Element<'_, Message> = if state.collections.is_empty() {
         empty_state(t)
     } else {
-        column![filter_field(state, t), tree(state, t)].height(Length::Fill).into()
+        column![filter_field(state, t), tree(state, t)]
+            .height(Length::Fill)
+            .into()
     };
-    super::undo::layer(state, column![header(state, t), hairline(t), body].height(Length::Fill).into())
+    super::undo::layer(
+        state,
+        column![header(state, t), hairline(t), body]
+            .height(Length::Fill)
+            .into(),
+    )
 }
 
 fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
@@ -54,14 +64,26 @@ fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
             ..Padding::ZERO
         })
         .style(move |_, status| {
-            let status = if open { iced::widget::button::Status::Pressed } else { status };
+            let status = if open {
+                iced::widget::button::Status::Pressed
+            } else {
+                status
+            };
             button::style(t, Variant::Secondary, status)
         });
     let panel = open.then(|| menu::new_menu(t));
-    let new = menus::popover(trigger, panel, Align::Start, Message::App(AppMsg::MenuDismissed));
+    let new = menus::popover(
+        trigger,
+        panel,
+        Align::Start,
+        Message::App(AppMsg::MenuDismissed),
+    );
     container(
         hrow![
-            text("Collections").size(TEXT_LG).font(UI_FONT_MEDIUM).color(t.text),
+            text("Collections")
+                .size(TEXT_LG)
+                .font(UI_FONT_MEDIUM)
+                .color(t.text),
             Space::new().width(Length::Fill),
             new,
         ]
@@ -87,7 +109,12 @@ fn filter_field<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Mess
     let mut line = hrow![input].spacing(SPACE_XS).align_y(Alignment::Center);
     if !state.sidebar.tree_filter.is_empty() {
         let clear = icon_button(t, icons::close(), IconSize::Small).on_press(filter(String::new()));
-        line = line.push(tooltip::tooltip(t, clear, "Clear the filter", Some("Esc".to_owned())));
+        line = line.push(tooltip::tooltip(
+            t,
+            clear,
+            "Clear the filter",
+            Some("Esc".to_owned()),
+        ));
     }
     container(line).padding([SPACE_XS, SPACE_MD]).into()
 }
@@ -96,24 +123,42 @@ fn tree<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let mut cache = state.sidebar.tree_cache.borrow_mut();
     let lines = cache.sync(state);
     if lines.is_empty() {
-        return container(text("No requests match the filter.").size(TEXT_SM).color(t.text_muted))
-            .padding([SPACE_MD, SPACE_LG])
-            .into();
+        return container(
+            text("No requests match the filter.")
+                .size(TEXT_SM)
+                .color(t.text_muted),
+        )
+        .padding([SPACE_MD, SPACE_LG])
+        .into();
     }
     let cx = Context {
         t,
         selected: selected_request(state),
         renaming: state.sidebar.renaming.as_ref(),
         menu: state.sidebar.context_menu.as_deref(),
-        drag: state.sidebar.drag.as_ref().and_then(|d| Drag::find(d, lines)),
+        drag: state
+            .sidebar
+            .drag
+            .as_ref()
+            .and_then(|d| Drag::find(d, lines)),
     };
-    let rows = lines.iter().enumerate().map(|(i, line)| row::view(&cx, i, line));
-    scroll::vertical(t, column(rows).padding([SPACE_XS, 0.0])).height(Length::Fill).into()
+    let rows = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| row::view(&cx, i, line));
+    scroll::vertical(t, column(rows).padding([SPACE_XS, 0.0]))
+        .height(Length::Fill)
+        .into()
 }
 
 /// The request open in the active tab: the tree highlights where you are.
 fn selected_request(state: &AppState) -> Option<&str> {
-    state.tabs.active_tab().saved_as.as_ref().map(|(_, id)| id.as_str())
+    state
+        .tabs
+        .active_tab()
+        .saved_as
+        .as_ref()
+        .map(|(_, id)| id.as_str())
 }
 
 fn empty_state(t: &'static Tokens) -> Element<'static, Message> {

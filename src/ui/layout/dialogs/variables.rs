@@ -2,8 +2,8 @@ use iced::widget::{Space, column};
 use iced::{Element, Length};
 
 use crate::app::AppState;
-use crate::message::{Message, SidebarMsg, VariablesDialogMsg};
 use crate::domain::variable::VariableKind;
+use crate::message::{Message, SidebarMsg, VariablesDialogMsg};
 use crate::ui::components::icon_button::{IconSize, icon_button_toggled};
 use crate::ui::components::kv_table::{Actions, Row, kv_table};
 use crate::ui::components::{scroll, tooltip};
@@ -42,7 +42,11 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
     let (heading, subtitle, explainer) = match &dialog.collection_id {
         Some(id) => (
             "Variables",
-            state.collections.iter().find(|c| &c.id == id).map_or("", |c| c.name.as_str()),
+            state
+                .collections
+                .iter()
+                .find(|c| &c.id == id)
+                .map_or("", |c| c.name.as_str()),
             EXPLAINER,
         ),
         None => ("Global variables", "Every collection", GLOBALS_EXPLAINER),
@@ -52,9 +56,14 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
         .iter()
         .map(|row| {
             let secret = row.kind == VariableKind::Secret;
-            let toggle = icon_button_toggled(t, icons::lock().size(TEXT_SM), IconSize::Small, secret)
-                .on_press(send(VariablesDialogMsg::KindToggled(row.id.clone())));
-            let label = if secret { "Secret: shown as dots, left out of shared files" } else { "Make this a secret" };
+            let toggle =
+                icon_button_toggled(t, icons::lock().size(TEXT_SM), IconSize::Small, secret)
+                    .on_press(send(VariablesDialogMsg::KindToggled(row.id.clone())));
+            let label = if secret {
+                "Secret: shown as dots, left out of shared files"
+            } else {
+                "Make this a secret"
+            };
             Row {
                 id: row.id.as_str(),
                 enabled: row.enabled,
@@ -71,14 +80,22 @@ pub(in crate::ui::layout) fn variables_dialog(state: &AppState) -> Element<'_, M
             }
         })
         .collect();
-    let table = panel(t, scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add variable", Some(HELP)))).height(TABLE_HEIGHT);
+    let table = panel(
+        t,
+        scroll::vertical(t, kv_table(t, rows, ACTIONS, "Add variable", Some(HELP))),
+    )
+    .height(TABLE_HEIGHT);
     Dialog {
         width: WIDE,
         title: title(t, heading),
         subtitle: Some(paragraph(t, subtitle)),
-        body: column![paragraph(t, explainer), Space::new().height(SPACE_LG), table]
-            .width(Length::Fill)
-            .into(),
+        body: column![
+            paragraph(t, explainer),
+            Space::new().height(SPACE_LG),
+            table
+        ]
+        .width(Length::Fill)
+        .into(),
         footer: vec![
             cancel(t, "Cancel", send(VariablesDialogMsg::Closed)),
             confirm(t, "Save", send(VariablesDialogMsg::Saved)),

@@ -13,14 +13,14 @@ use crate::ui::components::menu::{self, Align};
 use crate::ui::components::{button, field};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_SM, ICON_LG, ICON_SM, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR,
-    TEXT_CAPTION, TEXT_MD, Tokens,
+    CONTROL_SM, ICON_LG, ICON_SM, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR, TEXT_CAPTION,
+    TEXT_MD, Tokens,
 };
 use crate::ui::tree_label::{Face, Measured};
 
+use super::cache::Line;
 use super::drag_row::drag_row;
 use super::menu::row_menu;
-use super::cache::Line;
 use super::model::{Row, RowKind};
 
 /// The chevron box in front of collection and folder names.
@@ -37,7 +37,8 @@ pub static METHOD_COLUMN: LazyLock<f32> = LazyLock::new(|| {
         .iter()
         .map(|m| Measured::new(m.as_str(), TEXT_CAPTION, Face::Mono).width())
         .fold(0.0, f32::max);
-    ((widest + 2.0 * crate::ui::components::status_dot::BADGE_INLINE + SPACE_MD) / SPACE_XS).ceil() * SPACE_XS
+    ((widest + 2.0 * crate::ui::components::status_dot::BADGE_INLINE + SPACE_MD) / SPACE_XS).ceil()
+        * SPACE_XS
 });
 
 /// What the rows of one frame share.
@@ -62,7 +63,9 @@ impl<'a> Drag<'a> {
         if !drag.active {
             return None;
         }
-        let index = lines.iter().position(|l| l.row.id == drag.item && l.row.node_kind().is_some())?;
+        let index = lines
+            .iter()
+            .position(|l| l.row.id == drag.item && l.row.node_kind().is_some())?;
         let depth = lines[index].row.depth;
         let end = lines[index + 1..]
             .iter()
@@ -80,7 +83,10 @@ impl<'a> Drag<'a> {
 /// The row element for `line`, the `index`th visible row.
 pub fn view(cx: &Context<'_>, index: usize, line: &Line) -> Element<'static, Message> {
     let row = &line.row;
-    if let RowKind::Empty { parent_is_collection } = row.kind {
+    if let RowKind::Empty {
+        parent_is_collection,
+    } = row.kind
+    {
         return empty_row(cx.t, row.id.clone(), row.depth, parent_is_collection);
     }
     if cx.renaming.is_some_and(|r| r.target.id() == row.id) {
@@ -89,7 +95,8 @@ pub fn view(cx: &Context<'_>, index: usize, line: &Line) -> Element<'static, Mes
     let menu_open = cx.menu == Some(row.id.as_str());
     let panel = menu_open.then(|| row_menu(cx.t, row));
     let id = row.id.clone();
-    let selected = cx.selected == Some(row.id.as_str()) && matches!(row.kind, RowKind::Request { .. });
+    let selected =
+        cx.selected == Some(row.id.as_str()) && matches!(row.kind, RowKind::Request { .. });
     let base = draggable(cx, index, line, selected);
     let actions = actions_button(cx.t, id, menu_open);
     if cx.drag.is_some() {
@@ -99,10 +106,20 @@ pub fn view(cx: &Context<'_>, index: usize, line: &Line) -> Element<'static, Mes
         return hover(base, actions);
     }
     let anchored = stack![base, actions];
-    menu::popover(anchored, panel, Align::End, Message::Sidebar(SidebarMsg::ContextMenuClosed))
+    menu::popover(
+        anchored,
+        panel,
+        Align::End,
+        Message::Sidebar(SidebarMsg::ContextMenuClosed),
+    )
 }
 
-fn draggable(cx: &Context<'_>, index: usize, line: &Line, selected: bool) -> Element<'static, Message> {
+fn draggable(
+    cx: &Context<'_>,
+    index: usize,
+    line: &Line,
+    selected: bool,
+) -> Element<'static, Message> {
     let t = cx.t;
     let row = &line.row;
     let id = row.id.clone();
@@ -118,17 +135,23 @@ fn draggable(cx: &Context<'_>, index: usize, line: &Line, selected: bool) -> Ele
     };
     let indent = SPACE_MD + row.depth as f32 * INDENT;
     let padded = |indent: f32| {
-        container(body(t, line)).height(Length::Fill).align_y(Alignment::Center).padding(Padding {
-            left: indent,
-            right: ACTIONS,
-            ..Padding::ZERO
-        })
+        container(body(t, line))
+            .height(Length::Fill)
+            .align_y(Alignment::Center)
+            .padding(Padding {
+                left: indent,
+                right: ACTIONS,
+                ..Padding::ZERO
+            })
     };
     let inner: Element<'static, Message> = if selected {
-        let bar = container(Space::new().width(TAB_INDICATOR).height(Length::Fill)).style(move |_| container::Style {
-            background: Some(Background::Color(t.accent)),
-            ..Default::default()
-        });
+        let bar =
+            container(Space::new().width(TAB_INDICATOR).height(Length::Fill)).style(move |_| {
+                container::Style {
+                    background: Some(Background::Color(t.accent)),
+                    ..Default::default()
+                }
+            });
         row![bar, padded(indent - TAB_INDICATOR)].into()
     } else {
         padded(indent).into()
@@ -151,9 +174,13 @@ fn draggable(cx: &Context<'_>, index: usize, line: &Line, selected: bool) -> Ele
         .hover_background((!selected).then_some(t.hover), 0.0)
         .indicator_colors(t.accent, t.accent_soft);
     if let (Some(drag), Some(row_kind)) = (&cx.drag, row_kind) {
-        gesture = gesture
-            .dragging(true)
-            .indicator(drag.state.target.as_ref().filter(|d| d.id == id).map(|d| d.position));
+        gesture = gesture.dragging(true).indicator(
+            drag.state
+                .target
+                .as_ref()
+                .filter(|d| d.id == id)
+                .map(|d| d.position),
+        );
         if let Some((zones, after_allowed)) = drop_slots(drag, index, row_kind, open) {
             let hover_id = id.clone();
             gesture = gesture.drop_target(
@@ -174,8 +201,18 @@ fn draggable(cx: &Context<'_>, index: usize, line: &Line, selected: bool) -> Ele
 
 /// The drop zones the row at `index` offers the active drag, and whether
 /// "after" is among them.
-fn drop_slots(drag: &Drag<'_>, index: usize, target: NodeKind, open: bool) -> Option<(DropZones, bool)> {
-    let zones = drop_zones(drag.kind, target, index == drag.index, drag.subtree.contains(&index));
+fn drop_slots(
+    drag: &Drag<'_>,
+    index: usize,
+    target: NodeKind,
+    open: bool,
+) -> Option<(DropZones, bool)> {
+    let zones = drop_zones(
+        drag.kind,
+        target,
+        index == drag.index,
+        drag.subtree.contains(&index),
+    );
     (zones != DropZones::default()).then_some((zones, !open))
 }
 
@@ -206,7 +243,11 @@ fn body(t: &'static Tokens, line: &Line) -> Element<'static, Message> {
             crate::ui::components::status_dot::method_badge(t, method.as_str(), *METHOD_COLUMN)
         }
         RowKind::Collection { expanded, .. } | RowKind::Folder { expanded } => {
-            let chevron = if *expanded { icons::chevron_down() } else { icons::chevron_right() };
+            let chevron = if *expanded {
+                icons::chevron_down()
+            } else {
+                icons::chevron_right()
+            };
             row![
                 container(chevron.size(ICON_SM).color(t.text_muted))
                     .center_x(DISCLOSURE)
@@ -299,7 +340,12 @@ mod tests {
     fn the_method_column_leaves_a_gap_after_the_longest_method() {
         for method in HttpMethod::all() {
             let label = Measured::new(method.as_str(), TEXT_CAPTION, Face::Mono).width();
-            assert!(*METHOD_COLUMN - label >= SPACE_MD, "{} leaves {:.1}px", method.as_str(), *METHOD_COLUMN - label);
+            assert!(
+                *METHOD_COLUMN - label >= SPACE_MD,
+                "{} leaves {:.1}px",
+                method.as_str(),
+                *METHOD_COLUMN - label
+            );
         }
         assert_eq!(*METHOD_COLUMN % SPACE_XS, 0.0, "on the spacing grid");
     }

@@ -10,7 +10,11 @@ use crate::{
 use super::AppState;
 
 pub(crate) fn subscription(state: &AppState) -> Subscription<Message> {
-    let keys: KeyListener = if state.modal_open() { window_keys } else { global_keys };
+    let keys: KeyListener = if state.modal_open() {
+        window_keys
+    } else {
+        global_keys
+    };
     let global = event::listen_with(keys);
     let kbd = if state.palette_open {
         Subscription::batch([global, event::listen_with(palette_keys)])
@@ -79,12 +83,15 @@ pub(crate) fn subscription(state: &AppState) -> Subscription<Message> {
         all.push(event::listen_with(tree_drag_events));
     }
     if state.is_animating() {
-        all.push(iced::window::frames().map(|now| Message::App(crate::message::AppMsg::Frame(now))));
+        all.push(
+            iced::window::frames().map(|now| Message::App(crate::message::AppMsg::Frame(now))),
+        );
     }
     if state.appearance_auto {
         all.push(
-            iced::system::theme_changes()
-                .map(|mode| Message::Settings(crate::message::SettingsMsg::SystemThemeChanged(mode))),
+            iced::system::theme_changes().map(|mode| {
+                Message::Settings(crate::message::SettingsMsg::SystemThemeChanged(mode))
+            }),
         );
     }
     all.push(
@@ -146,7 +153,9 @@ fn ws_stream(conn: &WsConn) -> impl iced::futures::Stream<Item = Message> + use<
                     }
                 }
                 Err(e) => {
-                    let _ = output.send(Message::WebSocket(WsMsg::Error { tab_id, error: e })).await;
+                    let _ = output
+                        .send(Message::WebSocket(WsMsg::Error { tab_id, error: e }))
+                        .await;
                 }
             }
         },
@@ -175,10 +184,14 @@ fn tree_drag_events(event: Event, _status: event::Status, _window: window::Id) -
     match event {
         Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
         | Event::Touch(iced::touch::Event::FingerLifted { .. }) => {
-            Some(Message::Sidebar(SidebarMsg::ItemDragStray { pressed: false }))
+            Some(Message::Sidebar(SidebarMsg::ItemDragStray {
+                pressed: false,
+            }))
         }
         Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
-            Some(Message::Sidebar(SidebarMsg::ItemDragStray { pressed: true }))
+            Some(Message::Sidebar(SidebarMsg::ItemDragStray {
+                pressed: true,
+            }))
         }
         Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(keyboard::key::Named::Escape),
@@ -215,8 +228,9 @@ type KeyListener = fn(Event, event::Status, window::Id) -> Option<Message>;
 /// The only key handling under a modal: the modal's own widgets take the
 /// keys, and the window can still be closed.
 fn window_keys(event: Event, _status: event::Status, window_id: window::Id) -> Option<Message> {
-    matches!(event, Event::Window(window::Event::CloseRequested))
-        .then_some(Message::App(crate::message::AppMsg::WindowCloseRequested(window_id)))
+    matches!(event, Event::Window(window::Event::CloseRequested)).then_some(Message::App(
+        crate::message::AppMsg::WindowCloseRequested(window_id),
+    ))
 }
 
 fn global_keys(event: Event, status: event::Status, window_id: window::Id) -> Option<Message> {
@@ -259,7 +273,7 @@ fn global_keys(event: Event, status: event::Status, window_id: window::Id) -> Op
         }
         keyboard::Key::Character("f") if modifiers.command() && !modifiers.shift() => None,
         keyboard::Key::Character("f") if modifiers.command() && modifiers.shift() => {
-            Some(Message::Palette(PaletteMsg::Open))
+            Some(Message::Find(crate::message::FindMsg::Opened))
         }
         keyboard::Key::Character("=") if modifiers.command() => {
             Some(Message::Layout(crate::message::LayoutMsg::ZoomIn))
@@ -337,7 +351,10 @@ mod tests {
         state.splash = crate::ui::splash::Splash::Waiting;
         assert!(state.is_animating());
         let now = iced::time::Instant::now();
-        state.splash = state.splash.advance(now).advance(now + crate::ui::splash::TOTAL);
+        state.splash = state
+            .splash
+            .advance(now)
+            .advance(now + crate::ui::splash::TOTAL);
         assert!(!state.is_animating(), "the splash lets go when it ends");
         state.tabs.tabs[state.tabs.active].is_loading = true;
         assert!(state.is_animating(), "a loading request animates its bar");
@@ -368,13 +385,21 @@ mod tests {
         ));
         assert!(global_keys(ctrl_w(), event::Status::Captured, id).is_none());
         let close = Event::Window(window::Event::CloseRequested);
-        assert!(global_keys(close, event::Status::Captured, id).is_some(), "closing the window always works");
+        assert!(
+            global_keys(close, event::Status::Captured, id).is_some(),
+            "closing the window always works"
+        );
     }
 
     #[test]
     fn under_a_modal_only_closing_the_window_gets_through() {
         let id = window::Id::unique();
-        for key in [ctrl_w(), press("t", Modifiers::COMMAND), press("i", Modifiers::COMMAND), press("1", Modifiers::ALT)] {
+        for key in [
+            ctrl_w(),
+            press("t", Modifiers::COMMAND),
+            press("i", Modifiers::COMMAND),
+            press("1", Modifiers::ALT),
+        ] {
             assert!(window_keys(key, event::Status::Ignored, id).is_none());
         }
         let close = Event::Window(window::Event::CloseRequested);

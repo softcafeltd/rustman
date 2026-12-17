@@ -31,7 +31,11 @@ impl Tree {
             &self.pre_request_script,
             &self.test_script,
         )?;
-        let owned: Vec<String> = self.collections.iter().map(|c| c.collection.id.clone()).collect();
+        let owned: Vec<String> = self
+            .collections
+            .iter()
+            .map(|c| c.collection.id.clone())
+            .collect();
         vcs::write_specs(&self.path, &self.specs, &owned)?;
         Ok(skipped)
     }

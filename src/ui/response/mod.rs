@@ -75,7 +75,9 @@ fn manage_cookies<'a>(t: &'a Tokens) -> Element<'a, Message> {
         crate::ui::components::button::Size::Compact,
     )
     .on_press(Message::Cookies(crate::message::CookiesMsg::Opened));
-    iced::widget::container(open).padding([crate::ui::theme::SPACE_XS, crate::ui::theme::SPACE_MD]).into()
+    iced::widget::container(open)
+        .padding([crate::ui::theme::SPACE_XS, crate::ui::theme::SPACE_MD])
+        .into()
 }
 
 fn unresolved_notice<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'a, Message>> {
@@ -88,7 +90,8 @@ fn unresolved_notice<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Elem
         .map(|name| format!("{{{{{name}}}}}"))
         .collect::<Vec<_>>()
         .join(", ");
-    let dismiss = icon_button(t, icons::close(), IconSize::Small).on_press(Message::Request(RequestMsg::UnresolvedNoticeDismissed));
+    let dismiss = icon_button(t, icons::close(), IconSize::Small)
+        .on_press(Message::Request(RequestMsg::UnresolvedNoticeDismissed));
     Some(
         container(
             row![

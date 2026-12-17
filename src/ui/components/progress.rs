@@ -45,7 +45,12 @@ impl<M, Theme, Renderer: renderer::Renderer> Widget<M, Theme, Renderer> for Inde
         Size::new(Length::Fill, Length::Fixed(TAB_INDICATOR))
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
         layout::atomic(limits, Length::Fill, Length::Fixed(TAB_INDICATOR))
     }
 
@@ -96,7 +101,10 @@ mod tests {
         assert_eq!(segment(1.0), (1.0, 1.0));
         let (start, end) = segment(0.5);
         assert!(start > 0.0 && end < 1.0);
-        assert!((end - start - SEGMENT).abs() < 1e-6, "full length mid-sweep");
+        assert!(
+            (end - start - SEGMENT).abs() < 1e-6,
+            "full length mid-sweep"
+        );
     }
 
     #[test]

@@ -119,7 +119,8 @@ mod tests {
     use crate::message::{KvField, Message, SidebarMsg, VariablesDialogMsg};
 
     fn send(state: &mut crate::app::AppState, msg: VariablesDialogMsg) {
-        let _ = crate::app::update::update(state, Message::Sidebar(SidebarMsg::VariablesDialog(msg)));
+        let _ =
+            crate::app::update::update(state, Message::Sidebar(SidebarMsg::VariablesDialog(msg)));
     }
 
     fn state_with_collection() -> (crate::app::AppState, crate::test_support::TempDir, String) {
@@ -135,48 +136,90 @@ mod tests {
     fn rows_are_typed_edited_and_saved_without_blank_keys() {
         let (mut state, _dir, id) = state_with_collection();
         send(&mut state, VariablesDialogMsg::Opened(id));
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "base_url".into()));
-        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
-        send(&mut state, VariablesDialogMsg::ValueChanged(row, "https://a.test".into()));
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Value, "orphan value".into()));
-        assert_eq!(state.sidebar.variables_dialog.as_ref().unwrap().rows.len(), 2);
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Key, "base_url".into()),
+        );
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0]
+            .id
+            .clone();
+        send(
+            &mut state,
+            VariablesDialogMsg::ValueChanged(row, "https://a.test".into()),
+        );
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Value, "orphan value".into()),
+        );
+        assert_eq!(
+            state.sidebar.variables_dialog.as_ref().unwrap().rows.len(),
+            2
+        );
 
         send(&mut state, VariablesDialogMsg::Saved);
 
         assert!(state.sidebar.variables_dialog.is_none());
         let saved = &state.collections[0].variables;
         assert_eq!(saved.len(), 1, "the row with no key is dropped");
-        assert_eq!((saved[0].key.as_str(), saved[0].value.as_str()), ("base_url", "https://a.test"));
+        assert_eq!(
+            (saved[0].key.as_str(), saved[0].value.as_str()),
+            ("base_url", "https://a.test")
+        );
     }
 
     #[test]
     fn a_variable_can_be_made_secret_and_given_a_current_value() {
         let (mut state, _dir, id) = state_with_collection();
         send(&mut state, VariablesDialogMsg::Opened(id));
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "token".into()));
-        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
-        send(&mut state, VariablesDialogMsg::ValueChanged(row.clone(), "initial".into()));
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Key, "token".into()),
+        );
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0]
+            .id
+            .clone();
+        send(
+            &mut state,
+            VariablesDialogMsg::ValueChanged(row.clone(), "initial".into()),
+        );
         send(&mut state, VariablesDialogMsg::KindToggled(row.clone()));
-        send(&mut state, VariablesDialogMsg::CurrentChanged(row.clone(), "mine".into()));
+        send(
+            &mut state,
+            VariablesDialogMsg::CurrentChanged(row.clone(), "mine".into()),
+        );
         send(&mut state, VariablesDialogMsg::Saved);
 
         let saved = &state.collections[0].variables[0];
         assert_eq!(saved.kind, crate::domain::variable::VariableKind::Secret);
-        assert_eq!((saved.value.as_str(), saved.current.as_deref()), ("initial", Some("mine")));
+        assert_eq!(
+            (saved.value.as_str(), saved.current.as_deref()),
+            ("initial", Some("mine"))
+        );
 
         let collection_id = state.collections[0].id.clone();
         send(&mut state, VariablesDialogMsg::Opened(collection_id));
-        send(&mut state, VariablesDialogMsg::CurrentChanged(row, String::new()));
+        send(
+            &mut state,
+            VariablesDialogMsg::CurrentChanged(row, String::new()),
+        );
         send(&mut state, VariablesDialogMsg::Saved);
-        assert_eq!(state.collections[0].variables[0].current, None, "an empty current value means use the initial one");
+        assert_eq!(
+            state.collections[0].variables[0].current, None,
+            "an empty current value means use the initial one"
+        );
     }
 
     #[test]
     fn closing_discards_edits_and_a_toggle_flips_one_row() {
         let (mut state, _dir, id) = state_with_collection();
         send(&mut state, VariablesDialogMsg::Opened(id));
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "a".into()));
-        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Key, "a".into()),
+        );
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0]
+            .id
+            .clone();
         send(&mut state, VariablesDialogMsg::Toggled(row));
         assert!(!state.sidebar.variables_dialog.as_ref().unwrap().rows[0].enabled);
 
@@ -190,7 +233,10 @@ mod tests {
     fn the_open_dialog_builds_its_view() {
         let (mut state, _dir, id) = state_with_collection();
         send(&mut state, VariablesDialogMsg::Opened(id));
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "base_url".into()));
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Key, "base_url".into()),
+        );
         assert!(state.modal_open());
         std::hint::black_box(crate::ui::layout::view(&state));
     }
@@ -199,19 +245,33 @@ mod tests {
     fn globals_are_edited_saved_and_used_under_the_collection() {
         let (mut state, _dir, _id) = state_with_collection();
         send(&mut state, VariablesDialogMsg::GlobalsOpened);
-        send(&mut state, VariablesDialogMsg::Appended(KvField::Key, "tenant".into()));
-        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0].id.clone();
-        send(&mut state, VariablesDialogMsg::ValueChanged(row, "acme".into()));
+        send(
+            &mut state,
+            VariablesDialogMsg::Appended(KvField::Key, "tenant".into()),
+        );
+        let row = state.sidebar.variables_dialog.as_ref().unwrap().rows[0]
+            .id
+            .clone();
+        send(
+            &mut state,
+            VariablesDialogMsg::ValueChanged(row, "acme".into()),
+        );
         std::hint::black_box(crate::ui::layout::view(&state));
         send(&mut state, VariablesDialogMsg::Saved);
 
         assert_eq!(state.globals.len(), 1);
-        assert!(state.collections[0].variables.is_empty(), "the collection is untouched");
+        assert!(
+            state.collections[0].variables.is_empty(),
+            "the collection is untouched"
+        );
         let scope = state.effective_env().expect("globals alone make a scope");
         assert_eq!(scope.variables["tenant"], "acme");
 
         send(&mut state, VariablesDialogMsg::GlobalsOpened);
-        assert_eq!(state.sidebar.variables_dialog.as_ref().unwrap().rows.len(), 1);
+        assert_eq!(
+            state.sidebar.variables_dialog.as_ref().unwrap().rows.len(),
+            1
+        );
     }
 
     #[test]

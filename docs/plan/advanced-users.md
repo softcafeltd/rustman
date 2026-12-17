@@ -8,7 +8,7 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-17
-Overall: 8 / 34 phases done (TA1-TA6, PF1, PF2). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
+Overall: 9 / 34 phases done (TA1-TA6, PF1, PF2, PE1). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
 Next: close PF3 (manual frame-time check), then SV1. Nothing of TA6 and PF1-PF4 is committed yet; commit each phase on its own (see Progress log).
 
 ## Progress dashboard
@@ -73,7 +73,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| PE1 | Workspace find and replace | NOT STARTED | none | G1 |
+| PE1 | Workspace find and replace | DONE | none | G1 |
 | PE2 | Multi-select and bulk actions in the tree | NOT STARTED | none | G1 |
 | PE3 | Compare across environments; variable matrix | NOT STARTED | none | G1 |
 | PE4 | HAR import and export | NOT STARTED | CP3 | G1 |
@@ -618,14 +618,14 @@ Exit criteria:
 
 ## Phase PE1: Workspace find and replace
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: G1 · Est: 3 days
 
-- [ ] PE1.1 `core::search`: over collections, folders and requests: name, URL, params, headers, bodies, scripts, descriptions, non-secret auth fields; literal or regex (`regex` 1.12 is already in `Cargo.lock` transitively; add it as a direct dependency of `rustman-core`, G2), case, whole word, scope. Regex size limit set so a pattern cannot blow memory.
-- [ ] PE1.2 Replace produces a list of `Change` (`crates/rustman-core/src/store.rs`), previewed, applied as one store transaction and one undo step.
-- [ ] PE1.3 UI: Ctrl+Shift+F panel; results grouped by request with highlighted snippets; per-hit checkbox; "Replace selected".
+- [x] PE1.1 `core::search`: over collections, folders and requests: name, URL, params, headers, bodies, scripts, descriptions, non-secret auth fields; literal or regex (`regex` 1.12 is already in `Cargo.lock` transitively; add it as a direct dependency of `rustman-core`, G2), case, whole word, scope. Regex size limit set so a pattern cannot blow memory.
+- [x] PE1.2 Replace produces a list of `Change` (`crates/rustman-core/src/store.rs`), previewed, applied as one store transaction and one undo step.
+- [x] PE1.3 UI: Ctrl+Shift+F panel (replaces the old Ctrl+Shift+F palette alias; also palette command "Find Across Workspace"); results grouped by request with highlighted snippets; per-hit checkbox; "Replace selected".
 
 Exit criteria:
-- [ ] Replace a base URL across 2 collections, undo restores everything; secrets never matched.
+- [x] Replace a base URL across 2 collections, undo restores everything; secrets never matched.
 
 ## Phase PE2: Multi-select and bulk actions
 
@@ -769,6 +769,7 @@ Exit criteria:
 | 2026-12-17 | PF2 | uncommitted | Load model, histogram, metrics and thresholds in `core::load`; executor crate `rustman-load`; migration 12 `load_runs`; `db_schema` golden blessed (legacy copy `db_schema_2026_12_pf2.json`). |
 | 2026-12-17 | PF3 | uncommitted | Load panel: form, live canvas charts, saved runs, compare, JSON and HTML export; entry points in the sidebar menus and palette. The 100-user frame-time criterion is not measured. |
 | 2026-12-17 | PF4 | uncommitted | `rustman-cli load` with thresholds, JUnit/JSON/HTML reports and exit codes 0/1/2; CLI tests pass. |
+| 2026-12-17 | PE1 | this commit | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
 
 ## Known issues
 

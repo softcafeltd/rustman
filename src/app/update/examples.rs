@@ -13,7 +13,9 @@ pub(super) fn save(state: &mut AppState) {
     let Some(response) = tab.response.as_ref().filter(|r| r.error.is_none()) else {
         return;
     };
-    let name = format!("{} {}", response.status, response.status_text).trim().to_owned();
+    let name = format!("{} {}", response.status, response.status_text)
+        .trim()
+        .to_owned();
     let saved = SavedExample::from_response(response, &name, rustman_core::time::now_millis())
         .and_then(|example| push_example(&mut tab.examples, example));
     state.status_message = Some(match saved {
@@ -123,7 +125,10 @@ mod tests {
     fn state_with_response(body: &str) -> (AppState, TempDir) {
         let dir = TempDir::new("examples");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
-        state.tabs.active_tab_mut().set_response(response(body), 30_000);
+        state
+            .tabs
+            .active_tab_mut()
+            .set_response(response(body), 30_000);
         (state, dir)
     }
 
@@ -151,14 +156,18 @@ mod tests {
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
         let mut live = response(r#"{"token":"abc"}"#);
         live.headers.insert("Set-Cookie".into(), "sid=1".into());
-        live.headers.insert("Content-Type".into(), "application/json".into());
+        live.headers
+            .insert("Content-Type".into(), "application/json".into());
         state.tabs.active_tab_mut().set_response(live, 30_000);
         update(&mut state, Message::Response(ResponseMsg::SaveExample));
         let tab = state.tabs.active_tab();
         assert!(tab.modified);
         assert_eq!(tab.examples.len(), 1);
         let stored = serde_json::to_string(&tab.examples).unwrap();
-        assert!(!stored.contains("sid=1") && !stored.contains("abc"), "{stored}");
+        assert!(
+            !stored.contains("sid=1") && !stored.contains("abc"),
+            "{stored}"
+        );
         assert_eq!(tab.examples[0].name, "200 OK");
     }
 
@@ -169,7 +178,13 @@ mod tests {
             update(&mut state, Message::Response(ResponseMsg::SaveExample));
         }
         assert_eq!(state.tabs.active_tab().examples.len(), 20);
-        assert!(state.status_message.as_deref().unwrap().contains("at most 20"));
+        assert!(
+            state
+                .status_message
+                .as_deref()
+                .unwrap()
+                .contains("at most 20")
+        );
     }
 
     #[test]
@@ -179,7 +194,10 @@ mod tests {
         let id = state.tabs.active_tab().examples[0].id.clone();
         update(
             &mut state,
-            Message::Request(RequestMsg::ExampleRename { id: id.clone(), name: "Happy".into() }),
+            Message::Request(RequestMsg::ExampleRename {
+                id: id.clone(),
+                name: "Happy".into(),
+            }),
         );
         assert_eq!(state.tabs.active_tab().examples[0].name, "Happy");
         update(&mut state, Message::Request(RequestMsg::ExampleDelete(id)));
@@ -195,8 +213,14 @@ mod tests {
             .tabs
             .active_tab_mut()
             .set_response(response("{\n  \"a\": 1,\n  \"b\": 3\n}"), 30_000);
-        update(&mut state, Message::Response(ResponseMsg::CompareStart(CompareSource::Example(id))));
-        assert_eq!(state.tabs.active_tab().active_response_tab, ResponseTab::Diff);
+        update(
+            &mut state,
+            Message::Response(ResponseMsg::CompareStart(CompareSource::Example(id))),
+        );
+        assert_eq!(
+            state.tabs.active_tab().active_response_tab,
+            ResponseTab::Diff
+        );
         let diff = diff_of(&state);
         assert_eq!((diff.added, diff.removed), (1, 1));
         let inserted = diff
@@ -210,18 +234,33 @@ mod tests {
     #[test]
     fn key_order_only_differs_until_the_json_toggle_is_on() {
         let (mut state, _dir) = state_with_response(r#"{"a":1,"b":2}"#);
-        state.tabs.active_tab_mut().set_response(response(r#"{"b":2,"a":1}"#), 30_000);
-        update(&mut state, Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)));
+        state
+            .tabs
+            .active_tab_mut()
+            .set_response(response(r#"{"b":2,"a":1}"#), 30_000);
+        update(
+            &mut state,
+            Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)),
+        );
         assert!(!diff_of(&state).is_identical());
-        update(&mut state, Message::Response(ResponseMsg::CompareToggleNormalised));
+        update(
+            &mut state,
+            Message::Response(ResponseMsg::CompareToggleNormalised),
+        );
         assert!(diff_of(&state).is_identical());
     }
 
     #[test]
     fn a_stale_result_is_dropped_and_closing_leaves_the_diff_tab() {
         let (mut state, _dir) = state_with_response("a");
-        state.tabs.active_tab_mut().set_response(response("b"), 30_000);
-        update(&mut state, Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)));
+        state
+            .tabs
+            .active_tab_mut()
+            .set_response(response("b"), 30_000);
+        update(
+            &mut state,
+            Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)),
+        );
         let tab_id = state.tabs.active_tab().id.clone();
         update(
             &mut state,
@@ -241,7 +280,10 @@ mod tests {
     #[test]
     fn with_nothing_earlier_there_is_no_comparison() {
         let (mut state, _dir) = state_with_response("a");
-        update(&mut state, Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)));
+        update(
+            &mut state,
+            Message::Response(ResponseMsg::CompareStart(CompareSource::Previous)),
+        );
         assert!(state.tabs.active_tab().comparison.is_none());
     }
 
@@ -250,7 +292,10 @@ mod tests {
         let (mut state, _dir) = state_with_response("saved");
         update(&mut state, Message::Response(ResponseMsg::SaveExample));
         let id = state.tabs.active_tab().examples[0].id.clone();
-        state.tabs.active_tab_mut().set_response(response("live"), 30_000);
+        state
+            .tabs
+            .active_tab_mut()
+            .set_response(response("live"), 30_000);
         update(&mut state, Message::Request(RequestMsg::ExampleOpen(id)));
         let tab = state.tabs.active_tab();
         assert_eq!(tab.response.as_ref().unwrap().body, "saved");

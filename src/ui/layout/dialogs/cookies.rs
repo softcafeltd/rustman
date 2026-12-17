@@ -14,8 +14,8 @@ use crate::ui::components::kv_table::checkbox_style;
 use crate::ui::components::{Surface, field, hairline, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_XL, LINE_MD, MONO, ROW_HEIGHT, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD, TEXT_SM, Tokens,
-    UI_FONT_MEDIUM, line,
+    CONTROL_XL, LINE_MD, MONO, ROW_HEIGHT, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_CAPTION, TEXT_MD,
+    TEXT_SM, Tokens, UI_FONT_MEDIUM, line,
 };
 
 use super::{Dialog, WIDE, cancel, confirm, label, panel, paragraph, title};
@@ -40,9 +40,12 @@ pub(in crate::ui::layout) fn cookies_dialog(state: &AppState) -> Element<'_, Mes
 
 fn list<'a>(t: &'a Tokens, dialog: &'a CookiesDialog) -> Element<'a, Message> {
     let body: Element<'a, Message> = if dialog.cookies.is_empty() {
-        container(paragraph(t, "No cookies yet. Responses that set cookies add them here, or add one yourself."))
-            .padding([SPACE_LG, 0.0])
-            .into()
+        container(paragraph(
+            t,
+            "No cookies yet. Responses that set cookies add them here, or add one yourself.",
+        ))
+        .padding([SPACE_LG, 0.0])
+        .into()
     } else {
         let mut rows = column![];
         let mut current: Option<&str> = None;
@@ -56,15 +59,26 @@ fn list<'a>(t: &'a Tokens, dialog: &'a CookiesDialog) -> Element<'a, Message> {
             }
             rows = rows.push(cookie_row(t, index, cookie));
         }
-        panel(t, scroll::vertical(t, rows.padding([SPACE_XS, 0.0]))).height(LIST_HEIGHT).into()
+        panel(t, scroll::vertical(t, rows.padding([SPACE_XS, 0.0])))
+            .height(LIST_HEIGHT)
+            .into()
     };
-    let clear = button_on(t, Surface::Raised, "Clear all", Variant::Secondary, Size::Large)
-        .on_press_maybe((!dialog.cookies.is_empty()).then(|| send(CookiesMsg::AllCleared)))
-        .into();
+    let clear = button_on(
+        t,
+        Surface::Raised,
+        "Clear all",
+        Variant::Secondary,
+        Size::Large,
+    )
+    .on_press_maybe((!dialog.cookies.is_empty()).then(|| send(CookiesMsg::AllCleared)))
+    .into();
     Dialog {
         width: WIDE,
         title: title(t, "Cookies"),
-        subtitle: Some(paragraph(t, "Kept in memory until the app closes, and sent back to the sites that set them.")),
+        subtitle: Some(paragraph(
+            t,
+            "Kept in memory until the app closes, and sent back to the sites that set them.",
+        )),
         body,
         footer: vec![
             clear,
@@ -77,11 +91,17 @@ fn list<'a>(t: &'a Tokens, dialog: &'a CookiesDialog) -> Element<'a, Message> {
 }
 
 fn domain_row<'a>(t: &'a Tokens, domain: &'a str) -> Element<'a, Message> {
-    let add = icon_button(t, icons::plus(), IconSize::Small).on_press(send(CookiesMsg::Added(Some(domain.to_owned()))));
-    let remove = icon_button(t, icons::trash(), IconSize::Small).on_press(send(CookiesMsg::DomainDeleted(domain.to_owned())));
+    let add = icon_button(t, icons::plus(), IconSize::Small)
+        .on_press(send(CookiesMsg::Added(Some(domain.to_owned()))));
+    let remove = icon_button(t, icons::trash(), IconSize::Small)
+        .on_press(send(CookiesMsg::DomainDeleted(domain.to_owned())));
     container(
         row![
-            text(domain).size(TEXT_MD).font(UI_FONT_MEDIUM).color(t.text).width(Length::Fill),
+            text(domain)
+                .size(TEXT_MD)
+                .font(UI_FONT_MEDIUM)
+                .color(t.text)
+                .width(Length::Fill),
             tooltip::tooltip(t, add, format!("Add a cookie for {domain}"), None),
             tooltip::tooltip(t, remove, format!("Delete every cookie for {domain}"), None),
         ]
@@ -95,43 +115,69 @@ fn domain_row<'a>(t: &'a Tokens, domain: &'a str) -> Element<'a, Message> {
 }
 
 fn cookie_row<'a>(t: &'a Tokens, index: usize, cookie: &'a StoredCookie) -> Element<'a, Message> {
-    let expiry = cookie.expires.map_or_else(|| "Session".to_owned(), |at| format!("Until {}", format_expiry(at)));
+    let expiry = cookie.expires.map_or_else(
+        || "Session".to_owned(),
+        |at| format!("Until {}", format_expiry(at)),
+    );
     let summary = row![
-        text(cookie.name.as_str()).size(TEXT_SM).font(MONO).color(t.text),
+        text(cookie.name.as_str())
+            .size(TEXT_SM)
+            .font(MONO)
+            .color(t.text),
         text(cookie.value.as_str())
             .size(TEXT_SM)
             .font(MONO)
             .color(t.on_raised.text_muted)
             .width(Length::Fill)
             .wrapping(iced_core::text::Wrapping::None),
-        text(expiry).size(TEXT_CAPTION).color(t.on_raised.text_muted).width(EXPIRY_WIDTH),
+        text(expiry)
+            .size(TEXT_CAPTION)
+            .color(t.on_raised.text_muted)
+            .width(EXPIRY_WIDTH),
     ]
     .spacing(SPACE_MD)
     .align_y(Alignment::Center);
-    let open = iced::widget::button(container(summary).height(ROW_HEIGHT).align_y(Alignment::Center))
-        .on_press(send(CookiesMsg::Edited(index)))
-        .width(Length::Fill)
-        .padding(Padding {
-            left: SPACE_MD + SPACE_LG,
-            right: SPACE_XS,
-            ..Padding::ZERO
-        })
-        .style(move |_, status| {
-            use iced::widget::button::Status;
-            iced::widget::button::Style {
-                background: matches!(status, Status::Hovered | Status::Pressed).then_some(Background::Color(t.on_raised.hover)),
-                text_color: t.text,
-                ..Default::default()
-            }
-        });
-    let remove = icon_button(t, icons::close(), IconSize::Small).on_press(send(CookiesMsg::Deleted(index)));
-    row![open, tooltip::tooltip(t, remove, "Delete this cookie", None), Space::new().width(SPACE_MD)]
-        .align_y(Alignment::Center)
-        .into()
+    let open = iced::widget::button(
+        container(summary)
+            .height(ROW_HEIGHT)
+            .align_y(Alignment::Center),
+    )
+    .on_press(send(CookiesMsg::Edited(index)))
+    .width(Length::Fill)
+    .padding(Padding {
+        left: SPACE_MD + SPACE_LG,
+        right: SPACE_XS,
+        ..Padding::ZERO
+    })
+    .style(move |_, status| {
+        use iced::widget::button::Status;
+        iced::widget::button::Style {
+            background: matches!(status, Status::Hovered | Status::Pressed)
+                .then_some(Background::Color(t.on_raised.hover)),
+            text_color: t.text,
+            ..Default::default()
+        }
+    });
+    let remove =
+        icon_button(t, icons::close(), IconSize::Small).on_press(send(CookiesMsg::Deleted(index)));
+    row![
+        open,
+        tooltip::tooltip(t, remove, "Delete this cookie", None),
+        Space::new().width(SPACE_MD)
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
-fn editor<'a>(t: &'a Tokens, dialog: &'a CookiesDialog, draft: &'a CookieDraft) -> Element<'a, Message> {
-    let input = |label_text: &'static str, placeholder: &'static str, value: &'a str, which: CookieField| {
+fn editor<'a>(
+    t: &'a Tokens,
+    dialog: &'a CookiesDialog,
+    draft: &'a CookieDraft,
+) -> Element<'a, Message> {
+    let input = |label_text: &'static str,
+                 placeholder: &'static str,
+                 value: &'a str,
+                 which: CookieField| {
         column![
             label(t, label_text),
             text_input(placeholder, value)
@@ -154,7 +200,13 @@ fn editor<'a>(t: &'a Tokens, dialog: &'a CookiesDialog, draft: &'a CookieDraft) 
     };
     let mut body = column![
         row![
-            input("Domain", "api.example.com", &draft.domain, CookieField::Domain).width(Length::FillPortion(3)),
+            input(
+                "Domain",
+                "api.example.com",
+                &draft.domain,
+                CookieField::Domain
+            )
+            .width(Length::FillPortion(3)),
             input("Path", "/", &draft.path, CookieField::Path).width(Length::FillPortion(2)),
         ]
         .spacing(SPACE_MD),
@@ -163,9 +215,18 @@ fn editor<'a>(t: &'a Tokens, dialog: &'a CookiesDialog, draft: &'a CookieDraft) 
             input("Value", "", &draft.value, CookieField::Value).width(Length::FillPortion(3)),
         ]
         .spacing(SPACE_MD),
-        input("Expires (UTC)", "Blank for a session cookie, or 2027-01-31 12:00", &draft.expires, CookieField::Expires),
+        input(
+            "Expires (UTC)",
+            "Blank for a session cookie, or 2027-01-31 12:00",
+            &draft.expires,
+            CookieField::Expires
+        ),
         row![
-            flag("Send to subdomains", draft.subdomains, CookieFlag::Subdomains),
+            flag(
+                "Send to subdomains",
+                draft.subdomains,
+                CookieFlag::Subdomains
+            ),
             flag("HTTPS only (Secure)", draft.secure, CookieFlag::Secure),
             flag("HttpOnly", draft.http_only, CookieFlag::HttpOnly),
         ]
@@ -173,9 +234,17 @@ fn editor<'a>(t: &'a Tokens, dialog: &'a CookiesDialog, draft: &'a CookieDraft) 
     ]
     .spacing(SPACE_MD);
     if let Some(error) = &dialog.error {
-        body = body.push(text(error.as_str()).size(TEXT_SM).color(t.on_raised.status.error));
+        body = body.push(
+            text(error.as_str())
+                .size(TEXT_SM)
+                .color(t.on_raised.status.error),
+        );
     }
-    let heading = if draft.original.is_some() { "Edit cookie" } else { "Add cookie" };
+    let heading = if draft.original.is_some() {
+        "Edit cookie"
+    } else {
+        "Add cookie"
+    };
     Dialog {
         width: WIDE,
         title: title(t, heading),

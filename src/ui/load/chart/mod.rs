@@ -26,7 +26,10 @@ fn nice_ceiling(value: f32) -> f32 {
     }
     let magnitude = 10_f32.powf(value.log10().floor());
     let scaled = value / magnitude;
-    let step = [1.0, 2.0, 5.0, 10.0].into_iter().find(|s| scaled <= *s).unwrap_or(10.0);
+    let step = [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .find(|s| scaled <= *s)
+        .unwrap_or(10.0);
     step * magnitude
 }
 
@@ -59,14 +62,23 @@ impl canvas::Program<Message> for Chart {
 
         for index in 0..=GRID_LINES {
             let y = PAD_TOP + plot_height * f32::from(index) / f32::from(GRID_LINES);
-            let rule = Path::line(Point::new(PAD_LEFT, y), Point::new(PAD_LEFT + plot_width, y));
-            frame.stroke(&rule, Stroke::default().with_color(self.grid).with_width(1.0));
+            let rule = Path::line(
+                Point::new(PAD_LEFT, y),
+                Point::new(PAD_LEFT + plot_width, y),
+            );
+            frame.stroke(
+                &rule,
+                Stroke::default().with_color(self.grid).with_width(1.0),
+            );
         }
 
         if self.values.len() > 1 {
             let step = plot_width / (self.values.len() - 1) as f32;
             let at = |index: usize, value: f32| {
-                Point::new(PAD_LEFT + step * index as f32, PAD_TOP + plot_height * (1.0 - (value / ceiling).clamp(0.0, 1.0)))
+                Point::new(
+                    PAD_LEFT + step * index as f32,
+                    PAD_TOP + plot_height * (1.0 - (value / ceiling).clamp(0.0, 1.0)),
+                )
             };
             let path = Path::new(|builder| {
                 builder.move_to(at(0, self.values[0]));
@@ -74,9 +86,18 @@ impl canvas::Program<Message> for Chart {
                     builder.line_to(at(index, *value));
                 }
             });
-            frame.stroke(&path, Stroke::default().with_color(self.line).with_width(2.0));
+            frame.stroke(
+                &path,
+                Stroke::default().with_color(self.line).with_width(2.0),
+            );
         } else if let Some(value) = self.values.first() {
-            let dot = Path::circle(Point::new(PAD_LEFT, PAD_TOP + plot_height * (1.0 - (value / ceiling).clamp(0.0, 1.0))), 2.5);
+            let dot = Path::circle(
+                Point::new(
+                    PAD_LEFT,
+                    PAD_TOP + plot_height * (1.0 - (value / ceiling).clamp(0.0, 1.0)),
+                ),
+                2.5,
+            );
             frame.fill(&dot, self.line);
         }
 
@@ -87,7 +108,10 @@ impl canvas::Program<Message> for Chart {
             size: Pixels(TEXT_CAPTION),
             ..Text::default()
         });
-        let latest = self.values.last().map_or_else(|| "–".to_owned(), |v| label(*v, self.unit));
+        let latest = self
+            .values
+            .last()
+            .map_or_else(|| "–".to_owned(), |v| label(*v, self.unit));
         frame.fill_text(Text {
             content: latest,
             position: Point::new(width - PAD_LEFT, 0.0),

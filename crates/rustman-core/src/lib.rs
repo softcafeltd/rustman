@@ -22,6 +22,7 @@ pub mod schema;
 pub mod script;
 pub mod script_chain;
 pub mod script_snippets;
+pub mod search;
 pub mod secrets;
 pub mod store;
 pub mod template;

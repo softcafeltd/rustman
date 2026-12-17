@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::load::{
-    LoadSetup, LoadSummary, Profile, SecondStats, StoredLoadRun, Threshold, parse_duration, parse_stages,
+    LoadSetup, LoadSummary, Profile, SecondStats, StoredLoadRun, Threshold, parse_duration,
+    parse_stages,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -138,36 +139,76 @@ mod tests {
     #[test]
     fn the_default_form_is_a_valid_plan() {
         let form = LoadForm::default();
-        assert!(matches!(form.profile(), Ok(Profile::Constant { vus: 10, duration_ms: 30_000 })));
+        assert!(matches!(
+            form.profile(),
+            Ok(Profile::Constant {
+                vus: 10,
+                duration_ms: 30_000
+            })
+        ));
         assert_eq!(form.threshold_list().unwrap().len(), 2);
         assert_eq!(form.think_time().unwrap(), Duration::ZERO);
     }
 
     #[test]
     fn every_profile_reads_its_own_fields() {
-        let ramp = LoadForm { kind: ProfileKind::Ramp, ..LoadForm::default() };
+        let ramp = LoadForm {
+            kind: ProfileKind::Ramp,
+            ..LoadForm::default()
+        };
         assert_eq!(ramp.profile().unwrap().duration(), Duration::from_secs(60));
-        let rate = LoadForm { kind: ProfileKind::Rate, ..LoadForm::default() };
-        assert!(matches!(rate.profile(), Ok(Profile::Rate { rps: 50, max_vus: 100, .. })));
+        let rate = LoadForm {
+            kind: ProfileKind::Rate,
+            ..LoadForm::default()
+        };
+        assert!(matches!(
+            rate.profile(),
+            Ok(Profile::Rate {
+                rps: 50,
+                max_vus: 100,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn bad_fields_say_which_one_and_limits_apply() {
-        let bad_users = LoadForm { vus: "ten".into(), ..LoadForm::default() };
+        let bad_users = LoadForm {
+            vus: "ten".into(),
+            ..LoadForm::default()
+        };
         assert!(bad_users.profile().unwrap_err().contains("Users"));
-        let too_many = LoadForm { vus: "5000".into(), ..LoadForm::default() };
+        let too_many = LoadForm {
+            vus: "5000".into(),
+            ..LoadForm::default()
+        };
         assert!(too_many.profile().unwrap_err().contains("2000"));
-        let bad_duration = LoadForm { duration: "soon".into(), ..LoadForm::default() };
+        let bad_duration = LoadForm {
+            duration: "soon".into(),
+            ..LoadForm::default()
+        };
         assert!(bad_duration.profile().is_err());
-        let bad_threshold = LoadForm { thresholds: "p95 fast".into(), ..LoadForm::default() };
+        let bad_threshold = LoadForm {
+            thresholds: "p95 fast".into(),
+            ..LoadForm::default()
+        };
         assert!(bad_threshold.threshold_list().is_err());
-        let blank = LoadForm { thresholds: " , ".into(), ..LoadForm::default() };
+        let blank = LoadForm {
+            thresholds: " , ".into(),
+            ..LoadForm::default()
+        };
         assert!(blank.threshold_list().unwrap().is_empty());
     }
 
     #[test]
     fn think_time_takes_plain_milliseconds_or_a_unit() {
-        let think = |text: &str| LoadForm { think: text.into(), ..LoadForm::default() }.think_time();
+        let think = |text: &str| {
+            LoadForm {
+                think: text.into(),
+                ..LoadForm::default()
+            }
+            .think_time()
+        };
         assert_eq!(think("250").unwrap(), Duration::from_millis(250));
         assert_eq!(think("2s").unwrap(), Duration::from_secs(2));
         assert_eq!(think("").unwrap(), Duration::ZERO);

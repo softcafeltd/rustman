@@ -4,9 +4,9 @@ use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use crate::message::Message;
-use crate::ui::components::tooltip::shortcut;
 use crate::ui::components::Surface;
 use crate::ui::components::kbd::{KeyCap, kbd};
+use crate::ui::components::tooltip::shortcut;
 use crate::ui::theme::{CONTROL_LG, TEXT_MD, Tokens};
 
 use super::rule;
@@ -34,7 +34,13 @@ const SHORTCUTS: [(&str, &str, bool); 15] = [
 static KEYS: LazyLock<Vec<String>> = LazyLock::new(|| {
     SHORTCUTS
         .iter()
-        .map(|&(_, keys, with_modifier)| if with_modifier { shortcut(keys) } else { keys.to_owned() })
+        .map(|&(_, keys, with_modifier)| {
+            if with_modifier {
+                shortcut(keys)
+            } else {
+                keys.to_owned()
+            }
+        })
         .collect()
 });
 
@@ -47,7 +53,10 @@ pub fn view<'a>(t: &'static Tokens) -> Element<'a, Message> {
         list = list.push(
             container(
                 row![
-                    text(*action).size(TEXT_MD).color(t.text).width(Length::Fill),
+                    text(*action)
+                        .size(TEXT_MD)
+                        .color(t.text)
+                        .width(Length::Fill),
                     kbd(t, KeyCap::Text(keys), Surface::Raised),
                 ]
                 .align_y(Alignment::Center),

@@ -60,7 +60,9 @@ fn mode_of(kind: &BodyType) -> Mode {
         BodyType::UrlEncoded => Mode::UrlEncoded,
         BodyType::Binary => Mode::Binary,
         BodyType::GraphQL => Mode::GraphQl,
-        BodyType::Json | BodyType::Text | BodyType::Xml | BodyType::Html | BodyType::JavaScript => Mode::Raw,
+        BodyType::Json | BodyType::Text | BodyType::Xml | BodyType::Html | BodyType::JavaScript => {
+            Mode::Raw
+        }
     }
 }
 
@@ -79,14 +81,25 @@ fn body_type_for(mode: Mode, current: &BodyType) -> BodyType {
 pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
     let bar = TABS.iter().fold(TabBar::new(t), |bar, (kind, label)| {
         bar.tab(
-            Tab::new(label, Message::Request(RequestMsg::TabSelected(kind.clone())))
-                .active(&tab.active_request_tab == kind)
-                .count(count(tab, kind)),
+            Tab::new(
+                label,
+                Message::Request(RequestMsg::TabSelected(kind.clone())),
+            )
+            .active(&tab.active_request_tab == kind)
+            .count(count(tab, kind)),
         )
     });
     match tab.active_request_tab {
-        RequestTab::Params => bar.trailing(bulk_toggle(t, tab.params_bulk.is_some(), RequestMsg::ParamsBulkToggle)),
-        RequestTab::Headers => bar.trailing(bulk_toggle(t, tab.headers_bulk.is_some(), RequestMsg::HeadersBulkToggle)),
+        RequestTab::Params => bar.trailing(bulk_toggle(
+            t,
+            tab.params_bulk.is_some(),
+            RequestMsg::ParamsBulkToggle,
+        )),
+        RequestTab::Headers => bar.trailing(bulk_toggle(
+            t,
+            tab.headers_bulk.is_some(),
+            RequestMsg::HeadersBulkToggle,
+        )),
         _ => bar,
     }
     .into()
@@ -96,8 +109,16 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
 /// key or a value (`?=v` counts), a header needs a name.
 fn count(tab: &RequestTabState, kind: &RequestTab) -> usize {
     match kind {
-        RequestTab::Params => tab.params.iter().filter(|p| p.enabled && !p.is_blank()).count(),
-        RequestTab::Headers => tab.headers.iter().filter(|h| h.enabled && !h.key.is_empty()).count(),
+        RequestTab::Params => tab
+            .params
+            .iter()
+            .filter(|p| p.enabled && !p.is_blank())
+            .count(),
+        RequestTab::Headers => tab
+            .headers
+            .iter()
+            .filter(|h| h.enabled && !h.key.is_empty())
+            .count(),
         RequestTab::Checks => {
             tab.checks.rules.iter().filter(|c| c.enabled).count()
                 + tab.checks.extractors.iter().filter(|e| e.enabled).count()
@@ -114,7 +135,11 @@ fn bulk_toggle(t: &Tokens, bulk: bool, msg: RequestMsg) -> Element<'_, Message> 
         .into()
 }
 
-pub fn body_toolbar<'a>(tab: &'a RequestTabState, t: &'a Tokens, open_menu: Option<MenuId>) -> Element<'a, Message> {
+pub fn body_toolbar<'a>(
+    tab: &'a RequestTabState,
+    t: &'a Tokens,
+    open_menu: Option<MenuId>,
+) -> Element<'a, Message> {
     let selected = mode_of(&tab.body_type);
     let current = tab.body_type.clone();
     let mut modes = row![].spacing(SPACE_LG).align_y(Alignment::Center);
@@ -138,7 +163,8 @@ pub fn body_toolbar<'a>(tab: &'a RequestTabState, t: &'a Tokens, open_menu: Opti
         .align_y(Alignment::Center);
     if tab.body_type == BodyType::Json {
         bar = bar.push(
-            button(t, "Beautify", Variant::Ghost, Size::Compact).on_press(Message::Request(RequestMsg::FormatBody)),
+            button(t, "Beautify", Variant::Ghost, Size::Compact)
+                .on_press(Message::Request(RequestMsg::FormatBody)),
         );
     }
     container(bar)
@@ -168,27 +194,44 @@ fn radio_style(t: &Tokens, status: radio::Status) -> radio::Style {
 }
 
 fn language_menu<'a>(tab: &'a RequestTabState, t: &'a Tokens, open: bool) -> Element<'a, Message> {
-    let trigger = menu::trigger(t, text(raw_language_label(&tab.body_type)).size(TEXT_SM).color(t.accent_text), open)
-        .on_press(Message::App(AppMsg::MenuToggled(MenuId::BodyType)));
+    let trigger = menu::trigger(
+        t,
+        text(raw_language_label(&tab.body_type))
+            .size(TEXT_SM)
+            .color(t.accent_text),
+        open,
+    )
+    .on_press(Message::App(AppMsg::MenuToggled(MenuId::BodyType)));
     let panel = open.then(|| menu::panel(t, language_entries(tab), LANGUAGE_MENU_WIDTH));
-    menu::popover(trigger, panel, Align::Start, Message::App(AppMsg::MenuDismissed))
+    menu::popover(
+        trigger,
+        panel,
+        Align::Start,
+        Message::App(AppMsg::MenuDismissed),
+    )
 }
 
 fn language_entries<'a>(tab: &RequestTabState) -> Vec<Entry<'a, Message>> {
     let mut entries: Vec<Entry<'a, Message>> = RAW_LANGUAGES
         .iter()
         .map(|(kind, label)| {
-            Item::new(*label, Message::Request(RequestMsg::BodyTypeChanged(kind.clone())))
-                .checked(&tab.body_type == kind)
-                .into()
+            Item::new(
+                *label,
+                Message::Request(RequestMsg::BodyTypeChanged(kind.clone())),
+            )
+            .checked(&tab.body_type == kind)
+            .into()
         })
         .collect();
     if matches!(tab.body_type, BodyType::Json | BodyType::Text) {
         entries.push(Entry::Separator);
         entries.push(
-            Item::new("Indent with tabs", Message::Request(RequestMsg::ToggleBodyIndentStyle))
-                .checked(tab.body_indent_tabs)
-                .into(),
+            Item::new(
+                "Indent with tabs",
+                Message::Request(RequestMsg::ToggleBodyIndentStyle),
+            )
+            .checked(tab.body_indent_tabs)
+            .into(),
         );
     }
     entries
@@ -234,7 +277,10 @@ mod tests {
     fn raw_keeps_its_language_and_starts_as_json() {
         assert_eq!(body_type_for(Mode::Raw, &BodyType::Xml), BodyType::Xml);
         assert_eq!(body_type_for(Mode::Raw, &BodyType::None), BodyType::Json);
-        assert_eq!(body_type_for(Mode::Raw, &BodyType::Multipart), BodyType::Json);
+        assert_eq!(
+            body_type_for(Mode::Raw, &BodyType::Multipart),
+            BodyType::Json
+        );
         assert_eq!(mode_of(&BodyType::FormData), Mode::FormData);
         for (mode, _) in MODES {
             assert_eq!(mode_of(&body_type_for(mode, &BodyType::Html)), mode);

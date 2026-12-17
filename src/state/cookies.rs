@@ -104,7 +104,8 @@ impl CookieDraft {
 
 /// `seconds` since the Unix epoch as `YYYY-MM-DD HH:MM` UTC.
 pub fn format_expiry(seconds: i64) -> String {
-    chrono::DateTime::from_timestamp(seconds, 0).map_or_else(String::new, |at| at.format(EXPIRY_FORMAT).to_string())
+    chrono::DateTime::from_timestamp(seconds, 0)
+        .map_or_else(String::new, |at| at.format(EXPIRY_FORMAT).to_string())
 }
 
 /// Blank for a session cookie, else `YYYY-MM-DD HH:MM` or `YYYY-MM-DD` in
@@ -115,9 +116,14 @@ pub fn parse_expiry(text: &str) -> Result<Option<i64>, String> {
         return Ok(None);
     }
     chrono::NaiveDateTime::parse_from_str(text, EXPIRY_FORMAT)
-        .or_else(|_| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").map(|day| day.and_time(chrono::NaiveTime::MIN)))
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .map(|day| day.and_time(chrono::NaiveTime::MIN))
+        })
         .map(|at| Some(at.and_utc().timestamp()))
-        .map_err(|_| format!("\"{text}\" is not a date: use YYYY-MM-DD HH:MM in UTC, or leave it blank"))
+        .map_err(|_| {
+            format!("\"{text}\" is not a date: use YYYY-MM-DD HH:MM in UTC, or leave it blank")
+        })
 }
 
 #[cfg(test)]
@@ -129,7 +135,10 @@ mod tests {
         assert_eq!(parse_expiry(" "), Ok(None));
         let at = parse_expiry("2027-01-31 12:30").unwrap().unwrap();
         assert_eq!(format_expiry(at), "2027-01-31 12:30");
-        assert_eq!(format_expiry(parse_expiry("2027-01-31").unwrap().unwrap()), "2027-01-31 00:00");
+        assert_eq!(
+            format_expiry(parse_expiry("2027-01-31").unwrap().unwrap()),
+            "2027-01-31 00:00"
+        );
         assert!(parse_expiry("next week").is_err());
     }
 }

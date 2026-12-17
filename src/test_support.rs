@@ -252,7 +252,9 @@ pub fn complete(state: &mut crate::app::AppState, task: iced::Task<crate::messag
     use futures_util::StreamExt;
     use iced_runtime::Action;
 
-    let Some(stream) = iced_runtime::task::into_stream(task) else { return };
+    let Some(stream) = iced_runtime::task::into_stream(task) else {
+        return;
+    };
     let messages: Vec<crate::message::Message> = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

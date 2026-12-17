@@ -9,8 +9,8 @@ use iced::{Alignment, Color, Element, Length, Padding};
 use crate::ui::components::segmented::{self, segmented};
 use crate::ui::components::{hairline, status_dot};
 use crate::ui::theme::{
-    CONTROL_SM, SEGMENT_INSET, SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT,
-    RADIUS_PILL, TEXT_CAPTION, TEXT_SM, Tokens,
+    CONTROL_SM, RADIUS_PILL, SEGMENT_INSET, SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT,
+    TEXT_CAPTION, TEXT_SM, Tokens,
 };
 
 pub struct Tab<'a, M> {
@@ -99,13 +99,16 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
             });
         if self.tabs.iter().any(|tab| tab.on_press.is_some()) {
             let active = self.tabs.iter().position(|tab| tab.active);
-            let segments = self
-                .tabs
-                .into_iter()
-                .fold(row![].padding(SEGMENT_INSET).align_y(Alignment::Center), |segments, tab| {
-                    segments.push(segment_view(t, tab))
-                });
-            items = items.push(segmented(segments, active, segmented::Colors::from_tokens(t), RADIUS_PILL));
+            let segments = self.tabs.into_iter().fold(
+                row![].padding(SEGMENT_INSET).align_y(Alignment::Center),
+                |segments, tab| segments.push(segment_view(t, tab)),
+            );
+            items = items.push(segmented(
+                segments,
+                active,
+                segmented::Colors::from_tokens(t),
+                RADIUS_PILL,
+            ));
         } else {
             for tab in self.tabs {
                 items = items.push(caption_view(t, tab));
@@ -139,7 +142,11 @@ fn tab_label<'a, M: 'a>(t: &'a Tokens, tab: &Tab<'a, M>) -> iced::widget::Row<'a
     }
     label = label.push(text(tab.label).size(TEXT_SM));
     if let Some(n) = tab.count {
-        label = label.push(text(crate::ui::format::count(n)).size(TEXT_CAPTION).color(t.text_muted));
+        label = label.push(
+            text(crate::ui::format::count(n))
+                .size(TEXT_CAPTION)
+                .color(t.text_muted),
+        );
     }
     label
 }
@@ -152,7 +159,9 @@ fn segment_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a
         .on_press_maybe(tab.on_press)
         .style(move |_, status| style(t, status, active));
     crate::ui::components::hover_box::hover_box(segment, move |hovered| container::Style {
-        background: (hovered && !active).then_some(iced::Background::Color(segmented::Colors::from_tokens(t).hover)),
+        background: (hovered && !active).then_some(iced::Background::Color(
+            segmented::Colors::from_tokens(t).hover,
+        )),
         border: iced::Border {
             radius: RADIUS_PILL.into(),
             ..Default::default()
@@ -172,7 +181,11 @@ fn caption_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a
         .into()
 }
 
-fn style(t: &Tokens, status: iced::widget::button::Status, active: bool) -> iced::widget::button::Style {
+fn style(
+    t: &Tokens,
+    status: iced::widget::button::Status,
+    active: bool,
+) -> iced::widget::button::Style {
     use iced::widget::button::Status;
     iced::widget::button::Style {
         background: None,
@@ -196,7 +209,11 @@ mod tests {
         assert_eq!(style(t, Status::Active, true).text_color, t.text);
         assert_eq!(style(t, Status::Hovered, false).text_color, t.text);
         assert_eq!(style(t, Status::Active, false).text_color, t.text_muted);
-        assert_eq!(style(t, Status::Disabled, false).text_color, t.text_muted, "captions stay muted");
+        assert_eq!(
+            style(t, Status::Disabled, false).text_color,
+            t.text_muted,
+            "captions stay muted"
+        );
     }
 
     #[test]

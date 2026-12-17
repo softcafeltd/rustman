@@ -1,6 +1,9 @@
 use iced::Element;
 
-use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, LoadMsg, Message, RequestMsg, RunnerMsg, ScriptsDialogMsg, SidebarMsg, VariablesDialogMsg};
+use crate::message::{
+    AuthDialogMsg, FolderDialogMsg, ImportMsg, LoadMsg, Message, RequestMsg, RunnerMsg,
+    ScriptsDialogMsg, SidebarMsg, VariablesDialogMsg,
+};
 use crate::state::sidebar::{AuthTarget, DeleteTarget, RenameTarget};
 use crate::ui::components::menu::{self, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
@@ -53,35 +56,58 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 AuthTarget::Group(id.clone())
             };
             entries.push(
-                Item::new("Run…", Message::Runner(RunnerMsg::Opened(auth_target.clone())))
-                    .icon(icons::send())
-                    .into(),
+                Item::new(
+                    "Run…",
+                    Message::Runner(RunnerMsg::Opened(auth_target.clone())),
+                )
+                .icon(icons::send())
+                .into(),
             );
             entries.push(
-                Item::new("Load test…", Message::Load(LoadMsg::Opened(auth_target.clone())))
-                    .icon(icons::send())
-                    .into(),
+                Item::new(
+                    "Load test…",
+                    Message::Load(LoadMsg::Opened(auth_target.clone())),
+                )
+                .icon(icons::send())
+                .into(),
             );
             entries.push(
-                Item::new("Scripts…", side(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::Opened(auth_target.clone()))))
-                    .icon(icons::braces())
-                    .into(),
+                Item::new(
+                    "Scripts…",
+                    side(SidebarMsg::ScriptsDialog(ScriptsDialogMsg::Opened(
+                        auth_target.clone(),
+                    ))),
+                )
+                .icon(icons::braces())
+                .into(),
             );
             entries.push(
-                Item::new("Auth…", side(SidebarMsg::AuthDialog(AuthDialogMsg::Opened(auth_target))))
-                    .icon(icons::lock())
-                    .into(),
+                Item::new(
+                    "Auth…",
+                    side(SidebarMsg::AuthDialog(AuthDialogMsg::Opened(auth_target))),
+                )
+                .icon(icons::lock())
+                .into(),
             );
             if parent_is_collection {
                 entries.push(
-                    Item::new("Variables…", side(SidebarMsg::VariablesDialog(VariablesDialogMsg::Opened(id.clone()))))
-                        .icon(icons::braces())
-                        .into(),
+                    Item::new(
+                        "Variables…",
+                        side(SidebarMsg::VariablesDialog(VariablesDialogMsg::Opened(
+                            id.clone(),
+                        ))),
+                    )
+                    .icon(icons::braces())
+                    .into(),
                 );
                 let has_spec = matches!(row.kind, RowKind::Collection { has_spec: true, .. });
                 entries.push(
                     Item::new(
-                        if has_spec { "Replace API spec…" } else { "Attach API spec…" },
+                        if has_spec {
+                            "Replace API spec…"
+                        } else {
+                            "Attach API spec…"
+                        },
                         Message::Import(ImportMsg::AttachSpec(id.clone())),
                     )
                     .icon(icons::file_plus())
@@ -89,15 +115,21 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 );
                 if has_spec {
                     entries.push(
-                        Item::new("Detach API spec", Message::Import(ImportMsg::DetachSpec(id.clone())))
-                            .icon(icons::trash())
-                            .into(),
+                        Item::new(
+                            "Detach API spec",
+                            Message::Import(ImportMsg::DetachSpec(id.clone())),
+                        )
+                        .icon(icons::trash())
+                        .into(),
                     );
                 }
                 entries.push(
-                    Item::new("Export…", Message::Import(ImportMsg::OpenExportDialog(id.clone())))
-                        .icon(icons::export())
-                        .into(),
+                    Item::new(
+                        "Export…",
+                        Message::Import(ImportMsg::OpenExportDialog(id.clone())),
+                    )
+                    .icon(icons::export())
+                    .into(),
                 );
             }
             entries.push(Entry::Separator);
@@ -120,9 +152,12 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 .into(),
             );
             entries.push(
-                Item::new("Load test…", Message::Load(LoadMsg::OpenedRequest(id.clone())))
-                    .icon(icons::send())
-                    .into(),
+                Item::new(
+                    "Load test…",
+                    Message::Load(LoadMsg::OpenedRequest(id.clone())),
+                )
+                .icon(icons::send())
+                .into(),
             );
             entries.push(rename(RenameTarget::Request {
                 id: id.clone(),
@@ -146,12 +181,18 @@ pub fn new_menu(t: &'static Tokens) -> Element<'static, Message> {
             .icon(icons::file_plus())
             .shortcut(shortcut("T"))
             .into(),
-        Item::new("New collection", Message::Sidebar(SidebarMsg::NewCollection))
-            .icon(icons::folder_plus())
-            .into(),
-        Item::new("New folder", Message::Sidebar(SidebarMsg::FolderDialog(FolderDialogMsg::Opened)))
-            .icon(icons::folder())
-            .into(),
+        Item::new(
+            "New collection",
+            Message::Sidebar(SidebarMsg::NewCollection),
+        )
+        .icon(icons::folder_plus())
+        .into(),
+        Item::new(
+            "New folder",
+            Message::Sidebar(SidebarMsg::FolderDialog(FolderDialogMsg::Opened)),
+        )
+        .icon(icons::folder())
+        .into(),
         Entry::Separator,
         Item::new(
             "Import cURL / Postman / OpenAPI…",
@@ -192,7 +233,10 @@ fn new_folder(parent_id: String, parent_is_collection: bool) -> Entry<'static, M
 }
 
 fn rename(target: RenameTarget) -> Entry<'static, Message> {
-    Item::new("Rename", Message::Sidebar(SidebarMsg::RenameStarted(target)))
-        .icon(icons::edit())
-        .into()
+    Item::new(
+        "Rename",
+        Message::Sidebar(SidebarMsg::RenameStarted(target)),
+    )
+    .icon(icons::edit())
+    .into()
 }

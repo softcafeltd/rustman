@@ -3,7 +3,9 @@ use std::time::Duration;
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::time::Instant;
-use iced::{Background, Color, Element, Event, Length, Rectangle, Size, Transformation, Vector, window};
+use iced::{
+    Background, Color, Element, Event, Length, Rectangle, Size, Transformation, Vector, window,
+};
 
 use crate::ui::animation::{ease_out_cubic, lerp, progress};
 
@@ -51,7 +53,11 @@ impl Entrance {
     }
 }
 
-pub fn motion<'a, M: 'a>(content: impl Into<Element<'a, M>>, entrance: Entrance, key: u64) -> Element<'a, M> {
+pub fn motion<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    entrance: Entrance,
+    key: u64,
+) -> Element<'a, M> {
     Element::new(Motion {
         content: content.into(),
         entrance,
@@ -112,13 +118,24 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Motion<'_, M> {
         self.content.as_widget().size()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
         self.content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits)
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -167,9 +184,13 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Motion<'_, M> {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.content
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.content.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn draw(
@@ -196,9 +217,15 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Motion<'_, M> {
             );
         }
         if p >= 1.0 {
-            self.content
-                .as_widget()
-                .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
             return;
         }
         let scale = lerp(self.entrance.from_scale, 1.0, p);
@@ -209,9 +236,15 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Motion<'_, M> {
             * Transformation::translate(-center.x, -center.y);
         renderer.with_layer(*viewport, |renderer| {
             renderer.with_transformation(transformation, |renderer| {
-                self.content
-                    .as_widget()
-                    .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+                self.content.as_widget().draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    style,
+                    layout,
+                    cursor,
+                    viewport,
+                );
             });
         });
         if let Some(cover) = self.entrance.cover {
@@ -235,9 +268,13 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for Motion<'_, M> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
-        self.content
-            .as_widget_mut()
-            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 
@@ -248,8 +285,16 @@ mod tests {
     #[test]
     fn an_entrance_starts_at_rest_and_lands_at_full() {
         let now = Instant::now();
-        let mut state = State { key: 0, start: None, now: None };
-        assert_eq!(state.eased(Entrance::POP.duration), 0.0, "drawn before the first frame: the starting pose");
+        let mut state = State {
+            key: 0,
+            start: None,
+            now: None,
+        };
+        assert_eq!(
+            state.eased(Entrance::POP.duration),
+            0.0,
+            "drawn before the first frame: the starting pose"
+        );
         state.start = Some(now);
         state.now = Some(now + Entrance::POP.duration);
         assert_eq!(state.eased(Entrance::POP.duration), 1.0);

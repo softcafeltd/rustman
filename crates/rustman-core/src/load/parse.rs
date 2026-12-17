@@ -29,9 +29,9 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
 pub fn parse_stages(text: &str) -> Result<Vec<Stage>, String> {
     let mut stages = Vec::new();
     for part in text.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let (vus, duration) = part
-            .split_once(':')
-            .ok_or_else(|| format!("{part:?} is not a stage; write it like 10:30s (users:duration)"))?;
+        let (vus, duration) = part.split_once(':').ok_or_else(|| {
+            format!("{part:?} is not a stage; write it like 10:30s (users:duration)")
+        })?;
         let vus: u32 = vus
             .trim()
             .parse()
@@ -72,8 +72,14 @@ mod tests {
         assert_eq!(
             stages,
             [
-                Stage { vus: 10, duration_ms: 30_000 },
-                Stage { vus: 50, duration_ms: 60_000 },
+                Stage {
+                    vus: 10,
+                    duration_ms: 30_000
+                },
+                Stage {
+                    vus: 50,
+                    duration_ms: 60_000
+                },
             ]
         );
         for bad in ["", "10", "x:30s", "10:", ":5s"] {

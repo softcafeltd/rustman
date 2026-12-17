@@ -15,8 +15,8 @@ use crate::ui::components::menu::panel_style;
 use crate::ui::components::tooltip;
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_LG, HAIRLINE, ICON_MD, LINE_LG, LINE_MD, MONO, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD,
-    SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, TEXT_XL, Tokens, UI_FONT_MEDIUM, line,
+    CONTROL_LG, HAIRLINE, ICON_MD, LINE_LG, LINE_MD, MONO, RADIUS_SM, SPACE_2XL, SPACE_LG,
+    SPACE_MD, SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, TEXT_XL, Tokens, UI_FONT_MEDIUM, line,
 };
 
 mod auth;
@@ -88,7 +88,11 @@ impl<'a> Dialog<'a> {
         crate::ui::widgets::overlay::modal_layer(card, self.dismiss, t.scrim, move |card| {
             container(column![
                 Space::new().height(Length::FillPortion(ABOVE)),
-                row![Space::new().width(Length::Fill), card, Space::new().width(Length::Fill)],
+                row![
+                    Space::new().width(Length::Fill),
+                    card,
+                    Space::new().width(Length::Fill)
+                ],
                 Space::new().height(Length::FillPortion(BELOW)),
             ])
             .width(Length::Fill)
@@ -99,20 +103,34 @@ impl<'a> Dialog<'a> {
 }
 
 fn title<'a>(t: &'a Tokens, s: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(s).size(TEXT_XL).line_height(line(LINE_LG)).font(UI_FONT_MEDIUM).color(t.text).into()
+    text(s)
+        .size(TEXT_XL)
+        .line_height(line(LINE_LG))
+        .font(UI_FONT_MEDIUM)
+        .color(t.text)
+        .into()
 }
 
 fn paragraph<'a>(t: &'a Tokens, s: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(s).size(TEXT_MD).line_height(line(LINE_MD)).color(t.on_raised.text_muted).into()
+    text(s)
+        .size(TEXT_MD)
+        .line_height(line(LINE_MD))
+        .color(t.on_raised.text_muted)
+        .into()
 }
 
 fn label<'a>(t: &'a Tokens, s: &'static str) -> Element<'a, Message> {
-    container(text(s).size(TEXT_SM).font(UI_FONT_MEDIUM).color(t.on_raised.text_muted))
-        .padding(Padding {
-            bottom: SPACE_XS + 2.0,
-            ..Padding::ZERO
-        })
-        .into()
+    container(
+        text(s)
+            .size(TEXT_SM)
+            .font(UI_FONT_MEDIUM)
+            .color(t.on_raised.text_muted),
+    )
+    .padding(Padding {
+        bottom: SPACE_XS + 2.0,
+        ..Padding::ZERO
+    })
+    .into()
 }
 
 fn cancel<'a>(t: &'a Tokens, label: &'static str, message: Message) -> Element<'a, Message> {
@@ -122,7 +140,11 @@ fn cancel<'a>(t: &'a Tokens, label: &'static str, message: Message) -> Element<'
 }
 
 /// The primary action; disabled while `message` is `None`.
-fn confirm<'a>(t: &'a Tokens, label: &'static str, message: impl Into<Option<Message>>) -> Element<'a, Message> {
+fn confirm<'a>(
+    t: &'a Tokens,
+    label: &'static str,
+    message: impl Into<Option<Message>>,
+) -> Element<'a, Message> {
     button_on(t, Surface::Raised, label, Variant::Primary, Size::Large)
         .on_press_maybe(message.into())
         .into()
@@ -130,25 +152,36 @@ fn confirm<'a>(t: &'a Tokens, label: &'static str, message: impl Into<Option<Mes
 
 /// The confirming action of a destructive dialog.
 fn danger<'a>(t: &'a Tokens, label: &'static str, message: Message) -> Element<'a, Message> {
-    button_on(t, Surface::Raised, label, Variant::Danger, Size::Large).on_press(message).into()
+    button_on(t, Surface::Raised, label, Variant::Danger, Size::Large)
+        .on_press(message)
+        .into()
 }
 
-fn panel<'a>(t: &'a Tokens, content: impl Into<Element<'a, Message>>) -> container::Container<'a, Message> {
-    container(content).width(Length::Fill).style(move |_| container::Style {
-        background: Some(Background::Color(t.surface)),
-        border: Border {
-            color: t.on_raised.border,
-            width: HAIRLINE,
-            radius: RADIUS_SM.into(),
-        },
-        ..Default::default()
-    })
+fn panel<'a>(
+    t: &'a Tokens,
+    content: impl Into<Element<'a, Message>>,
+) -> container::Container<'a, Message> {
+    container(content)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(t.surface)),
+            border: Border {
+                color: t.on_raised.border,
+                width: HAIRLINE,
+                radius: RADIUS_SM.into(),
+            },
+            ..Default::default()
+        })
 }
 
 pub(super) fn export_dialog(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
     let id = state.export_dialog_collection.clone().unwrap_or_default();
-    let name = state.collections.iter().find(|c| c.id == id).map_or("", |c| c.name.as_str());
+    let name = state
+        .collections
+        .iter()
+        .find(|c| c.id == id)
+        .map_or("", |c| c.name.as_str());
     let body = column![
         option(
             t,
@@ -183,7 +216,11 @@ pub(super) fn export_dialog(state: &AppState) -> Element<'_, Message> {
         title: title(t, format!("Export “{name}”")),
         subtitle: Some(paragraph(t, "Choose a format.")),
         body: body.into(),
-        footer: vec![cancel(t, "Cancel", Message::Import(ImportMsg::CloseExportDialog))],
+        footer: vec![cancel(
+            t,
+            "Cancel",
+            Message::Import(ImportMsg::CloseExportDialog),
+        )],
         dismiss: Message::Import(ImportMsg::CloseExportDialog),
     }
     .view(t)
@@ -263,7 +300,11 @@ pub(super) fn close_confirm_dialog(state: &AppState) -> Element<'_, Message> {
         body: paragraph(t, body),
         footer: vec![
             cancel(t, "Cancel", Message::Request(RequestMsg::CancelCloseTab)),
-            danger(t, "Discard changes", Message::Request(RequestMsg::ConfirmCloseTab)),
+            danger(
+                t,
+                "Discard changes",
+                Message::Request(RequestMsg::ConfirmCloseTab),
+            ),
         ],
         dismiss: Message::Request(RequestMsg::CancelCloseTab),
     }
@@ -297,7 +338,14 @@ pub(super) fn import_clash_dialog(state: &AppState) -> Element<'_, Message> {
     };
     let answer = |choice| Message::Import(ImportMsg::ClashResolved(choice));
     let incoming = &pending.collection.collection.name;
-    let copy = button_on(t, Surface::Raised, "Import as a copy", Variant::Secondary, Size::Large).on_press(answer(ClashChoice::Copy));
+    let copy = button_on(
+        t,
+        Surface::Raised,
+        "Import as a copy",
+        Variant::Secondary,
+        Size::Large,
+    )
+    .on_press(answer(ClashChoice::Copy));
     let (heading, body, mut footer): (String, String, Vec<Element<'_, Message>>) = match &pending.clash {
         Clash::Replaces { name, requests } => (
             format!("Replace '{name}'?"),
@@ -315,9 +363,15 @@ pub(super) fn import_clash_dialog(state: &AppState) -> Element<'_, Message> {
     };
     footer.insert(0, cancel(t, "Skip", answer(ClashChoice::Skip)));
     footer.push(match &pending.clash {
-        Clash::Replaces { name, .. } => button_on(t, Surface::Raised, format!("Replace '{name}'"), Variant::Primary, Size::Large)
-            .on_press(answer(ClashChoice::Replace))
-            .into(),
+        Clash::Replaces { name, .. } => button_on(
+            t,
+            Surface::Raised,
+            format!("Replace '{name}'"),
+            Variant::Primary,
+            Size::Large,
+        )
+        .on_press(answer(ClashChoice::Replace))
+        .into(),
         Clash::SharesIds => confirm(t, "Import as a copy", answer(ClashChoice::Copy)),
     });
     Dialog {
@@ -415,11 +469,18 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
         width: WIDE,
         title: title(
             t,
-            if lang == crate::services::codegen::Lang::Curl { "Copy as cURL" } else { "Generate code" },
+            if lang == crate::services::codegen::Lang::Curl {
+                "Copy as cURL"
+            } else {
+                "Generate code"
+            },
         ),
         subtitle: None,
         body: body.into(),
-        footer: vec![cancel(t, "Close", Message::Request(RequestMsg::CloseCurlModal)), copy.into()],
+        footer: vec![
+            cancel(t, "Close", Message::Request(RequestMsg::CloseCurlModal)),
+            copy.into(),
+        ],
         dismiss: Message::Request(RequestMsg::CloseCurlModal),
     }
     .view(t)
@@ -428,7 +489,10 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
 pub(super) fn import_dialog(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
     let body: Element<'_, Message> = if state.importing {
-        container(paragraph(t, "Reading the command…")).height(OPTION_ROW).center_y(OPTION_ROW).into()
+        container(paragraph(t, "Reading the command…"))
+            .height(OPTION_ROW)
+            .center_y(OPTION_ROW)
+            .into()
     } else {
         column![
             option(
@@ -461,9 +525,16 @@ pub(super) fn import_dialog(state: &AppState) -> Element<'_, Message> {
     Dialog {
         width: MEDIUM,
         title: title(t, "Import"),
-        subtitle: Some(paragraph(t, "Bring in a request from the command line, or a whole collection.")),
+        subtitle: Some(paragraph(
+            t,
+            "Bring in a request from the command line, or a whole collection.",
+        )),
         body,
-        footer: vec![cancel(t, "Cancel", Message::Request(RequestMsg::CloseImportDialog))],
+        footer: vec![cancel(
+            t,
+            "Cancel",
+            Message::Request(RequestMsg::CloseImportDialog),
+        )],
         dismiss: Message::Request(RequestMsg::CloseImportDialog),
     }
     .view(t)

@@ -106,8 +106,10 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         .padding([8, 12]),
     );
 
-    let (contract, own): (Vec<&TestResult>, Vec<&TestResult>) =
-        tab.test_results.iter().partition(|r| r.name.starts_with(CONTRACT_PREFIX));
+    let (contract, own): (Vec<&TestResult>, Vec<&TestResult>) = tab
+        .test_results
+        .iter()
+        .partition(|r| r.name.starts_with(CONTRACT_PREFIX));
     for result in own {
         col = col.push(result_row(result, &result.name));
     }
@@ -116,13 +118,20 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
         let heading = if failed == 0 {
             "Contract: matches the API spec".to_owned()
         } else {
-            format!("Contract: {failed} mismatch{} with the API spec", if failed == 1 { "" } else { "es" })
+            format!(
+                "Contract: {failed} mismatch{} with the API spec",
+                if failed == 1 { "" } else { "es" }
+            )
         };
         col = col.push(
             container(
                 text(heading)
                     .size(11)
-                    .color(if failed == 0 { Palette::success() } else { Palette::error() })
+                    .color(if failed == 0 {
+                        Palette::success()
+                    } else {
+                        Palette::error()
+                    })
                     .font(crate::ui::theme::UI_FONT_MEDIUM),
             )
             .padding([12, 12]),
@@ -148,7 +157,13 @@ fn result_row<'a>(result: &TestResult, label: &str) -> Element<'a, Message> {
     };
     container(
         row![
-            container(text(icon).size(12).color(color).font(crate::ui::theme::MONO)).width(24),
+            container(
+                text(icon)
+                    .size(12)
+                    .color(color)
+                    .font(crate::ui::theme::MONO)
+            )
+            .width(24),
             text(label.to_owned()).size(12).color(Palette::text()),
         ]
         .align_y(iced::Alignment::Center)

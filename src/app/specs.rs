@@ -17,7 +17,10 @@ pub(crate) fn contracts_from(specs: &[ApiSpec]) -> HashMap<String, ContractHandl
         .filter_map(|spec| match swagger::contract(&spec.source) {
             Ok(contract) => Some((spec.collection_id.clone(), ContractHandle::new(contract))),
             Err(e) => {
-                eprintln!("rustman: the API spec {} is unusable, so no contract check: {e}", spec.name);
+                eprintln!(
+                    "rustman: the API spec {} is unusable, so no contract check: {e}",
+                    spec.name
+                );
                 None
             }
         })
@@ -32,11 +35,18 @@ fn now_secs() -> i64 {
 
 impl AppState {
     pub(crate) fn spec_of(&self, collection_id: &str) -> Option<&ApiSpec> {
-        self.api_specs.iter().find(|s| s.collection_id == collection_id)
+        self.api_specs
+            .iter()
+            .find(|s| s.collection_id == collection_id)
     }
 
     /// Makes `source` the collection's spec, after checking it reads as one.
-    pub(crate) fn attach_spec(&mut self, collection_id: &str, name: String, source: String) -> Result<SpecFormat, String> {
+    pub(crate) fn attach_spec(
+        &mut self,
+        collection_id: &str,
+        name: String,
+        source: String,
+    ) -> Result<SpecFormat, String> {
         if !self.collections.iter().any(|c| c.id == collection_id) {
             return Err("that collection no longer exists".to_owned());
         }
@@ -45,7 +55,8 @@ impl AppState {
         let spec = ApiSpec::new(collection_id, name, format, source, now_secs());
         self.api_specs.retain(|s| s.collection_id != collection_id);
         self.api_specs.push(spec.clone());
-        self.contracts.insert(collection_id.to_owned(), ContractHandle::new(contract));
+        self.contracts
+            .insert(collection_id.to_owned(), ContractHandle::new(contract));
         self.write(vec![Change::PutApiSpec(spec)]);
         Ok(format)
     }
@@ -68,7 +79,8 @@ mod tests {
 
     use super::*;
 
-    const SPEC: &str = r#"{"openapi":"3.0.0","paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
+    const SPEC: &str =
+        r#"{"openapi":"3.0.0","paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
 
     fn app_with_collection() -> (AppState, TempDir, String) {
         let dir = TempDir::new("specs");
@@ -82,10 +94,17 @@ mod tests {
     #[test]
     fn attach_replace_and_detach_a_spec() {
         let (mut state, _dir, id) = app_with_collection();
-        assert_eq!(state.attach_spec(&id, "a.json".into(), SPEC.into()), Ok(SpecFormat::OpenApi3));
+        assert_eq!(
+            state.attach_spec(&id, "a.json".into(), SPEC.into()),
+            Ok(SpecFormat::OpenApi3)
+        );
         assert!(state.contracts.contains_key(&id));
         state
-            .attach_spec(&id, "b.json".into(), r#"{"swagger":"2.0","paths":{}}"#.into())
+            .attach_spec(
+                &id,
+                "b.json".into(),
+                r#"{"swagger":"2.0","paths":{}}"#.into(),
+            )
             .unwrap();
         assert_eq!(state.api_specs.len(), 1);
         assert_eq!(state.spec_of(&id).unwrap().name, "b.json");
@@ -105,10 +124,15 @@ mod tests {
     #[test]
     fn a_spec_survives_a_restart() {
         let (mut state, dir, id) = app_with_collection();
-        state.attach_spec(&id, "a.json".into(), SPEC.into()).unwrap();
+        state
+            .attach_spec(&id, "a.json".into(), SPEC.into())
+            .unwrap();
         drop(state);
         let reloaded = crate::app::boot::load(dir.path().to_path_buf());
-        assert_eq!(reloaded.spec_of(&id).map(|s| s.name.as_str()), Some("a.json"));
+        assert_eq!(
+            reloaded.spec_of(&id).map(|s| s.name.as_str()),
+            Some("a.json")
+        );
         assert!(reloaded.contracts.contains_key(&id));
     }
 }

@@ -1,29 +1,28 @@
 use std::time::Duration;
 
 use iced::Task;
-use tokio_util::sync::CancellationToken;
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{ScriptChain, ScriptsOutcome, prepare};
 use rustman_core::script_chain::{Listen, build_chain};
 use rustman_core::store::{Change, WorkspaceStore};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     domain::collection::SavedRequest,
+    domain::environment::AppEnvironment,
     domain::group::inherited_auth,
     domain::model::{AuthKind, Request},
-    domain::environment::AppEnvironment,
     domain::oauth2::{OAuth2Auth, parse_token_response},
     domain::resolved::ResolvedRequest,
     jobs::JobKind,
     message::{AppMsg, FormatTarget, Message},
-    services::http::{HttpResult, ReqwestTransport},
     services::format,
+    services::http::{HttpResult, ReqwestTransport},
     state::tabs::{RequestTabState, TokenFetch},
 };
 
-
-use super::scripting::{self, Engine};
 use super::AppState;
+use super::scripting::{self, Engine};
 
 pub(crate) fn format_body(
     tab: &mut RequestTabState,
@@ -75,7 +74,9 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
         (
             state.with_inherited_auth(tab, tab.to_request()),
             state.script_chain(tab, Listen::PreRequest),
-            tab.saved_as.as_ref().map(|(collection_id, _)| collection_id.clone()),
+            tab.saved_as
+                .as_ref()
+                .map(|(collection_id, _)| collection_id.clone()),
         )
     };
     let env = state.active_env().cloned();
@@ -142,13 +143,21 @@ pub(crate) fn finish_pre_request(
         return Task::none();
     }
     if scripts.next.is_some() {
-        scripts.logs.push("setNextRequest applies in the runner only and was ignored".to_owned());
+        scripts
+            .logs
+            .push("setNextRequest applies in the runner only and was ignored".to_owned());
     }
     if scripts.skipped {
-        scripts.logs.push("Skipped by script: pm.execution.skipRequest()".to_owned());
+        scripts
+            .logs
+            .push("Skipped by script: pm.execution.skipRequest()".to_owned());
         if let Some(tab) = state.tabs.get_mut(tab_id) {
             tab.set_script_logs(scripts.logs);
-            fail_before_sending(tab, "Skipped by script: nothing was sent".to_owned(), timeout_ms);
+            fail_before_sending(
+                tab,
+                "Skipped by script: nothing was sent".to_owned(),
+                timeout_ms,
+            );
         }
         return Task::none();
     }
@@ -156,12 +165,19 @@ pub(crate) fn finish_pre_request(
         Ok(client) => client.clone(),
         Err(e) => {
             if let Some(tab) = state.tabs.get_mut(tab_id) {
-                fail_before_sending(tab, format!("Couldn't set up the HTTP client: {e}"), timeout_ms);
+                fail_before_sending(
+                    tab,
+                    format!("Couldn't set up the HTTP client: {e}"),
+                    timeout_ms,
+                );
             }
             return Task::none();
         }
     };
-    let runner = Runner::new(ReqwestTransport::new(client), send_options(timeout, model.retry));
+    let runner = Runner::new(
+        ReqwestTransport::new(client),
+        send_options(timeout, model.retry),
+    );
     let Some(tab) = state.tabs.tabs.iter().find(|t| t.id == tab_id) else {
         return Task::none();
     };
@@ -192,7 +208,11 @@ pub(crate) fn finish_pre_request(
 }
 
 fn send_options(timeout: Duration, retry: Option<rustman_core::retry::Retry>) -> SendOptions {
-    SendOptions { timeout, retry, ..SendOptions::default() }
+    SendOptions {
+        timeout,
+        retry,
+        ..SendOptions::default()
+    }
 }
 
 impl AppState {
@@ -203,15 +223,24 @@ impl AppState {
             Listen::PreRequest => self.global_pre_request_editor.text(),
             Listen::Test => self.global_test_editor.text(),
         };
-        let saved = tab.saved_as.as_ref().and_then(|(collection_id, request_id)| {
-            let collection = self.collections.iter().find(|c| &c.id == collection_id)?;
-            let group_id = self
-                .requests
-                .get(collection_id)
-                .and_then(|requests| requests.iter().find(|r| &r.id == request_id))
-                .and_then(|r| r.group_id.as_deref());
-            Some(build_chain(&global, collection, &self.groups, group_id, listen))
-        });
+        let saved = tab
+            .saved_as
+            .as_ref()
+            .and_then(|(collection_id, request_id)| {
+                let collection = self.collections.iter().find(|c| &c.id == collection_id)?;
+                let group_id = self
+                    .requests
+                    .get(collection_id)
+                    .and_then(|requests| requests.iter().find(|r| &r.id == request_id))
+                    .and_then(|r| r.group_id.as_deref());
+                Some(build_chain(
+                    &global,
+                    collection,
+                    &self.groups,
+                    group_id,
+                    listen,
+                ))
+            });
         let mut chain = saved.unwrap_or_else(|| {
             let label = match listen {
                 Listen::PreRequest => "Global pre-request script",
@@ -226,7 +255,11 @@ impl AppState {
         if listen == Listen::Test
             && let Some((collection_id, _)) = &tab.saved_as
         {
-            chain.contract = self.contracts.get(collection_id).cloned().unwrap_or_default();
+            chain.contract = self
+                .contracts
+                .get(collection_id)
+                .cloned()
+                .unwrap_or_default();
         }
         chain
     }
@@ -234,7 +267,11 @@ impl AppState {
     /// `request` with the auth it inherits filled in from its folders and
     /// collection. A tab that was never saved has no parent, so inheriting
     /// sends nothing.
-    pub(crate) fn with_inherited_auth(&self, tab: &RequestTabState, mut request: Request) -> Request {
+    pub(crate) fn with_inherited_auth(
+        &self,
+        tab: &RequestTabState,
+        mut request: Request,
+    ) -> Request {
         if request.auth.active != AuthKind::Inherit {
             return request;
         }
@@ -293,12 +330,17 @@ pub(crate) fn token_call(
     oauth2: &OAuth2Auth,
     env: Option<&AppEnvironment>,
 ) -> Result<TokenCall, String> {
-    let request = oauth2.token_request(env).map_err(|error| error.to_string())?;
+    let request = oauth2
+        .token_request(env)
+        .map_err(|error| error.to_string())?;
     let client = state
         .http()
         .map_err(|error| format!("Couldn't set up the HTTP client: {error}"))?
         .clone();
-    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout(), None));
+    let runner = Runner::new(
+        ReqwestTransport::new(client),
+        send_options(state.request_timeout(), None),
+    );
     Ok(TokenCall { request, runner })
 }
 
@@ -317,7 +359,11 @@ pub(crate) fn fetch_oauth2_token(state: &mut AppState) -> Task<Message> {
     let (generation, cancel) = tab.jobs.start(JobKind::Token);
     let tab_id = tab.id.clone();
     call.run(cancel, move |result| {
-        Message::App(AppMsg::OAuth2TokenFetched { generation, tab_id, result })
+        Message::App(AppMsg::OAuth2TokenFetched {
+            generation,
+            tab_id,
+            result,
+        })
     })
 }
 
@@ -331,12 +377,15 @@ pub(crate) struct Placement {
 impl Placement {
     /// After the last request directly in `group_id`, or in the collection's
     /// root without one.
-    pub(crate) fn last_in(state: &AppState, collection_id: String, group_id: Option<String>) -> Self {
+    pub(crate) fn last_in(
+        state: &AppState,
+        collection_id: String,
+        group_id: Option<String>,
+    ) -> Self {
         let parent = group_id.as_deref().unwrap_or(&collection_id);
-        let sort_order = state
-            .requests
-            .get(&collection_id)
-            .map_or(0, |reqs| crate::app::tree::next_request_order(reqs, parent, group_id.is_none()));
+        let sort_order = state.requests.get(&collection_id).map_or(0, |reqs| {
+            crate::app::tree::next_request_order(reqs, parent, group_id.is_none())
+        });
         Self {
             collection_id,
             group_id,
@@ -349,13 +398,28 @@ impl Placement {
 /// place still exists. A request missing from a live collection goes back
 /// to its root.
 pub(crate) fn current_placement(state: &AppState, tab_id: &str) -> Option<(String, Placement)> {
-    let (collection_id, request_id) = state.tabs.tabs.iter().find(|t| t.id == tab_id)?.saved_as.clone()?;
+    let (collection_id, request_id) = state
+        .tabs
+        .tabs
+        .iter()
+        .find(|t| t.id == tab_id)?
+        .saved_as
+        .clone()?;
     if !state.collections.iter().any(|c| c.id == collection_id) {
         return None;
     }
-    let existing = state.requests.get(&collection_id).and_then(|reqs| reqs.iter().find(|r| r.id == request_id));
+    let existing = state
+        .requests
+        .get(&collection_id)
+        .and_then(|reqs| reqs.iter().find(|r| r.id == request_id));
     let placement = match existing {
-        Some(r) if r.group_id.as_ref().is_some_and(|g| !state.groups.iter().any(|x| &x.id == g)) => return None,
+        Some(r)
+            if r.group_id
+                .as_ref()
+                .is_some_and(|g| !state.groups.iter().any(|x| &x.id == g)) =>
+        {
+            return None;
+        }
         Some(r) => Placement {
             collection_id,
             group_id: r.group_id.clone(),
@@ -368,7 +432,12 @@ pub(crate) fn current_placement(state: &AppState, tab_id: &str) -> Option<(Strin
 
 /// Writes tab `tab_id` as request `request_id` at `placement`, binds the
 /// tab to it and reveals it in the tree.
-pub(crate) fn save_request(state: &mut AppState, tab_id: &str, request_id: String, placement: Placement) -> Task<Message> {
+pub(crate) fn save_request(
+    state: &mut AppState,
+    tab_id: &str,
+    request_id: String,
+    placement: Placement,
+) -> Task<Message> {
     let Some(tab) = state.tabs.get_mut(tab_id) else {
         return Task::none();
     };
@@ -391,10 +460,19 @@ pub(crate) fn save_request(state: &mut AppState, tab_id: &str, request_id: Strin
                 move |error| Message::App(AppMsg::RequestSaveFailed { tab_id, error }),
             );
         }
-        Some(_) => state.status_message = Some("Couldn't save the request: this window is read-only".to_owned()),
-        None => state.status_message = Some("Couldn't save the request: the database isn't open".to_owned()),
+        Some(_) => {
+            state.status_message =
+                Some("Couldn't save the request: this window is read-only".to_owned())
+        }
+        None => {
+            state.status_message =
+                Some("Couldn't save the request: the database isn't open".to_owned())
+        }
     }
-    let bucket = state.requests.entry(placement.collection_id.clone()).or_default();
+    let bucket = state
+        .requests
+        .entry(placement.collection_id.clone())
+        .or_default();
     match bucket.iter_mut().find(|r| r.id == request_id) {
         Some(existing) => *existing = req,
         None => bucket.push(req),
@@ -405,7 +483,10 @@ pub(crate) fn save_request(state: &mut AppState, tab_id: &str, request_id: Strin
 
 fn reveal(state: &mut AppState, placement: &Placement) {
     let Some(mut current) = placement.group_id.clone() else {
-        state.sidebar.expanded.insert(placement.collection_id.clone());
+        state
+            .sidebar
+            .expanded
+            .insert(placement.collection_id.clone());
         return;
     };
     loop {
@@ -430,12 +511,21 @@ mod inheritance_tests {
     use crate::state::tabs::RequestTabState;
 
     fn bearer(token: &str) -> AuthSettings {
-        let mut auth = AuthSettings { active: AuthKind::Bearer, ..AuthSettings::default() };
+        let mut auth = AuthSettings {
+            active: AuthKind::Bearer,
+            ..AuthSettings::default()
+        };
         auth.bearer.token = token.into();
         auth
     }
 
-    fn state_with_saved_request(auth_type: AuthType) -> (crate::app::AppState, crate::test_support::TempDir, RequestTabState) {
+    fn state_with_saved_request(
+        auth_type: AuthType,
+    ) -> (
+        crate::app::AppState,
+        crate::test_support::TempDir,
+        RequestTabState,
+    ) {
         let dir = crate::test_support::TempDir::new("inherit-send");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
         let mut collection = Collection::new("API".into());
@@ -445,22 +535,37 @@ mod inheritance_tests {
             group.auth = bearer("folder");
             group
         };
-        let mut request = SavedRequest::new_in_group(collection.id.clone(), Some(folder.id.clone()), "r".into(), 0);
+        let mut request = SavedRequest::new_in_group(
+            collection.id.clone(),
+            Some(folder.id.clone()),
+            "r".into(),
+            0,
+        );
         request.auth_type = auth_type;
-        state.requests.insert(collection.id.clone(), vec![request.clone()]);
+        state
+            .requests
+            .insert(collection.id.clone(), vec![request.clone()]);
         state.collections.push(collection);
         state.groups.push(folder);
         (state, dir, RequestTabState::from_saved(&request))
     }
 
     fn sent_auth(state: &crate::app::AppState, tab: &RequestTabState) -> Auth<String> {
-        state.with_inherited_auth(tab, tab.to_request()).resolve(None).auth
+        state
+            .with_inherited_auth(tab, tab.to_request())
+            .resolve(None)
+            .auth
     }
 
     #[test]
     fn a_saved_request_that_inherits_sends_its_folders_auth() {
         let (state, _dir, tab) = state_with_saved_request(AuthType::Inherit);
-        assert_eq!(sent_auth(&state, &tab), Auth::Bearer { token: "folder".into() });
+        assert_eq!(
+            sent_auth(&state, &tab),
+            Auth::Bearer {
+                token: "folder".into()
+            }
+        );
     }
 
     #[test]
@@ -486,9 +591,9 @@ mod tests {
 
     use super::*;
     use crate::domain::environment::AppEnvironment;
+    use crate::domain::request::KeyValue;
     #[cfg(feature = "js-scripts")]
     use crate::domain::request::{BodyType, HttpMethod};
-    use crate::domain::request::KeyValue;
     #[cfg(feature = "js-scripts")]
     use crate::state::tabs::make_code_editor;
     use crate::test_support::{TempDir, complete};
@@ -500,15 +605,23 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .unwrap();
             let mut raw = Vec::new();
             let mut buf = [0; 4096];
             let complete = |raw: &[u8]| {
                 let text = String::from_utf8_lossy(raw);
-                let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+                let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                    return false;
+                };
                 let length = head
                     .lines()
-                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+                    .find_map(|l| {
+                        l.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .map(|v| v.trim().parse().unwrap())
+                    })
                     .unwrap_or(0);
                 body.len() >= length
             };
@@ -517,7 +630,9 @@ mod tests {
                 assert!(n > 0, "the client closed before sending the whole request");
                 raw.extend_from_slice(&buf[..n]);
             }
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
             String::from_utf8_lossy(&raw).into_owned()
         });
         (url, server)
@@ -543,8 +658,17 @@ mod tests {
         let task = send_request(&mut state);
         complete(&mut state, task);
 
-        assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
-        let error = state.tabs.active_tab().response.as_ref().and_then(|r| r.error.clone());
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
+        let error = state
+            .tabs
+            .active_tab()
+            .response
+            .as_ref()
+            .and_then(|r| r.error.clone());
         assert!(error.is_some(), "the request timed out");
         server.join().unwrap();
     }
@@ -581,17 +705,27 @@ mod tests {
             description: String::new(),
         }];
         if cfg!(feature = "js-scripts") {
-            tab.pre_request_editor = crate::state::tabs::make_code_editor("pm.environment.set(\"token\", \"from-script\");", "js");
+            tab.pre_request_editor = crate::state::tabs::make_code_editor(
+                "pm.environment.set(\"token\", \"from-script\");",
+                "js",
+            );
         }
 
         let task = send_request(&mut state);
         complete(&mut state, task);
         server.join().unwrap();
 
-        let expected: &[&str] = if cfg!(feature = "js-scripts") { &["query"] } else { &["query", "token"] };
+        let expected: &[&str] = if cfg!(feature = "js-scripts") {
+            &["query"]
+        } else {
+            &["query", "token"]
+        };
         assert_eq!(state.tabs.active_tab().sent_unresolved, expected);
         std::hint::black_box(crate::ui::layout::view(&state));
-        let _ = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::UnresolvedNoticeDismissed));
+        let _ = crate::app::update::update(
+            &mut state,
+            Message::Request(crate::message::RequestMsg::UnresolvedNoticeDismissed),
+        );
         assert!(state.tabs.active_tab().sent_unresolved.is_empty());
     }
 
@@ -607,12 +741,21 @@ mod tests {
         let started = std::time::Instant::now();
         let task = send_request(&mut state);
 
-        assert!(started.elapsed() < Duration::from_millis(500), "send_request ran the script itself");
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "send_request ran the script itself"
+        );
         assert!(state.tabs.active_tab().is_loading);
         complete(&mut state, task);
         let tab = state.tabs.active_tab();
         assert!(!tab.is_loading);
-        assert!(tab.script_error.as_deref().is_some_and(|e| e.starts_with("Pre-request script error")), "{:?}", tab.script_error);
+        assert!(
+            tab.script_error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("Pre-request script error")),
+            "{:?}",
+            tab.script_error
+        );
     }
 
     #[test]
@@ -640,8 +783,14 @@ mod tests {
             enabled: true,
             description: String::new(),
         }];
-        tab.pre_request_editor = make_code_editor("pm.environment.set(\"token\", \"new\");\npm.request.body.raw = \"sent\";", "txt");
-        tab.test_editor = make_code_editor("pm.test(\"saw the sent body\", () => pm.expect(pm.request.body.raw).to.equal(\"sent\"));", "txt");
+        tab.pre_request_editor = make_code_editor(
+            "pm.environment.set(\"token\", \"new\");\npm.request.body.raw = \"sent\";",
+            "txt",
+        );
+        tab.test_editor = make_code_editor(
+            "pm.test(\"saw the sent body\", () => pm.expect(pm.request.body.raw).to.equal(\"sent\"));",
+            "txt",
+        );
 
         let task = send_request(&mut state);
         complete(&mut state, task);
@@ -649,11 +798,25 @@ mod tests {
         let tab = state.tabs.active_tab();
         assert_eq!(tab.response.as_ref().and_then(|r| r.error.clone()), None);
         let wire = server.join().unwrap();
-        assert!(wire.to_ascii_lowercase().contains("x-token: new"), "set_env then {{{{token}}}}: {wire}");
-        assert!(wire.ends_with("\r\n\r\nsent"), "set_body is what goes out: {wire}");
+        assert!(
+            wire.to_ascii_lowercase().contains("x-token: new"),
+            "set_env then {{{{token}}}}: {wire}"
+        );
+        assert!(
+            wire.ends_with("\r\n\r\nsent"),
+            "set_body is what goes out: {wire}"
+        );
         assert_eq!(tab.script_error, None);
-        let results: Vec<_> = tab.test_results.iter().map(|t| (t.name.as_str(), t.passed)).collect();
-        assert_eq!(results, [("saw the sent body", true)], "body() in a test is the body sent");
+        let results: Vec<_> = tab
+            .test_results
+            .iter()
+            .map(|t| (t.name.as_str(), t.passed))
+            .collect();
+        assert_eq!(
+            results,
+            [("saw the sent body", true)],
+            "body() in a test is the body sent"
+        );
     }
 
     #[test]
@@ -683,14 +846,23 @@ mod tests {
         tab.saved_as = Some((collection_id, "request".into()));
         tab.url = url;
         tab.headers = ["from_collection", "shared"]
-            .map(|key| KeyValue { id: key.into(), key: format!("X-{key}"), value: format!("{{{{{key}}}}}"), enabled: true, description: String::new() })
+            .map(|key| KeyValue {
+                id: key.into(),
+                key: format!("X-{key}"),
+                value: format!("{{{{{key}}}}}"),
+                enabled: true,
+                description: String::new(),
+            })
             .to_vec();
 
         let task = send_request(&mut state);
         complete(&mut state, task);
 
         let wire = server.join().unwrap().to_ascii_lowercase();
-        assert!(wire.contains("x-from_collection: collection-from_collection"), "{wire}");
+        assert!(
+            wire.contains("x-from_collection: collection-from_collection"),
+            "{wire}"
+        );
         assert!(wire.contains("x-shared: environment"), "{wire}");
     }
 }

@@ -320,10 +320,16 @@ fn pre_e1_form_requests_keep_the_encoding_they_were_sent_with() {
     let reqs: Vec<SavedRequest> = decode("legacy/saved_request_variants_2026_12_e1.json");
     let upload = reqs.iter().find(|r| r.id == "req-patch").unwrap();
     assert_eq!(upload.body_type, BodyType::FormData);
-    assert_eq!(Request::from(upload.clone()).body.kind, crate::domain::model::BodyKind::UrlEncoded);
+    assert_eq!(
+        Request::from(upload.clone()).body.kind,
+        crate::domain::model::BodyKind::UrlEncoded
+    );
     let mut with_file = upload.clone();
     with_file.form_data_fields[1].enabled = true;
-    assert_eq!(Request::from(with_file).body.kind, crate::domain::model::BodyKind::Form);
+    assert_eq!(
+        Request::from(with_file).body.kind,
+        crate::domain::model::BodyKind::Form
+    );
 }
 
 #[test]
@@ -371,12 +377,19 @@ fn saved_request_variants_golden_reads_back() {
         .find(|r| r.auth_type == AuthType::JwtUser)
         .unwrap();
     assert_eq!(jwt.graphql_variables, "{\"dryRun\": true}");
-    let retry = reqs.iter().find(|r| r.id == "req-retry").unwrap().retry.unwrap();
+    let retry = reqs
+        .iter()
+        .find(|r| r.id == "req-retry")
+        .unwrap()
+        .retry
+        .unwrap();
     assert_eq!((retry.count, retry.delay_ms), (3, 250));
     assert_eq!(retry.backoff, rustman_core::retry::Backoff::Exponential);
     assert!(retry.on.network && retry.on.status_5xx && !retry.on.status_429);
     assert!(
-        reqs.iter().filter(|r| r.retry.is_none()).all(|r| as_written(r).get("retry").is_none()),
+        reqs.iter()
+            .filter(|r| r.retry.is_none())
+            .all(|r| as_written(r).get("retry").is_none()),
         "a request that never retries writes no retry field"
     );
     assert_resaves_unchanged(name, &reqs);
@@ -437,7 +450,8 @@ fn every_saved_request() -> Vec<SavedRequest> {
     all.extend(sample_collection().all_requests().into_iter().cloned());
     all.extend(second_collection().all_requests().into_iter().cloned());
     all.push(decode("legacy/saved_request_2026_08.json"));
-    let legacy = import::native_import(&read_golden("legacy/collection_file_2026_08.json")).unwrap();
+    let legacy =
+        import::native_import(&read_golden("legacy/collection_file_2026_08.json")).unwrap();
     all.extend(legacy[0].requests.iter().cloned());
     all
 }
@@ -756,10 +770,18 @@ fn legacy_git_collection_with_secrets_keeps_them() {
     let legacy_scripts: Vec<(String, String, String)> = loaded[0]
         .all_requests()
         .iter()
-        .map(|r| (r.id.clone(), r.pre_request_script.clone(), r.test_script.clone()))
+        .map(|r| {
+            (
+                r.id.clone(),
+                r.pre_request_script.clone(),
+                r.test_script.clone(),
+            )
+        })
         .collect();
-    let mut stack: Vec<&mut crate::domain::group::ImportedGroup> = expected.groups.iter_mut().collect();
-    let mut requests: Vec<&mut crate::domain::collection::SavedRequest> = expected.requests.iter_mut().collect();
+    let mut stack: Vec<&mut crate::domain::group::ImportedGroup> =
+        expected.groups.iter_mut().collect();
+    let mut requests: Vec<&mut crate::domain::collection::SavedRequest> =
+        expected.requests.iter_mut().collect();
     while let Some(group) = stack.pop() {
         requests.extend(group.requests.iter_mut());
         stack.extend(group.groups.iter_mut());
@@ -833,7 +855,11 @@ fn pre_e6_environment_rows_load_enabled_and_not_secret() {
     let envs = storage::get_environments(&conn).unwrap();
     assert_eq!(envs.len(), 2);
     for env in &envs {
-        assert!(env.disabled.is_empty() && env.secret.is_empty(), "{}", env.name);
+        assert!(
+            env.disabled.is_empty() && env.secret.is_empty(),
+            "{}",
+            env.name
+        );
     }
     assert_eq!(envs[1].variables["token"], "{{vault_token}}");
 }

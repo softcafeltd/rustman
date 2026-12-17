@@ -9,7 +9,11 @@ use crate::{
     domain::collection::SavedRequest,
     message::{Message, SettingsMsg},
     services::storage,
-    state::{session::AppSession, sidebar::SidebarState, tabs::{RequestTabState, TabManager}},
+    state::{
+        session::AppSession,
+        sidebar::SidebarState,
+        tabs::{RequestTabState, TabManager},
+    },
 };
 
 use super::AppState;
@@ -57,16 +61,34 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
             data.read_only.map(|why| why.to_string()),
             Some(data.lock),
         ),
-        Err(e) => (None, Some(format!("Couldn't open the database, so nothing is being saved: {e}")), None),
+        Err(e) => (
+            None,
+            Some(format!(
+                "Couldn't open the database, so nothing is being saved: {e}"
+            )),
+            None,
+        ),
     };
     let writable = db.is_some() && storage_error.is_none();
 
     // Read before the store thread starts, in one snapshot: the first frame
     // waits on it either way.
-    let Workspace { collections, groups, requests: saved_requests, mut environments, globals, api_specs, baselines } =
-        db.as_ref().and_then(|db| db.load_workspace().ok()).unwrap_or_default();
-    let mut requests: HashMap<String, Vec<SavedRequest>> =
-        collections.iter().map(|c| (c.id.clone(), Vec::new())).collect();
+    let Workspace {
+        collections,
+        groups,
+        requests: saved_requests,
+        mut environments,
+        globals,
+        api_specs,
+        baselines,
+    } = db
+        .as_ref()
+        .and_then(|db| db.load_workspace().ok())
+        .unwrap_or_default();
+    let mut requests: HashMap<String, Vec<SavedRequest>> = collections
+        .iter()
+        .map(|c| (c.id.clone(), Vec::new()))
+        .collect();
     for request in saved_requests {
         if let Some(bucket) = requests.get_mut(&request.collection_id) {
             bucket.push(request);
@@ -75,7 +97,9 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
 
     let history = db
         .as_ref()
-        .and_then(|db| storage::history_summaries(db.connection(), crate::state::sidebar::HISTORY_LISTED).ok())
+        .and_then(|db| {
+            storage::history_summaries(db.connection(), crate::state::sidebar::HISTORY_LISTED).ok()
+        })
         .unwrap_or_default();
 
     let mut session: Option<AppSession> = None;
@@ -83,7 +107,10 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
     if let Some(conn) = db.as_ref().map(SqliteStore::connection) {
         match storage::load_session(conn) {
             Ok(saved) => {
-                let stored = storage::session_array_len(conn, "$.tabs").ok().flatten().unwrap_or(0);
+                let stored = storage::session_array_len(conn, "$.tabs")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0);
                 let restored = saved.as_ref().map_or(0, |s| s.tabs.len());
                 if writable && stored > restored {
                     status_message = Some(keep_session_with_dropped_tabs(conn, stored - restored));
@@ -95,7 +122,11 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
     }
     let store = db.and_then(|db| {
         Store::spawn(db, writable)
-            .map_err(|e| storage_error = Some(format!("Couldn't start saving, so nothing is being saved: {e}")))
+            .map_err(|e| {
+                storage_error = Some(format!(
+                    "Couldn't start saving, so nothing is being saved: {e}"
+                ))
+            })
             .ok()
     });
 
@@ -112,7 +143,10 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
             .collect();
         if !restored.is_empty() {
             let active = sess.active_tab.min(restored.len() - 1);
-            tabs = Some(TabManager { tabs: restored, active });
+            tabs = Some(TabManager {
+                tabs: restored,
+                active,
+            });
         }
         if let Some(env_id) = &sess.active_env_id {
             for env in &mut environments {
@@ -138,7 +172,12 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         contracts: crate::app::specs::contracts_from(&api_specs),
         baselines: baselines
             .into_iter()
-            .map(|stored| ((stored.snapshot.request_id.clone(), stored.env_id.clone()), stored))
+            .map(|stored| {
+                (
+                    (stored.snapshot.request_id.clone(), stored.env_id.clone()),
+                    stored,
+                )
+            })
             .collect(),
         api_specs,
         http_client: std::cell::OnceCell::new(),
@@ -157,6 +196,7 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         settings_page: None,
         runner: None,
         load: None,
+        find: None,
         var_card: None,
         export_dialog_collection: None,
         save_dialog: None,
@@ -189,7 +229,8 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         appearance_auto: true,
         panel_split: crate::state::session::default_panel_split(),
         sidebar_width: crate::state::session::default_sidebar_width(),
-        horizontal_layout: crate::app::WINDOW_SIZE.width >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH,
+        horizontal_layout: crate::app::WINDOW_SIZE.width
+            >= crate::ui::theme::SIDE_BY_SIDE_MIN_WIDTH,
         ui_scale: crate::state::session::default_ui_scale(),
         default_timeout_text: "30000".to_owned(),
         default_timeout_ms: 30_000,
@@ -209,15 +250,22 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
     state
 }
 
-
 /// Backs up a saved session some of whose tabs this version can't read,
 /// before the first autosave replaces it without them.
 fn keep_session_with_dropped_tabs(conn: &storage::Connection, dropped: usize) -> String {
-    let tabs = if dropped == 1 { "1 tab" } else { &format!("{dropped} tabs") };
+    let tabs = if dropped == 1 {
+        "1 tab"
+    } else {
+        &format!("{dropped} tabs")
+    };
     match storage::back_up_session(conn) {
-        Ok(Some(key)) => format!("{tabs} couldn't be restored. The saved session was kept as {key}."),
+        Ok(Some(key)) => {
+            format!("{tabs} couldn't be restored. The saved session was kept as {key}.")
+        }
         Ok(None) => format!("{tabs} couldn't be restored."),
-        Err(backup) => format!("{tabs} couldn't be restored, and backing up the saved session failed: {backup}."),
+        Err(backup) => format!(
+            "{tabs} couldn't be restored, and backing up the saved session failed: {backup}."
+        ),
     }
 }
 
@@ -264,7 +312,9 @@ mod tests {
         crate::app::session::persist_session(&mut state);
         let kept: String = state
             .db()
-            .query_row("SELECT data FROM session WHERE key = ?1", [&key], |r| r.get(0))
+            .query_row("SELECT data FROM session WHERE key = ?1", [&key], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(kept, unreadable);
     }
@@ -279,7 +329,9 @@ mod tests {
         let error = second.storage_error.clone().unwrap_or_default();
         assert!(error.contains("already open in another window"), "{error}");
         assert!(!second.store.as_ref().unwrap().writable());
-        second.write(vec![rustman_core::store::Change::PutEnvironment(crate::test_support::environments()[0].clone())]);
+        second.write(vec![rustman_core::store::Change::PutEnvironment(
+            crate::test_support::environments()[0].clone(),
+        )]);
         assert!(
             storage::get_environments(&first.db()).unwrap().is_empty(),
             "the second window can't overwrite the first one's data"
@@ -290,7 +342,10 @@ mod tests {
     fn a_session_that_loses_a_tab_on_load_is_backed_up_first() {
         let dir = TempDir::new("boot-dropped-tab");
         let mut saved = serde_json::to_value(crate::test_support::full_session()).unwrap();
-        saved["tabs"].as_array_mut().unwrap().push(serde_json::json!({"id": "broken", "method": "NOT_A_METHOD"}));
+        saved["tabs"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"id": "broken", "method": "NOT_A_METHOD"}));
         let conn = storage::open(dir.path()).unwrap();
         rustman_store::save_session(&conn, &saved).unwrap();
         drop(conn);
@@ -299,7 +354,12 @@ mod tests {
 
         assert_eq!(state.tabs.tabs.len(), 2, "the readable tabs are restored");
         let status = state.status_message.clone().unwrap_or_default();
-        assert!(status.starts_with("1 tab couldn't be restored. The saved session was kept as session_unreadable_"), "{status}");
+        assert!(
+            status.starts_with(
+                "1 tab couldn't be restored. The saved session was kept as session_unreadable_"
+            ),
+            "{status}"
+        );
     }
 
     #[test]
@@ -317,14 +377,33 @@ mod tests {
         std::fs::write(&blocked, b"").unwrap();
         let mut state = load(blocked);
         assert!(state.store.is_none());
-        assert!(state.storage_error.as_deref().is_some_and(|e| e.contains("nothing is being saved")));
+        assert!(
+            state
+                .storage_error
+                .as_deref()
+                .is_some_and(|e| e.contains("nothing is being saved"))
+        );
 
-        state.tabs.active_tab_mut().set_url("https://example.com".to_owned());
+        state
+            .tabs
+            .active_tab_mut()
+            .set_url("https://example.com".to_owned());
         state.tabs.active_tab_mut().modified = true;
-        let _ = crate::app::update::update(&mut state, crate::message::Message::Request(crate::message::RequestMsg::SaveRequest));
-        let _ = crate::app::update::update(&mut state, crate::message::Message::SaveDialog(crate::message::SaveDialogMsg::Confirm));
+        let _ = crate::app::update::update(
+            &mut state,
+            crate::message::Message::Request(crate::message::RequestMsg::SaveRequest),
+        );
+        let _ = crate::app::update::update(
+            &mut state,
+            crate::message::Message::SaveDialog(crate::message::SaveDialogMsg::Confirm),
+        );
         assert!(state.tabs.active_tab().modified, "still unsaved");
-        assert!(state.status_message.as_deref().is_some_and(|m| m.starts_with("Couldn't save")));
+        assert!(
+            state
+                .status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Couldn't save"))
+        );
     }
 
     #[test]
@@ -342,13 +421,29 @@ mod tests {
         crate::app::session::persist_session(&mut state);
         crate::app::settle(&mut state, Task::none());
         assert!(state.session_dirty, "autosave tries again");
-        assert!(state.storage_error.as_deref().is_some_and(|m| m.starts_with("Couldn't save")));
+        assert!(
+            state
+                .storage_error
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Couldn't save"))
+        );
 
         state.tabs.active_tab_mut().modified = true;
-        let _ = crate::app::update::update(&mut state, crate::message::Message::Request(crate::message::RequestMsg::SaveRequest));
-        let task = crate::app::update::update(&mut state, crate::message::Message::SaveDialog(crate::message::SaveDialogMsg::Confirm));
+        let _ = crate::app::update::update(
+            &mut state,
+            crate::message::Message::Request(crate::message::RequestMsg::SaveRequest),
+        );
+        let task = crate::app::update::update(
+            &mut state,
+            crate::message::Message::SaveDialog(crate::message::SaveDialogMsg::Confirm),
+        );
         crate::app::settle(&mut state, task);
         assert!(state.tabs.active_tab().modified);
-        assert!(state.status_message.as_deref().is_some_and(|m| m.starts_with("Couldn't save the request")));
+        assert!(
+            state
+                .status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Couldn't save the request"))
+        );
     }
 }

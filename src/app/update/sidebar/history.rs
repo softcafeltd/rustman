@@ -13,20 +13,35 @@ use crate::state::tabs::RequestTabState;
 
 pub(super) fn open(state: &mut AppState, id: String) -> Task<Message> {
     let Some(store) = &state.store else {
-        state.status_message = Some("History is unavailable: the database couldn't be opened".into());
+        state.status_message =
+            Some("History is unavailable: the database couldn't be opened".into());
         return Task::none();
     };
-    let read = store.read(move |store| storage::history_entry(store.connection(), &id).map_err(StoreError::new));
-    Task::perform(read, |result| Message::Sidebar(SidebarMsg::HistoryRequestLoaded(result)))
+    let read = store.read(move |store| {
+        storage::history_entry(store.connection(), &id).map_err(StoreError::new)
+    });
+    Task::perform(read, |result| {
+        Message::Sidebar(SidebarMsg::HistoryRequestLoaded(result))
+    })
 }
 
-pub(super) fn loaded(state: &mut AppState, result: Result<Option<HistoryEntry>, String>) -> Task<Message> {
+pub(super) fn loaded(
+    state: &mut AppState,
+    result: Result<Option<HistoryEntry>, String>,
+) -> Task<Message> {
     let save = state.sidebar.history_save_pending.take();
     match result {
         Ok(Some(entry)) => {
             open_as_draft(state, &entry);
             if !entry.omitted.is_empty() {
-                state.status_message = Some(entry.omitted.iter().map(omitted_note).collect::<Vec<_>>().join(" · "));
+                state.status_message = Some(
+                    entry
+                        .omitted
+                        .iter()
+                        .map(omitted_note)
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                );
             }
             if save.as_deref() == Some(entry.id.as_str()) {
                 return crate::app::update::save_dialog::save(state);
@@ -87,17 +102,23 @@ mod tests {
 
     /// The messages `task` ends with, as the runtime would deliver them.
     fn outputs(task: Task<Message>) -> Vec<Message> {
-        let Some(stream) = iced_runtime::task::into_stream(task) else { return Vec::new() };
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(
-            stream
-                .filter_map(|action| async move {
-                    match action {
-                        Action::Output(message) => Some(message),
-                        _ => None,
-                    }
-                })
-                .collect(),
-        )
+        let Some(stream) = iced_runtime::task::into_stream(task) else {
+            return Vec::new();
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(
+                stream
+                    .filter_map(|action| async move {
+                        match action {
+                            Action::Output(message) => Some(message),
+                            _ => None,
+                        }
+                    })
+                    .collect(),
+            )
     }
 
     fn recorded(state: &mut AppState, entry: &HistoryEntry) {
@@ -112,7 +133,11 @@ mod tests {
         recorded(&mut state, &entry);
         let tabs = state.tabs.tabs.len();
         let task = send(&mut state, SidebarMsg::HistoryEntryOpened(entry.id.clone()));
-        assert_eq!(state.tabs.tabs.len(), tabs, "nothing is read or built until the load finishes");
+        assert_eq!(
+            state.tabs.tabs.len(),
+            tabs,
+            "nothing is read or built until the load finishes"
+        );
         for message in outputs(task) {
             let _ = crate::app::update::update(&mut state, message);
         }
@@ -126,12 +151,29 @@ mod tests {
         let entry = rustman_testkit::history_entry();
         let tabs = state.tabs.tabs.len();
         for _ in 0..2 {
-            let _ = send(&mut state, SidebarMsg::HistoryRequestLoaded(Ok(Some(entry.clone()))));
+            let _ = send(
+                &mut state,
+                SidebarMsg::HistoryRequestLoaded(Ok(Some(entry.clone()))),
+            );
         }
-        assert_eq!(state.tabs.tabs.len(), tabs + 2, "the second open doesn't just focus the first");
-        assert!(state.tabs.tabs[tabs..].iter().all(|t| t.saved_as.is_none() && t.id != entry.request.id));
-        let _ = crate::app::update::update(&mut state, Message::Request(crate::message::RequestMsg::SaveRequest));
-        assert!(state.save_dialog.is_some(), "saving asks where, instead of writing under the sender's id");
+        assert_eq!(
+            state.tabs.tabs.len(),
+            tabs + 2,
+            "the second open doesn't just focus the first"
+        );
+        assert!(
+            state.tabs.tabs[tabs..]
+                .iter()
+                .all(|t| t.saved_as.is_none() && t.id != entry.request.id)
+        );
+        let _ = crate::app::update::update(
+            &mut state,
+            Message::Request(crate::message::RequestMsg::SaveRequest),
+        );
+        assert!(
+            state.save_dialog.is_some(),
+            "saving asks where, instead of writing under the sender's id"
+        );
     }
 
     #[test]
@@ -146,7 +188,10 @@ mod tests {
             let _ = crate::app::update::update(&mut state, message);
         }
         assert_eq!(state.tabs.tabs.len(), tabs);
-        assert_eq!(state.status_message.as_deref(), Some("That history entry no longer exists"));
+        assert_eq!(
+            state.status_message.as_deref(),
+            Some("That history entry no longer exists")
+        );
     }
 
     /// The store runs reads and writes in the order they were asked for, so
@@ -164,7 +209,9 @@ mod tests {
         }
         assert_eq!(state.tabs.tabs.len(), tabs + 1);
         assert!(
-            crate::services::storage::history_summaries(&state.db(), 10).unwrap().is_empty(),
+            crate::services::storage::history_summaries(&state.db(), 10)
+                .unwrap()
+                .is_empty(),
             "and the clear landed"
         );
     }
@@ -180,14 +227,24 @@ mod tests {
         recorded(&mut state, &gone);
         state.sidebar.context_menu = Some(gone.id.clone());
         let _ = send(&mut state, SidebarMsg::HistoryEntryDeleted(gone.id.clone()));
-        assert_eq!(state.history.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [kept.id.as_str()]);
+        assert_eq!(
+            state
+                .history
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>(),
+            [kept.id.as_str()]
+        );
         assert_eq!(state.sidebar.context_menu, None);
         let barrier = send(&mut state, SidebarMsg::HistoryEntryOpened(kept.id.clone()));
         for message in outputs(barrier) {
             let _ = crate::app::update::update(&mut state, message);
         }
         let stored = crate::services::storage::history_summaries(&state.db(), 10).unwrap();
-        assert_eq!(stored.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), [kept.id.as_str()]);
+        assert_eq!(
+            stored.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            [kept.id.as_str()]
+        );
     }
 
     #[test]
@@ -195,7 +252,10 @@ mod tests {
         let (mut state, _dir) = app();
         let entry = rustman_testkit::history_entry();
         recorded(&mut state, &entry);
-        let task = send(&mut state, SidebarMsg::HistoryEntrySaveAsked(entry.id.clone()));
+        let task = send(
+            &mut state,
+            SidebarMsg::HistoryEntrySaveAsked(entry.id.clone()),
+        );
         for message in outputs(task) {
             let _ = crate::app::update::update(&mut state, message);
         }
@@ -204,8 +264,14 @@ mod tests {
         assert_eq!(state.sidebar.history_save_pending, None);
 
         state.save_dialog = None;
-        let _ = send(&mut state, SidebarMsg::HistoryRequestLoaded(Ok(Some(entry))));
-        assert!(state.save_dialog.is_none(), "a plain open after it does not ask again");
+        let _ = send(
+            &mut state,
+            SidebarMsg::HistoryRequestLoaded(Ok(Some(entry))),
+        );
+        assert!(
+            state.save_dialog.is_none(),
+            "a plain open after it does not ask again"
+        );
     }
 
     #[test]
@@ -237,7 +303,10 @@ mod tests {
                 bytes: 2048,
             },
         ];
-        let _ = send(&mut state, SidebarMsg::HistoryRequestLoaded(Ok(Some(entry))));
+        let _ = send(
+            &mut state,
+            SidebarMsg::HistoryRequestLoaded(Ok(Some(entry))),
+        );
         let size = |bytes| human_size(bytes);
         assert_eq!(
             state.status_message,
