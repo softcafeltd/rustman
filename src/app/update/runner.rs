@@ -1,6 +1,7 @@
 //! The collection runner: sends a collection's or folder's requests in
 //! order on a worker thread, streaming each result back as it lands.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use iced::Task;
@@ -27,6 +28,11 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
     match msg {
         RunnerMsg::Opened(target) => {
             if let Some(collection_id) = open(state, target) {
+                return load_past_runs(state, collection_id);
+            }
+        }
+        RunnerMsg::OpenedSelected(ids) => {
+            if let Some(collection_id) = open_selected(state, &ids) {
                 return load_past_runs(state, collection_id);
             }
         }
@@ -368,6 +374,30 @@ fn open(state: &mut AppState, target: AuthTarget) -> Option<String> {
         done_order: Vec::new(),
         past_runs: Vec::new(),
     });
+    Some(collection_id)
+}
+
+fn open_selected(state: &mut AppState, ids: &[String]) -> Option<String> {
+    let collections: HashSet<&str> = state
+        .requests
+        .values()
+        .flatten()
+        .filter(|request| ids.contains(&request.id))
+        .map(|request| request.collection_id.as_str())
+        .collect();
+    let [collection_id] = collections.into_iter().collect::<Vec<_>>()[..] else {
+        state.status_message =
+            Some("Select requests from one collection to run them together".to_owned());
+        return None;
+    };
+    let collection_id = collection_id.to_owned();
+    open(state, AuthTarget::Collection(collection_id.clone()))?;
+    let runner = state.runner.as_mut()?;
+    runner.items.retain(|item| ids.contains(&item.request_id));
+    runner
+        .templates
+        .retain(|item| ids.contains(&item.request_id));
+    runner.title = format!("{} ({} selected)", runner.title, runner.items.len());
     Some(collection_id)
 }
 

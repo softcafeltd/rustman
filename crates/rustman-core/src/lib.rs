@@ -5,6 +5,7 @@
 
 pub mod baseline;
 pub mod batch;
+pub mod bulk;
 pub mod checks;
 pub mod contract;
 pub mod diff;

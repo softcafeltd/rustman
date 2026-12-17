@@ -128,6 +128,10 @@ fn finish_gesture(state: &mut AppState) -> Task<Message> {
 /// Opens a request, or toggles a collection or folder. A second click on the
 /// same row within [`DOUBLE_CLICK`] renames it instead.
 fn click(state: &mut AppState, id: String) -> Task<Message> {
+    if super::bulk::modified_click(state, &id) {
+        return Task::none();
+    }
+    super::bulk::clear(state);
     let double = state
         .sidebar
         .last_press
@@ -533,6 +537,10 @@ fn apply_name(state: &mut AppState, target: &RenameTarget, name: String) {
 /// changed, keeps open tabs linked to moved requests, and reveals the
 /// destination.
 fn drop_item(state: &mut AppState, dragged: &str, target: &DropTarget) {
+    super::bulk::drop_selection(state, dragged, target);
+}
+
+pub(super) fn drop_items(state: &mut AppState, dragged: &str, ids: &[String], target: &DropTarget) {
     let Some(plan) = workspace::plan_drop(
         &state.collections,
         &state.groups,
@@ -543,7 +551,26 @@ fn drop_item(state: &mut AppState, dragged: &str, target: &DropTarget) {
     ) else {
         return;
     };
-    let outcome = workspace::apply_drop(&mut state.groups, &mut state.requests, dragged, &plan);
+    move_items(state, ids, plan);
+}
+
+pub(super) fn move_items(state: &mut AppState, ids: &[String], plan: workspace::DropPlan) {
+    let mut outcome = workspace::DropOutcome::default();
+    let mut placed: Option<&String> = None;
+    for id in ids {
+        let step = match placed {
+            None => plan.clone(),
+            Some(previous) => workspace::DropPlan {
+                anchor: workspace::DropAnchor::After(previous.clone()),
+                ..plan.clone()
+            },
+        };
+        let moved = workspace::apply_drop(&mut state.groups, &mut state.requests, id, &step);
+        outcome.requests.extend(moved.requests);
+        outcome.groups.extend(moved.groups);
+        outcome.moved_collection.extend(moved.moved_collection);
+        placed = Some(id);
+    }
     let moved_requests = state
         .requests
         .values()
@@ -565,8 +592,6 @@ fn drop_item(state: &mut AppState, dragged: &str, target: &DropTarget) {
             }),
     );
     state.write(changes);
-    // A tab is linked by (collection, request): one left pointing at the old
-    // collection would save the request back there.
     for (request_id, collection_id) in &outcome.moved_collection {
         for tab in &mut state.tabs.tabs {
             if let Some((collection, id)) = tab.saved_as.as_mut()

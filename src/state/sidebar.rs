@@ -126,8 +126,17 @@ pub struct Undo {
     pub item: Deleted,
 }
 
+/// A request removed by a bulk delete, with what restoring it needs.
+#[derive(Debug, Clone)]
+pub struct RemovedRequest {
+    pub request: Box<SavedRequest>,
+    pub index: usize,
+    pub tabs: Vec<(String, bool)>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Deleted {
+    Requests(Vec<RemovedRequest>),
     /// A request, where it was in its collection, and the tabs it was open
     /// in with their modified flags.
     Request {
@@ -142,8 +151,16 @@ pub enum Deleted {
 }
 
 impl Deleted {
+    pub fn description(&self) -> String {
+        match self {
+            Self::Requests(items) => format!("Deleted {} requests", items.len()),
+            other => format!("Deleted '{}'", other.name()),
+        }
+    }
+
     pub fn name(&self) -> &str {
         match self {
+            Self::Requests(_) => "requests",
             Self::Request { request, .. } => &request.name,
             Self::Environment { env, .. } => &env.name,
         }
@@ -265,6 +282,13 @@ pub struct SidebarState {
     /// The Export dialog's "Include secrets", off each time it opens.
     pub export_include_secrets: bool,
     pub undo: Option<Undo>,
+    /// Request rows picked with Ctrl/Cmd+click or Shift+click, in the order
+    /// they were picked.
+    pub selection: Vec<String>,
+    /// The row a Shift+click range starts from.
+    pub selection_anchor: Option<String>,
+    pub bulk_header_name: String,
+    pub bulk_header_value: String,
     /// Counts deletions, numbering each [`Undo`].
     pub deletions: u64,
 }
@@ -337,6 +361,10 @@ impl Default for SidebarState {
             import_clash: None,
             export_include_secrets: false,
             undo: None,
+            selection: Vec::new(),
+            selection_anchor: None,
+            bulk_header_name: String::new(),
+            bulk_header_value: String::new(),
             deletions: 0,
         }
     }

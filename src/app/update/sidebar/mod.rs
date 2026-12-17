@@ -1,4 +1,5 @@
 mod auth_dialog;
+mod bulk;
 mod delete;
 mod environments;
 mod folder_dialog;
@@ -21,6 +22,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
     match msg {
         SidebarMsg::ToggleCollapsed => state.sidebar.collapsed = !state.sidebar.collapsed,
         SidebarMsg::PanelSelected(panel) => return select_panel(state, panel),
+        SidebarMsg::Bulk(msg) => return bulk::handle(state, msg),
         SidebarMsg::HistoryEntryOpened(id) => return history::open(state, id),
         SidebarMsg::HistoryRequestLoaded(result) => return history::loaded(state, result),
         SidebarMsg::HistoryFilterChanged(text) => state.sidebar.history_filter = text,

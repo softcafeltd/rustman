@@ -12,7 +12,7 @@ use rustman_core::store::Change;
 use crate::app::AppState;
 use crate::app::tree as workspace;
 use crate::message::{Message, SidebarMsg};
-use crate::state::sidebar::{DeleteTarget, Deleted, PendingDelete, Undo};
+use crate::state::sidebar::{DeleteTarget, Deleted, PendingDelete, RemovedRequest, Undo};
 
 /// How long the undo toast offers to restore a deletion.
 const UNDO_FOR: Duration = Duration::from_secs(8);
@@ -134,6 +134,48 @@ fn delete_request(state: &mut AppState, id: &str, collection_id: &str) -> Task<M
     )
 }
 
+pub(super) fn delete_requests(state: &mut AppState, ids: &[String]) -> Task<Message> {
+    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut removed = Vec::new();
+    for requests in state.requests.values_mut() {
+        let mut position = 0;
+        requests.retain(|request| {
+            let index = position;
+            position += 1;
+            if !wanted.contains(request.id.as_str()) {
+                return true;
+            }
+            removed.push((index, request.clone()));
+            false
+        });
+    }
+    if removed.is_empty() {
+        return Task::none();
+    }
+    let removed_ids: HashSet<String> = removed
+        .iter()
+        .map(|(_, request)| request.id.clone())
+        .collect();
+    let items: Vec<RemovedRequest> = removed
+        .into_iter()
+        .map(|(index, request)| RemovedRequest {
+            tabs: detach_tabs(state, &HashSet::from([request.id.clone()])),
+            request: Box::new(request),
+            index,
+        })
+        .collect();
+    super::bulk::forget(state, &removed_ids);
+    close_menu_if(state, |menu| removed_ids.contains(menu));
+    let changes = items
+        .iter()
+        .map(|item| Change::DeleteRequest {
+            id: item.request.id.clone(),
+        })
+        .collect();
+    state.write(changes);
+    offer_undo(state, Deleted::Requests(items))
+}
+
 fn delete_environment(state: &mut AppState, id: &str) -> Task<Message> {
     let Some(index) = state.environments.iter().position(|e| e.id == id) else {
         return Task::none();
@@ -163,6 +205,7 @@ fn undo(state: &mut AppState) {
         return;
     };
     match item {
+        Deleted::Requests(items) => restore_requests(state, items),
         Deleted::Request {
             request,
             index,
@@ -208,6 +251,51 @@ fn undo(state: &mut AppState) {
                 .environments
                 .insert(index.min(state.environments.len()), env);
         }
+    }
+}
+
+fn restore_requests(state: &mut AppState, items: Vec<RemovedRequest>) {
+    let mut skipped = 0;
+    for RemovedRequest {
+        request,
+        index,
+        tabs,
+    } in items
+    {
+        let parent_exists = state
+            .collections
+            .iter()
+            .any(|c| c.id == request.collection_id)
+            && request
+                .group_id
+                .as_ref()
+                .is_none_or(|g| state.groups.iter().any(|x| &x.id == g));
+        if !parent_exists {
+            skipped += 1;
+            continue;
+        }
+        state.write(vec![Change::PutRequest(request.clone())]);
+        for (tab_id, modified) in tabs {
+            if let Some(tab) = state
+                .tabs
+                .tabs
+                .iter_mut()
+                .find(|t| t.id == tab_id && t.saved_as.is_none())
+            {
+                tab.saved_as = Some((request.collection_id.clone(), request.id.clone()));
+                tab.modified = modified;
+            }
+        }
+        let siblings = state
+            .requests
+            .entry(request.collection_id.clone())
+            .or_default();
+        siblings.insert(index.min(siblings.len()), *request);
+    }
+    if skipped > 0 {
+        state.status_message = Some(format!(
+            "Couldn't restore {skipped} requests: their folder is gone"
+        ));
     }
 }
 

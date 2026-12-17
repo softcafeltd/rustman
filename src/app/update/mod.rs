@@ -11,6 +11,7 @@ mod examples;
 mod find;
 mod git;
 mod import;
+use import::export_requests;
 mod load;
 mod palette;
 mod request;

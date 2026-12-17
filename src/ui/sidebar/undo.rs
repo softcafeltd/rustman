@@ -16,7 +16,7 @@ use crate::ui::theme::{SPACE_LG, SPACE_MD, SPACE_XS, TEXT_SM, Tokens};
 pub fn layer<'a>(state: &'a AppState, panel: Element<'a, Message>) -> Element<'a, Message> {
     let t = state.tokens();
     let toast: Element<'a, Message> = match &state.sidebar.undo {
-        Some(undo) => container(card(t, undo.item.name()))
+        Some(undo) => container(card(t, undo.item.description()))
             .width(Length::Fill)
             .height(Length::Fill)
             .align_y(Alignment::End)
@@ -27,8 +27,8 @@ pub fn layer<'a>(state: &'a AppState, panel: Element<'a, Message>) -> Element<'a
     stack![panel, toast].into()
 }
 
-fn card<'a>(t: &'a Tokens, name: &'a str) -> Element<'a, Message> {
-    let label = text(format!("Deleted '{name}'"))
+fn card<'a>(t: &'a Tokens, description: String) -> Element<'a, Message> {
+    let label = text(description)
         .size(TEXT_SM)
         .color(t.text)
         .width(Length::Fill)

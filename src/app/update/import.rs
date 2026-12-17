@@ -214,6 +214,48 @@ fn import_globals(
     state.status_message = Some(summary);
 }
 
+pub(in crate::app::update) fn export_requests(
+    state: &mut AppState,
+    ids: &[String],
+) -> Task<Message> {
+    let collection = crate::domain::collection::Collection::new("Selected requests".to_owned());
+    let requests: Vec<crate::domain::collection::SavedRequest> = ids
+        .iter()
+        .filter_map(|id| {
+            state
+                .requests
+                .values()
+                .flatten()
+                .find(|request| &request.id == id)
+        })
+        .enumerate()
+        .map(|(order, request)| {
+            let mut copy = request.clone();
+            copy.collection_id.clone_from(&collection.id);
+            copy.group_id = None;
+            copy.sort_order = i64::try_from(order).unwrap_or(i64::MAX);
+            copy
+        })
+        .collect();
+    if requests.is_empty() {
+        return Task::none();
+    }
+    let imported = crate::domain::group::ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+    };
+    let json = crate::services::import::native_export(
+        &imported,
+        crate::services::import::ExportOptions::default(),
+    );
+    save_json(
+        "selected-requests.rustman.json".to_owned(),
+        "Export Selected Requests",
+        json,
+    )
+}
+
 /// What a picked file turned out to be.
 enum Picked {
     Collections(crate::services::import::ImportOutcome),

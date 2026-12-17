@@ -1,6 +1,7 @@
 //! The collections tree: header with the "New" menu, then one row per
 //! visible collection, folder and request.
 
+mod bulk;
 mod cache;
 mod drag_row;
 mod menu;
@@ -35,7 +36,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     let body: Element<'_, Message> = if state.collections.is_empty() {
         empty_state(t)
     } else {
-        column![filter_field(state, t), tree(state, t)]
+        column![filter_field(state, t), bulk::bar(state, t), tree(state, t)]
             .height(Length::Fill)
             .into()
     };
@@ -134,6 +135,7 @@ fn tree<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let cx = Context {
         t,
         selected: selected_request(state),
+        marked: &state.sidebar.selection,
         renaming: state.sidebar.renaming.as_ref(),
         menu: state.sidebar.context_menu.as_deref(),
         drag: state

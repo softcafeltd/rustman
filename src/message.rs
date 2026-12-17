@@ -111,6 +111,7 @@ impl ReportFormat {
 pub enum RunnerMsg {
     /// Open the runner on a collection or a folder.
     Opened(crate::state::sidebar::AuthTarget),
+    OpenedSelected(Vec<String>),
     Closed,
     Started,
     FailedRerun,
@@ -338,6 +339,25 @@ pub enum SidebarMsg {
     EnvironmentVarRevealToggled(String, usize),
     EnvironmentDuplicated(String),
     ToggleCollapsed,
+    Bulk(BulkMsg),
+}
+
+#[derive(Debug, Clone)]
+pub enum BulkMsg {
+    Cleared,
+    Delete,
+    Duplicate,
+    MoveTo {
+        parent_id: String,
+        parent_is_collection: bool,
+    },
+    HeaderNameChanged(String),
+    HeaderValueChanged(String),
+    SetHeader,
+    RemoveHeader,
+    InheritAuth,
+    Run,
+    Export,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
