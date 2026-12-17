@@ -161,7 +161,7 @@ pub(crate) fn finish_pre_request(
             return Task::none();
         }
     };
-    let runner = Runner::new(ReqwestTransport::new(client), send_options(timeout));
+    let runner = Runner::new(ReqwestTransport::new(client), send_options(timeout, model.retry));
     let Some(tab) = state.tabs.tabs.iter().find(|t| t.id == tab_id) else {
         return Task::none();
     };
@@ -191,8 +191,8 @@ pub(crate) fn finish_pre_request(
     )
 }
 
-fn send_options(timeout: Duration) -> SendOptions {
-    SendOptions { timeout, ..SendOptions::default() }
+fn send_options(timeout: Duration, retry: Option<rustman_core::retry::Retry>) -> SendOptions {
+    SendOptions { timeout, retry, ..SendOptions::default() }
 }
 
 impl AppState {
@@ -298,7 +298,7 @@ pub(crate) fn token_call(
         .http()
         .map_err(|error| format!("Couldn't set up the HTTP client: {error}"))?
         .clone();
-    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout()));
+    let runner = Runner::new(ReqwestTransport::new(client), send_options(state.request_timeout(), None));
     Ok(TokenCall { request, runner })
 }
 

@@ -53,7 +53,9 @@ fn meta<'a>(view: &'a ResponseView, t: &'a Tokens) -> Element<'a, Message> {
             None => item.into(),
         }
     };
-    let mut line = row![muted(&view.elapsed, t)].spacing(*GAP).align_y(Alignment::Center);
+    let mut line = row![with_tip(muted(&view.elapsed, t), view.elapsed_tip.as_deref())]
+        .spacing(*GAP)
+        .align_y(Alignment::Center);
     if let Some(size) = &view.size {
         line = line.push(muted(DOT, t)).push(with_tip(muted(size, t), view.size_tip.as_deref()));
     }

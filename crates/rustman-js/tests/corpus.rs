@@ -40,6 +40,7 @@ fn test_input() -> ScriptInput {
             status: 201,
             reason: "Created".into(),
             time_ms: 42,
+            timings: None,
             body: r#"{
                 "id": 7, "name": "Lamp", "price": 19.5, "tags": ["home", "light"],
                 "owner": { "id": 3, "email": "ada@example.test" },

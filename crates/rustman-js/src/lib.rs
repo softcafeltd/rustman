@@ -59,6 +59,12 @@ fn input_json(input: &ScriptInput) -> Value {
                 "status": response.status,
                 "reason": response.reason,
                 "timeMs": response.time_ms,
+                "timings": response.timings.map(|t| json!({
+                    "dns": t.dns_us.map(|us| us as f64 / 1000.0),
+                    "connect": t.connect_us.map(|us| us as f64 / 1000.0),
+                    "ttfb": t.ttfb_us as f64 / 1000.0,
+                    "download": t.download_us as f64 / 1000.0,
+                })),
                 "body": response.body,
                 "headers": response_headers(&response.headers),
             }),

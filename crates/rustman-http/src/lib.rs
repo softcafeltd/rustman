@@ -12,6 +12,7 @@ mod redirect;
 mod request;
 mod response;
 mod sigv4;
+mod timing;
 mod transport;
 pub mod websocket;
 

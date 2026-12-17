@@ -806,25 +806,48 @@ async fn cookies_in_a_shared_jar_follow_its_edits_on_the_next_request() {
     let send = |client: reqwest::Client| {
         let request = request.clone();
         async move {
-            let options = SendOptions { timeout: Duration::from_secs(5), ..SendOptions::default() };
-            let response = HttpResponse::from(Runner::new(ReqwestTransport::new(client), options).execute(request.resolve(None)).await);
+            let options = SendOptions {
+                timeout: Duration::from_secs(5),
+                ..SendOptions::default()
+            };
+            let response = HttpResponse::from(
+                Runner::new(ReqwestTransport::new(client), options)
+                    .execute(request.resolve(None))
+                    .await,
+            );
             assert_eq!(response.error, None);
         }
     };
 
     send(client.clone()).await;
-    let names: Vec<String> = jar.list().into_iter().map(|c| format!("{}={}", c.name, c.value)).collect();
-    assert_eq!(names, ["session=abc", "theme=dark"], "the server's cookies are in the jar");
+    let names: Vec<String> = jar
+        .list()
+        .into_iter()
+        .map(|c| format!("{}={}", c.name, c.value))
+        .collect();
+    assert_eq!(
+        names,
+        ["session=abc", "theme=dark"],
+        "the server's cookies are in the jar"
+    );
 
     let mut session = jar.list().remove(0);
     session.value = "edited".into();
-    jar.put(&session, rustman_core::time::now_millis() / 1000).unwrap();
+    jar.put(&session, rustman_core::time::now_millis() / 1000)
+        .unwrap();
     jar.remove(&session.domain, "/", "theme");
     send(client.clone()).await;
     jar.clear();
     send(client).await;
 
     let captured = server.join().unwrap();
-    assert_eq!(captured[1].header("cookie"), ["session=edited"], "edited sent, deleted not");
-    assert!(captured[2].header("cookie").is_empty(), "nothing after clearing");
+    assert_eq!(
+        captured[1].header("cookie"),
+        ["session=edited"],
+        "edited sent, deleted not"
+    );
+    assert!(
+        captured[2].header("cookie").is_empty(),
+        "nothing after clearing"
+    );
 }

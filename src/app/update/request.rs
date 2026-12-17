@@ -916,6 +916,11 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 tab.modified = true;
             }
         }
+        RequestMsg::RetryEdited(edit) => {
+            if super::retry::edit(&mut tab.retry, edit) {
+                tab.modified = true;
+            }
+        }
         RequestMsg::TimeoutChanged(text) => {
             if text.chars().all(|c| c.is_ascii_digit()) && tab.timeout_text != text {
                 tab.timeout_text = text;

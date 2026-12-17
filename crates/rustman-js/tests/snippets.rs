@@ -29,6 +29,7 @@ fn post_response_input() -> ScriptInput {
             status: 200,
             reason: "OK".into(),
             time_ms: 42,
+            timings: None,
             body: "{\"id\": 7, \"access_token\": \"abc\"}".into(),
             headers: pairs(&[("Content-Type", "application/json")]),
         }),

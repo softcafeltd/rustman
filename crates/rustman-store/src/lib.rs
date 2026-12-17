@@ -17,8 +17,10 @@ mod error;
 mod globals;
 mod groups;
 mod history;
+mod load_runs;
 mod requests;
 mod rows;
+mod runs;
 mod schema;
 mod session;
 mod sqlite;
@@ -189,6 +191,38 @@ pub fn back_up_session(conn: &Connection) -> Result<Option<String>, String> {
 /// lenient decoding dropped some.
 pub fn session_array_len(conn: &Connection, path: &str) -> Result<Option<usize>, String> {
     reported(session::array_len(conn, path))
+}
+
+/// A collection's finished runs without their items, newest first.
+pub fn list_runs(
+    conn: &Connection,
+    collection_id: &str,
+) -> Result<Vec<rustman_core::past_run::RunHeader>, String> {
+    reported(runs::list(conn, collection_id))
+}
+
+/// The finished run with `id`, items included, or `None` when there is none.
+pub fn get_run(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<rustman_core::past_run::StoredRun>, String> {
+    reported(runs::get(conn, id))
+}
+
+/// A collection's load runs without their per-second series, newest first.
+pub fn list_load_runs(
+    conn: &Connection,
+    collection_id: &str,
+) -> Result<Vec<rustman_core::load::StoredLoadRun>, String> {
+    reported(load_runs::list(conn, collection_id))
+}
+
+/// The load run with `id`, series included, or `None` when there is none.
+pub fn get_load_run(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<rustman_core::load::StoredLoadRun>, String> {
+    reported(load_runs::get(conn, id))
 }
 
 /// A collection's requests, by manual order then insertion order.

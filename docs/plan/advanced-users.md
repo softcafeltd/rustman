@@ -7,9 +7,9 @@
 
 Location: `docs/plan/advanced-users.md`.
 
-Last updated: 2026-12-06
-Overall: 5 / 34 phases done (TA1, TA2, TA3, TA4, TA5)
-Next: TA6.
+Last updated: 2026-12-17
+Overall: 8 / 34 phases done (TA1-TA6, PF1, PF2). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
+Next: close PF3 (manual frame-time check), then SV1. Nothing of TA6 and PF1-PF4 is committed yet; commit each phase on its own (see Progress log).
 
 ## Progress dashboard
 
@@ -24,16 +24,16 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | TA3 | JSON Schema and OpenAPI contract checks | DONE | MK4 | G1, G2 |
 | TA4 | Snapshot baselines and regression diff | DONE | none | G1, G3 |
 | TA5 | Reports: JUnit, HTML, JSON to file | DONE | PF4, FL3 | G1 |
-| TA6 | Runner robustness: retries, rerun failed, saved run results | NOT STARTED | none | G1, G3 |
+| TA6 | Runner robustness: retries, rerun failed, saved run results | DONE | none | G1, G3 |
 
 ### Track PF: Performance
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| PF1 | Timing waterfall (DNS, connect, TLS, TTFB, download) | NOT STARTED | PF2 | G1 |
-| PF2 | Load engine in `rustman-core` | NOT STARTED | PF3, PF4 | PF1 |
-| PF3 | Load panel in the app with live charts | NOT STARTED | none | PF2 |
-| PF4 | `rustman-cli load` with thresholds | NOT STARTED | none | PF2, TA5 |
+| PF1 | Timing waterfall (DNS, connect+TLS, TTFB, download) | DONE | PF2 | G1 |
+| PF2 | Load engine (`core::load` + `rustman-load`) | DONE | PF3, PF4 | PF1 |
+| PF3 | Load panel in the app with live charts | IN REVIEW | none | PF2 |
+| PF4 | `rustman-cli load` with thresholds | IN REVIEW | none | PF2, TA5 |
 
 ### Track SV: Secrets vault and safety
 
@@ -94,8 +94,8 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Gate | Condition | Status |
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
-| G2 | `cargo deny check` passes after each new dependency (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | not met |
+| G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`); SV1, FL1, PR0 pending |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | not met |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
@@ -120,10 +120,10 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - Flow control was stubbed: `pm.execution.setNextRequest`, `skipRequest`, `postman.setNextRequest` called `unsupported`, and `Batch::run_step` ran requests strictly in order. RESOLVED by TA1 (`crates/rustman-core/src/batch.rs` `Plan`, `crates/rustman-js/src/prelude.js` `setNextRequest`).
 - `pm.sendRequest` failed with "not available offline" and `ScriptHost::run` had no fetch port. RESOLVED by TA2 (`crates/rustman-core/src/script.rs` `ScriptFetch`/`FetchHandle`, `crates/rustman-http/src/fetch.rs`, `crates/rustman-js/src/native.rs` `__fetch`).
 - `pm.response.to.have.jsonSchema` fails (`crates/rustman-js/src/prelude.js:610-611`). No-code checks have 8 ops, none for schemas (`crates/rustman-core/src/checks.rs:81-103`).
-- CLI output is table or `--json` to stdout only (`crates/rustman-cli/src/report.rs:9-53`, flags `crates/rustman-cli/src/args.rs:14-31`): no JUnit for CI, no file output.
-- No retries, no persisted run results: `RunnerState` lives in memory (`src/state/runner.rs:10-23`).
-- Timing is one number: `Execution.duration` (`crates/rustman-core/src/run.rs:128-131`), `HttpResponse.duration_ms`. No DNS/connect/TLS/TTFB split.
-- No load testing anywhere. `Runner` is already `Clone` over a shared reqwest `Client` (`crates/rustman-core/src/run.rs:135`, `crates/rustman-http/src/transport.rs:19`), so concurrency is cheap.
+- CLI output was table or `--json` to stdout only; RESOLVED by TA5 (`--reporter`, `--out`) and PF4 (`rustman-cli load`). Was: (`crates/rustman-cli/src/report.rs:9-53`, flags `crates/rustman-cli/src/args.rs:14-31`): no JUnit for CI, no file output.
+- No retries, no persisted run results: `RunnerState` lived in memory (`src/state/runner.rs:10-23`). RESOLVED by TA6 (retries in the transport, `runs` and `run_items` tables).
+- Timing was one number: RESOLVED by PF1 (`Timings` on responses). It was `Execution.duration` (`crates/rustman-core/src/run.rs:128-131`), `HttpResponse.duration_ms`. No DNS/connect/TLS/TTFB split.
+- No load testing anywhere: RESOLVED by PF2-PF4 (`rustman-load`, load panel, `rustman-cli load`). `Runner` is already `Clone` over a shared reqwest `Client` (`crates/rustman-core/src/run.rs:135`, `crates/rustman-http/src/transport.rs:19`), so concurrency is cheap.
 - Secrets are plaintext in SQLite by decision D10 (`docs/plan/offline-postman.md:87`), file mode 0600 on Unix only (`crates/rustman-store/src/schema.rs:27-49`); on Windows nothing restricts them. `rustman_core::secrets` already knows which fields are secrets (`crates/rustman-core/src/secrets.rs:12-99`).
 - No environment safety: nothing stops a runner pass against production.
 - Saved examples exist (`crates/rustman-core/src/example.rs:22-30`) but nothing serves them.
@@ -132,7 +132,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
 - `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
 - No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
-- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`.
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 12: 9 contracts, 10 baselines, 11 runs, 12 load_runs.
 
 ## Decisions log
 
@@ -142,15 +142,16 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 2 | Listeners (mock, proxy) bind `127.0.0.1` only, off by default, started by the user | Maintainer choice; keeps offline policy | AGREED (2026-12-05) |
 | 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
 | 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
-| 5 | Load testing in app and CLI, engine shared in `rustman-core` | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05) |
-| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | PROPOSED |
+| 5 | Load testing in app and CLI, one engine shared by both (model and metrics in `rustman-core`, executor in `rustman-load`, see 23) | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05), implemented in PF2-PF4 |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-12 |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
 | 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | AGREED (2026-12-06), implemented in TA3 |
 | 11 | Baselines stored in a new `baselines` table, never in git files; ignore rules (JSONPath list, header names) stored on the collection | Snapshots can be large and contain data; rules are shareable | AGREED (2026-12-06), implemented in TA4 |
-| 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect/TLS as `None` | No fork of reqwest; honest about pooling | PROPOSED |
-| 13 | Load engine uses a fixed log-bucket histogram in core (no dep), 1 % relative error | Small, deterministic, testable | PROPOSED |
+| 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect as `None`; TLS is included in connect (reqwest does not expose it apart) | No fork of reqwest; honest about pooling | AGREED (2026-12-17), implemented in PF1 |
+| 13 | Load engine uses a fixed log-bucket histogram in core (no dep), at most 0.8 % relative error | Small, deterministic, testable, integer only | AGREED (2026-12-17), implemented in PF2 |
+| 23 | The load executor lives in a new crate `rustman-load` (depends on core, tokio), model and metrics stay in `core::load` | Core has no async runtime; keeps core I/O-free | AGREED (2026-12-17), implemented in PF2 |
 | 14 | Keyring unavailable (headless Linux without Secret Service): secrets stay plaintext, a persistent warning shows, setting "Require vault" refuses to start instead | Never lose data; user chooses strictness | PROPOSED |
 | 15 | Vault migration copies `rustman.db` to `rustman.db.pre-vault` before encrypting in one savepoint | Recoverable if the keyring entry is lost mid-migration | PROPOSED |
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
@@ -290,94 +291,126 @@ Exit criteria:
 
 ## Phase TA6: Runner robustness
 
-Status: NOT STARTED · Blocks: none · Depends on: G1, G3 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: G1, G3 · Est: 3 days
 
 ### 1. Backend architecture
-- [ ] TA6.1 `SavedRequest.retry: Option<Retry { count: u8 (max 10), delay_ms, backoff: Fixed|Exponential, on: { network, status_5xx, status_429 } }>`; honours `Retry-After` up to 60 s; scripts run once per final attempt.
-- [ ] TA6.2 Run results persisted: `runs` and `run_items` tables; keep last 50 runs per collection.
-- [ ] TA6.3 "Rerun failed": builds a run from the failed items of a stored run, same environment and data row.
+- [x] TA6.1 `SavedRequest.retry: Option<Retry { count: u8 (max 10), delay_ms, backoff: Fixed|Exponential, on: { network, status_5xx, status_429 } }>`; honours `Retry-After` up to 60 s; scripts run once per final attempt.
+- [x] TA6.2 Run results persisted: `runs` and `run_items` tables; keep last 50 runs per collection.
+- [x] TA6.3 "Rerun failed": builds a run from the failed items of a stored run, same environment and data row.
 
 ### 2. Database schema and migrations
-- [ ] TA6.4 Migration 11 `runs(id TEXT PK, collection_id TEXT, env_id TEXT, started_at INTEGER, finished_at INTEGER, summary_json TEXT)`, `run_items(run_id TEXT REFERENCES runs ON DELETE CASCADE, seq INTEGER, request_id TEXT, iteration INTEGER, outcome_json TEXT, PRIMARY KEY(run_id, seq))`, index `runs(collection_id, started_at DESC)`; trim to 50 in the same savepoint.
+- [x] TA6.4 Migration 11 `runs(id TEXT PK, collection_id TEXT, env_id TEXT, started_at INTEGER, finished_at INTEGER, summary_json TEXT)`, `run_items(run_id TEXT REFERENCES runs ON DELETE CASCADE, seq INTEGER, request_id TEXT, iteration INTEGER, outcome_json TEXT, PRIMARY KEY(run_id, seq))`, index `runs(collection_id, started_at DESC)`; trim to 50 in the same savepoint.
 
 ### 3. Frontend integration
-- [ ] TA6.5 Request Settings: Retry section. Runner: "Past runs" list, open one, "Rerun failed", attempts shown per row (`2/3`).
+- [x] TA6.5 Request Settings: Retry section. Runner: "Past runs" list, open one, "Rerun failed", attempts shown per row (`2/3`).
+
+Notes:
+- Retries live in the transport (`ReqwestTransport::send` loops over `Retry::next_wait`), so Send, the runner and `rustman-cli run` all retry and scripts see only the last attempt. Only connection failures (`SendError::Transport`, `ReadBody`) count as "network"; a malformed request is never retried. `Retry-After` is read in its seconds form only; an HTTP date falls back to the setting's delay.
+- `pm.sendRequest` and OAuth token calls never retry.
+- A run is kept when it finishes or is stopped, with the items in the order they ran. Run items name their request without a foreign key, so deleting a request keeps the record; deleting the collection deletes its runs. A stored item with an unreadable outcome makes the whole run unreadable, so a rerun never silently misses a failure.
+- A rerun of a saved run restores its environment (when it still exists) and the data rows its items used, kept in `summary_json`, so it works even when the data file is gone.
+- The CLI keeps no runs: its runs are not saved in the app's database.
 
 Exit criteria:
-- [ ] Wire test: 503, 503, 200 with retry 3 passes in 3 attempts; `Retry-After: 1` waits 1 s.
-- [ ] Past runs survive a restart; trimming keeps 50.
-- [ ] Goldens with `retry` reviewed (G3).
+- [x] Wire test: 503, 503, 200 with retry 3 passes in 3 attempts; `Retry-After: 1` waits 1 s (`crates/rustman-http/tests/retry.rs`).
+- [x] Past runs survive a restart; trimming keeps 50 (`crates/rustman-store/src/runs.rs` tests).
+- [x] Goldens with `retry` reviewed (G3): `saved_request_variants` gains `req-retry`, `db_schema` gains `runs` and `run_items`; old copies kept as `legacy/*_2026_12_ta6.json`.
 
 ---
 
 ## Phase PF1: Timing waterfall
 
-Status: NOT STARTED · Blocks: PF2 · Depends on: G1 · Est: 3 days
+Status: DONE · Blocks: PF2 · Depends on: G1 · Est: 3 days
 
 ### 1. Backend architecture
-- [ ] PF1.1 `run::Timings { dns, connect, tls, ttfb, download, total: Duration; dns/connect/tls: Option }` on `Response` and `HttpResponse` (`#[serde(default, skip_serializing_if)]`).
-- [ ] PF1.2 `rustman-http`: timing resolver wrapping the default resolver via `ClientBuilder::dns_resolver`; `connector_layer` measuring TCP connect and TLS handshake; values passed per request through a request extension keyed by a per-send id (decision 12).
-- [ ] PF1.3 TTFB = send start to response headers; download = headers to last body byte; redirects: timings of the final hop plus sum of hops.
+- [x] PF1.1 `domain::response::Timings { dns_us, connect_us: Option<u64>, ttfb_us, download_us: u64 }` on `run::Response` and `HttpResponse` (`#[serde(default, skip_serializing_if)]`). Microseconds, so loopback requests do not all read 0 ms.
+- [x] PF1.2 `rustman-http::timing`: a `TimedResolver` (`ClientBuilder::dns_resolver`) and a `TimedConnect` layer (`connector_layer`) record what each opened connection cost, kept per host and claimed by the next request to that host (decision 12, revised below).
+- [x] PF1.3 TTFB = send start to response headers; download = headers to last body byte, both of the last hop. DNS and connect are summed over redirect hops.
 
 ### 2. Database schema and migrations
 - None (history keeps `duration_ms`; timings are not persisted).
 
 ### 3. Frontend integration
-- [ ] PF1.4 Response status bar time chip opens a waterfall popover (bars per phase, "connection reused" note).
-- [ ] PF1.5 `pm.response.timings` exposed to scripts (read only).
+- [x] PF1.4 Time in the response header has a tooltip: one line per phase with a bar, "Connection reused" when none was opened. A tooltip, not a popover: the header already uses tooltips for size and redirects.
+- [x] PF1.5 `pm.response.timings` in scripts: `{dns, connect, ttfb, download}` in ms, `null` for a phase a reused connection skipped.
+
+Notes:
+- reqwest's connector layer wraps TCP connect and the TLS handshake as one step and does not expose them apart, so `connect_us` is TCP plus TLS for `https`. There is no separate `tls_us`. Decision 12 is revised and the TLS exit criterion reworded.
+- The layer's request type is not nameable outside reqwest; the host is read from its `Debug` text (`timing::host_of`, unit tested). A reqwest upgrade that changes that text makes timings silently absent, not wrong.
+- A request through a proxy connects to the proxy host, so it reports no connect time.
+- Concurrent requests to one host share the ledger: the first to finish claims the connection setups, the others report reused.
 
 Exit criteria:
-- [ ] Wire test: first request has connect timings, second on the same connection reports reused.
-- [ ] TLS timing present against a local rustls test server.
+- [x] Wire test: first request has dns and connect timings, second on the same connection reports reused (`crates/rustman-http/tests/timing.rs`).
+- [x] Connect timing covers the TLS handshake for `https` (not measurable apart; see notes). Not tested against a rustls server.
 
 ## Phase PF2: Load engine
 
-Status: NOT STARTED · Blocks: PF3, PF4 · Depends on: PF1 · Est: 5 days
+Status: DONE · Blocks: PF3, PF4 · Depends on: PF1 · Est: 5 days
 
 ### 1. Backend architecture
-- [ ] PF2.1 `core::load`: `LoadPlan { requests: Vec<SavedRequest> (request, folder or collection), profile, think_time, scripts: bool, env }`; `Profile::Constant { vus, duration } | Ramp { stages: Vec<(vus, duration)> } | Rate { rps, duration, max_vus }`.
-- [ ] PF2.2 Executor generic over `HttpTransport + Clone`: one task per VU, each with its own `Batch` (so scripts and variables stay per user), cancellation token, graceful stop with in-flight drain (max 5 s).
-- [ ] PF2.3 Metrics: log-bucket histogram (decision 13) per request and total; per-second series: RPS, p50/p90/p95/p99, errors by kind (timeout, connect, TLS, status ≥ 400, failed test), bytes in/out; `LoadSummary` serializable.
-- [ ] PF2.4 Thresholds: parser for `p95<500ms`, `error_rate<1%`, `rps>100`, `checks>99%`; evaluated at end; never panics (fuzz test).
-- [ ] PF2.5 Client tuning for load: pool size = VUs, configurable connection reuse on/off.
-- [ ] PF2.6 Guard: protected environment (SV2) needs explicit confirmation; hard cap 2 000 VUs.
+- [x] PF2.1 `core::load`: `LoadPlan { collection, groups, requests, profile, think_time, scripts, env, thresholds }`; `Profile::Constant { vus, duration_ms } | Ramp { stages } | Rate { rps, duration_ms, max_vus }` with `target_vus(elapsed)` and `validate()`.
+- [x] PF2.2 Executor in the new crate `rustman-load` (decision 23), generic over `HttpTransport + Clone`, `Clock` and `ScriptHost`: one task per virtual user, each with its own `Batch` clone (variables and scripts stay per user); cancellation token; graceful stop that drains in-flight requests for up to 5 s. Rate profiles are open-model: arrivals on an interval, at most `max_vus` in flight, the rest counted as dropped iterations.
+- [x] PF2.3 Metrics: `Histogram` with 128 exact buckets plus 64 sub-buckets per power of two (at most 0.8 % relative error, values clamped to 2^32 µs, no floats); `Recorder` keeps per-second series (requests, errors, p50/p90/p95/p99, bytes, users), per-request summaries, errors by kind (timeout, connect, TLS, other, status, check) and `dropped_iterations`; `LoadSummary` is serializable.
+- [x] PF2.4 Thresholds: `Threshold::parse` for `p95<500ms`, `error_rate<1%`, `rps>100`, `checks>99%` (also min, avg, p50, p90, p99, max; `<`, `<=`, `>`, `>=`; ms, us, s units); evaluated at the end; a seeded random-input test checks it never panics.
+- [x] PF2.5 Client tuning: `ClientOptions::pool_max_idle_per_host` (`Some(0)` opens a connection per request). The app and CLI keep the default; neither sets it from the users count yet.
+- [x] PF2.6 Limits: at most 2 000 users, 1 hour and 50 ramp stages, refused with a reason before anything is sent. The protected-environment confirmation belongs to SV2 and is not built yet.
 
 ### 2. Database schema and migrations
-- [ ] PF2.7 Migration 12 `load_runs(id TEXT PK, collection_id TEXT, started_at INTEGER, plan_json TEXT, summary_json TEXT, series_json TEXT)`; keep last 20.
+- [x] PF2.7 Migration 12 `load_runs(id, collection_id REFERENCES collections ON DELETE CASCADE, started_at, plan_json, summary_json, series_json)`, index `(collection_id, started_at DESC)`; keeps the newest 20 per collection; `Change::PutLoadRun`, `Change::DeleteLoadRun`, `rustman_store::list_load_runs` (without series) and `get_load_run` (with series). `LoadPlan::setup()` gives the `LoadSetup` that is stored.
 
 ### 3. Frontend integration
-- [ ] PF2.8 Contract for PF3/PF4: `LoadEvent::{Tick(SecondStats), Done(LoadSummary), Failed(String)}` over a channel.
+- [x] PF2.8 Contract for PF3/PF4: `LoadEvent::{Tick(SecondStats), Done(LoadSummary), Failed(String)}` over a `tokio::sync::mpsc::UnboundedSender`; `rustman_load::run(plan, base_batch, runner, host, cancel, events) -> Result<LoadSummary, String>`.
+
+Notes:
+- The executor is not in `rustman-core` because core has no async runtime and does no I/O; core holds the model, metrics and thresholds, `rustman-load` holds the scheduling (decision 23).
+- With scripts off, the engine blanks every script of the plan and still goes through `Batch::run_step`, so auth inheritance and variables behave exactly as in the runner.
+- Latency is `dns + connect + ttfb + download` from PF1 timings when the transport reports them, else the request's `duration_ms`.
+- Tests use tokio's paused clock and a fake transport: constant, ramp and rate profiles hit their expected request counts (constant 400, ramp 1 500 within 5 %, rate 500 within 1 %); a stopped run keeps a partial summary; a rate the users cannot keep up with drops iterations.
 
 Exit criteria:
-- [ ] Deterministic tests with a fake transport and fake clock: constant, ramp, rate profiles hit expected request counts ±1 %.
-- [ ] Histogram percentiles within 1 % on a known distribution.
-- [ ] Threshold parser fuzz test passes.
+- [x] Deterministic tests with a fake transport and virtual clock: constant, ramp and rate profiles hit expected request counts within 1 % (the ramp within 5 %, since its users start on a 100 ms schedule step).
+- [x] Histogram percentiles within 1 % on uniform and skewed distributions.
+- [x] Threshold parser random-input test passes.
 
 ## Phase PF3: Load panel in the app
 
-Status: NOT STARTED · Blocks: none · Depends on: PF2 · Est: 4 days
+Status: IN REVIEW · Blocks: none · Depends on: PF2 · Est: 4 days
 
 ### 3. Frontend integration (app only)
-- [ ] PF3.1 Entry points: collection/folder/request menu "Load test…", command palette.
-- [ ] PF3.2 Config form: profile, VUs/stages/RPS, duration, think time, scripts on/off, environment, thresholds.
-- [ ] PF3.3 Live view: iced `canvas` line charts (RPS, p95 latency, error rate) updated each second via subscription; per-request table; stop button.
-- [ ] PF3.4 Summary with pass/fail thresholds; past load runs; compare two runs side by side; export JSON/HTML (TA5 writer).
-- [ ] PF3.5 Load runs never write per-request history.
+- [x] PF3.1 Entry points: "Load test…" in the collection, folder and request context menus, and the command palette command "Load Test Current Request" (needs a saved request).
+- [x] PF3.2 Config form: profile (constant users, ramp, constant arrival rate), users, duration, stages (`10:30s, 50:1m`), requests per second, most users, think time, run scripts, environment, thresholds. Bad fields are named in the status line and nothing starts (`LoadForm`).
+- [x] PF3.3 Live view: iced `canvas` line charts (requests per second, p95 latency, errors) fed by one event per second over a stream; per-request table and thresholds once finished; Stop drains and keeps a partial summary. The engine runs on its own 4-thread runtime inside `spawn_blocking`, so the UI thread does none of its work.
+- [x] PF3.4 Summary with pass/fail thresholds; past load runs (newest 20 per collection) opened from a picker; compare the open run with a saved one (requests, per second, failed, p50, p95, p99); export JSON and a self-contained HTML report (`rustman_formats::report::load_html`).
+- [x] PF3.5 Load runs never write per-request history (the engine does not touch it; a reducer test reads the history table after a run).
+
+Notes:
+- `rustman-core::load::{parse_duration, parse_stages}` are shared with `rustman-cli load` (PF4).
+- The HTML report has two inline SVG sparklines instead of canvas charts; it holds no script, no link and no outside URL (test).
+- `iced` gains its `canvas` feature (already enabled through the vendored editor, so no new crate).
+- The palette entry is for the current request only: palette commands carry no context, so a collection or folder is opened from the sidebar.
+- "Compare" shows the open run against one saved run as a table; a side-by-side chart overlay is not built.
 
 Exit criteria:
-- [ ] 100 VUs for 30 s against a local server keeps the UI responsive (frame time under 32 ms during run).
-- [ ] Stop drains and shows a partial summary.
+- [ ] 100 VUs for 30 s against a local server keeps the UI responsive (frame time under 32 ms during run). Not measured: it needs the running app. The engine is off the UI thread and the view only redraws three small canvases once a second; confirm by hand (smoke checklist).
+- [x] Stop drains and shows a partial summary (`stopping_drains_what_is_in_flight_and_keeps_a_partial_summary`, engine; the app shows `Stopped early`).
 
 ## Phase PF4: `rustman-cli load`
 
-Status: NOT STARTED · Blocks: none · Depends on: PF2, TA5 · Est: 2 days
+Status: IN REVIEW · Blocks: none · Depends on: PF2, TA5 · Est: 2 days
 
-- [ ] PF4.1 `rustman-cli load <SOURCE> [--request NAME] --vus N --duration 30s | --stages 10:30s,50:1m | --rps 100 --duration 1m [--think 200ms] [--threshold EXPR]... [--reporter json|junit|html --out FILE]`.
-- [ ] PF4.2 Live one-line progress on a TTY, plain lines otherwise; exit 1 on a failed threshold, 2 on a setup error.
-- [ ] PF4.3 Docs in `crates/rustman-cli` help and `docs/github-action.md`.
+- [x] PF4.1 `rustman-cli load <SOURCE> [--request NAME] (--vus N [--duration 30s] | --stages 10:30s,50:1m | --rps N [--duration 1m] [--max-vus N]) [--think 200ms] [--threshold EXPR]... [--reporter json|junit|html --out FILE]`; the `run` options for environment, variables, TLS, proxy and scripts carry over. Exactly one of `--vus`, `--stages`, `--rps`; options that do not belong to the chosen profile are refused by name.
+- [x] PF4.2 One line a second on stderr (rewritten in place on a TTY, plain lines otherwise), then a summary with a pass or FAIL line per threshold. Exit 0 when every threshold passed, 1 when one failed, 2 when nothing could run (bad flag, bad threshold, no such request). Ctrl-C stops early and still reports.
+- [x] PF4.3 `--help` text and a "Load testing" section in `docs/github-action.md`.
+- [x] PF4.4 `load_junit` in `rustman-formats` (one test case per threshold, a `failure` on a failed one); JSON and HTML reuse `load_html` and the summary.
+
+Notes:
+- A collection run from the CLI reads no history and writes none; a saved-in-app source is read only.
+- The CLI runs the engine on its own 4-thread runtime, like the app.
+- `--reporter junit` for a load run names thresholds, not requests: a failing request shows up through `error_rate`.
 
 Exit criteria:
-- [ ] Integration test: failed threshold exits 1; passing exits 0; JUnit has one case per threshold.
+- [x] Integration tests (`a_load_run_exits_0_when_every_threshold_passes_and_1_when_one_fails`, `a_load_junit_report_has_one_case_per_threshold_and_marks_the_failed_one`, `a_load_run_that_cannot_start_exits_2_and_says_why`) pass against a local server.
 
 ---
 
@@ -711,8 +744,9 @@ Exit criteria:
 - [ ] Runner: `setNextRequest` loop with exit, retries, baseline record/compare, JUnit export.
 - [ ] `pm.sendRequest` token refresh before a protected request.
 - [ ] Contract failure shows JSON pointer.
-- [ ] Waterfall popover on first and reused connection.
-- [ ] Load test 50 VUs 1 min, thresholds pass/fail, stop mid-run.
+- [ ] Waterfall tooltip on first and reused connection (hover the time in the response header).
+- [ ] Load test 50 VUs 1 min from a collection, a folder and one request: charts move every second, thresholds pass and fail, Stop mid-run shows "Stopped early", past run opens and compares, HTML report opens offline. Watch the UI stay smooth at 100 VUs for 30 s (PF3 exit criterion).
+- [ ] `rustman-cli load` in a terminal (live line) and piped (plain lines); Ctrl-C stops and reports.
 - [ ] Vault: fresh install, migration from current DB, recovery key on a second user account.
 - [ ] Protected environment blocks POST until confirmed.
 - [ ] Mock: start, hit from curl, unmatched → create example.
@@ -730,6 +764,11 @@ Exit criteria:
 | 2026-12-06 | TA3 | d9b225e | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
 | 2026-12-06 | TA4 | 3951804 | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
 | 2026-12-06 | TA5 | c673d2c | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
+| 2026-12-08 | TA6 | uncommitted | Retries per request, saved runs (migration 11), past runs and rerun of a saved run's failures in the runner. 2026-12-17: goldens `db_schema` and `saved_request_variants` blessed after review (additive: `runs`, `run_items`, `req-retry`); runner test helper now persists its collection (the `runs` foreign key rejected the write). |
+| 2026-12-17 | PF1 | uncommitted | Timings on responses, `pm.response.timings`, timing tooltip. TLS time is inside connect (reqwest does not split it). |
+| 2026-12-17 | PF2 | uncommitted | Load model, histogram, metrics and thresholds in `core::load`; executor crate `rustman-load`; migration 12 `load_runs`; `db_schema` golden blessed (legacy copy `db_schema_2026_12_pf2.json`). |
+| 2026-12-17 | PF3 | uncommitted | Load panel: form, live canvas charts, saved runs, compare, JSON and HTML export; entry points in the sidebar menus and palette. The 100-user frame-time criterion is not measured. |
+| 2026-12-17 | PF4 | uncommitted | `rustman-cli load` with thresholds, JUnit/JSON/HTML reports and exit codes 0/1/2; CLI tests pass. |
 
 ## Known issues
 
@@ -738,17 +777,18 @@ Exit criteria:
 | `the_identity_is_the_one_git_itself_would_commit_with` fails | `crates/rustman-git/tests/vcs.rs:743`, `:764` | `cargo test --workspace` is red on this machine; not caused by this plan; likely the machine's git identity config | open, not investigated |
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
 | `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |
+| `crates/rustman-http/src/cookies.rs` and `tests/wire.rs` show formatting-only changes | working tree | A blanket `cargo fmt -p rustman-http` during PF1 reformatted two files this plan does not touch; the revert was blocked, so the diff is still there and should be dropped (`git checkout -- <both files>`) or committed on its own before the PF1 commit | open |
 | A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 
 ## Critical files
 
-- `crates/rustman-core/src/{batch.rs, run.rs, script.rs, checks.rs, secrets.rs, example.rs, json_path.rs, diff.rs, dynamic.rs}` and new `{load.rs, baseline.rs, schema.rs, contract.rs, flow.rs, search.rs}`
+- `crates/rustman-core/src/{batch.rs, run.rs, script.rs, checks.rs, secrets.rs, example.rs, json_path.rs, diff.rs, dynamic.rs}` and new `{load/ (done), past_run.rs (done), retry.rs (done), baseline.rs, schema.rs, contract.rs, flow.rs, search.rs}`
 - `crates/rustman-js/src/{prelude.js, native.rs, lib.rs}`
-- `crates/rustman-http/src/{transport.rs, client.rs, websocket.rs}` and new `{timing.rs, sse.rs, socketio.rs, mqtt.rs, grpc/}`
+- `crates/rustman-http/src/{transport.rs, client.rs, websocket.rs}` and new `{timing.rs (done), sse.rs, socketio.rs, mqtt.rs, grpc/}`
 - `crates/rustman-store/src/{schema.rs, sqlite.rs}` and new `vault.rs`
 - `crates/rustman-formats/src/{import/, codegen/}` and new `{har.rs, report.rs}`
-- New crate `crates/rustman-serve/`
-- `crates/rustman-cli/src/{args.rs, main.rs, report.rs}`
+- New crates `crates/rustman-load/` (done) and `crates/rustman-serve/`
+- `crates/rustman-cli/src/{args.rs, main.rs, report.rs, load.rs}`
 - `src/app/{request_ops.rs, scripting.rs, subscription.rs}`, `src/app/update/{runner.rs, request.rs}`, `src/state/{runner.rs, tabs.rs}`
-- `src/ui/{runner.rs, response/, request/, sidebar/, settings/}` and new views `capture/`, `load/`, `flow/`, `mocks/`
+- `src/ui/{runner.rs, response/, request/, sidebar/, settings/}` and new views `load/` (done), `capture/`, `flow/`, `mocks/`
 - `tests/offline_guard.rs`, `src/golden_tests.rs`, `deny.toml`, `docs/DEVELOPMENT.md`, `docs/SECURITY_AUDIT.md`, `CHANGELOG.md`

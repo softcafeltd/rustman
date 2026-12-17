@@ -8,6 +8,7 @@ use iced::{Alignment, Background, Border, Element, Length, Padding};
 
 use rustman_core::batch::BaselineMode;
 use rustman_core::diff::Change;
+use rustman_core::past_run::RunHeader;
 
 use crate::app::AppState;
 use crate::message::{Message, ReportFormat, RunnerMsg};
@@ -31,6 +32,7 @@ const SMALL_FIELD: f32 = 90.0;
 const FILTER_FIELD: f32 = 180.0;
 const ENV_PICKER: f32 = 180.0;
 const BASELINE_PICKER: f32 = 190.0;
+const PAST_RUNS_PICKER: f32 = 230.0;
 const RULE_FIELD: f32 = 230.0;
 const DIFF_LINES_SHOWN: usize = 120;
 
@@ -48,6 +50,31 @@ struct EnvChoice {
 impl fmt::Display for EnvChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name)
+    }
+}
+
+/// A saved run in the picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PastRunChoice {
+    id: String,
+    label: String,
+}
+
+impl fmt::Display for PastRunChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+fn past_run_label(run: &RunHeader) -> String {
+    let when = chrono::DateTime::from_timestamp_millis(run.started_at).map_or_else(String::new, |at| {
+        at.with_timezone(&chrono::Local).format("%b %-d, %H:%M").to_string()
+    });
+    let summary = &run.summary;
+    if summary.failed == 0 {
+        format!("{when} · all {} passed", summary.total)
+    } else {
+        format!("{when} · {} of {} failed", summary.failed, summary.total)
     }
 }
 
@@ -137,6 +164,20 @@ fn options_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tok
     .padding([5, 10])
     .style(styles::pick_list)
     .width(BASELINE_PICKER);
+    let past_choices: Vec<PastRunChoice> = runner
+        .past_runs
+        .iter()
+        .map(|run| PastRunChoice { id: run.id.clone(), label: past_run_label(run) })
+        .collect();
+    let past_runs = pick_list(past_choices, None::<PastRunChoice>, |c: PastRunChoice| send(RunnerMsg::PastRunOpened(c.id)))
+        .placeholder(match runner.past_runs.len() {
+            0 => "None saved yet".to_owned(),
+            count => format!("{count} saved"),
+        })
+        .text_size(TEXT_SM)
+        .padding([5, 10])
+        .style(styles::pick_list)
+        .width(PAST_RUNS_PICKER);
     let field_style = move |_: &iced::Theme, s| field::field_on(t, s, Surface::Raised);
     let delay = text_input("0", &runner.options.delay_text)
         .on_input_maybe(editable.then_some(|v| send(RunnerMsg::DelayChanged(v))))
@@ -164,6 +205,7 @@ fn options_bar<'a>(state: &'a AppState, runner: &'a RunnerState, t: &'static Tok
         .into(),
     };
     row![
+        labelled(t, "Past runs", past_runs),
         labelled(t, "Environment", environment),
         labelled(t, "Baseline", baseline),
         labelled(t, "Data file (CSV or JSON)", data),
@@ -314,9 +356,16 @@ fn list<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message>
             let passed = r.outcome.tests.iter().filter(|t| t.passed).count();
             (passed, r.outcome.tests.len())
         });
+        let tries = item
+            .result
+            .as_ref()
+            .filter(|r| r.outcome.attempts > 1)
+            .map_or_else(String::new, |r| format!(" · {}/{} tries", r.outcome.attempts, item.attempts_allowed.max(r.outcome.attempts)));
         let meta = match (&item.result, tests) {
-            (Some(r), Some((passed, total))) if total > 0 => format!("{} ms · {passed}/{total} tests", r.outcome.duration_ms),
-            (Some(r), _) => format!("{} ms", r.outcome.duration_ms),
+            (Some(r), Some((passed, total))) if total > 0 => {
+                format!("{} ms · {passed}/{total} tests{tries}", r.outcome.duration_ms)
+            }
+            (Some(r), _) => format!("{} ms{tries}", r.outcome.duration_ms),
             (None, _) => String::new(),
         };
         let selected = runner.selected == Some(index);

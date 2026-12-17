@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use crate::domain::request::HttpMethod;
-use crate::domain::response::{HttpResponse, Redirect};
+use crate::domain::response::{HttpResponse, Redirect, Timings};
 
 /// A request on the wire: when it left and where it went.
 #[derive(Debug, Clone)]
@@ -36,6 +36,7 @@ pub struct ResponseView {
     pub status: String,
     /// "2 ms", or the time a failure took.
     pub elapsed: String,
+    pub elapsed_tip: Option<String>,
     /// "1.4 KB"; a failure has none.
     pub size: Option<String>,
     /// "1.4 KB · 380 B on the wire", when the body arrived compressed.
@@ -73,6 +74,7 @@ impl ResponseView {
                 ResponseView {
                     status: failure.kind.reason().to_owned(),
                     elapsed: failure.elapsed.clone(),
+                    elapsed_tip: None,
                     size: None,
                     size_tip: None,
                     redirects: None,
@@ -82,12 +84,47 @@ impl ResponseView {
             None => ResponseView {
                 status: status_line(resp),
                 elapsed: duration_label(resp.duration_ms),
+                elapsed_tip: resp.timings.as_ref().map(timing_tip),
                 size: Some(rustman_core::text::human_size(resp.body_size)),
                 size_tip: wire_size_tip(resp),
                 redirects: Redirects::of(&resp.redirects),
                 failure: None,
             },
         }
+    }
+}
+
+fn timing_tip(t: &Timings) -> String {
+    const BAR: u64 = 16;
+    let phases = [
+        ("DNS lookup", t.dns_us),
+        ("Connect", t.connect_us),
+        ("Waiting", Some(t.ttfb_us)),
+        ("Download", Some(t.download_us)),
+    ];
+    let slowest = phases.iter().filter_map(|(_, us)| *us).max().unwrap_or(0).max(1);
+    let mut lines: Vec<String> = phases
+        .iter()
+        .filter_map(|(name, us)| {
+            let us = (*us)?;
+            let cells = (us * BAR).div_ceil(slowest).clamp(1, BAR);
+            let bar = "█".repeat(usize::try_from(cells).unwrap_or(1));
+            Some(format!("{name}  {}  {bar}", micros_label(us)))
+        })
+        .collect();
+    if t.connect_us.is_none() {
+        lines.push("Connection reused".to_owned());
+    }
+    lines.join("\n")
+}
+
+fn micros_label(us: u64) -> String {
+    if us < 1000 {
+        format!("{us} µs")
+    } else if us < 1_000_000 {
+        format!("{:.1} ms", us as f64 / 1000.0)
+    } else {
+        format!("{:.2} s", us as f64 / 1_000_000.0)
     }
 }
 
@@ -401,5 +438,20 @@ mod tests {
         assert_eq!(host_name("api.example.com:443"), "api.example.com");
         assert_eq!(host_name("api.example.com"), "api.example.com");
         assert_eq!(host_name("[::1]:8080"), "[::1]");
+    }
+
+    #[test]
+    fn timings_become_one_line_per_phase_and_a_reused_connection_says_so() {
+        let reused = Timings { dns_us: None, connect_us: None, ttfb_us: 3_100, download_us: 200 };
+        let tip = timing_tip(&reused);
+        assert_eq!(tip.lines().count(), 3);
+        assert!(tip.starts_with("Waiting  3.1 ms"));
+        assert!(tip.ends_with("Connection reused"));
+
+        let fresh = Timings { dns_us: Some(1_200), connect_us: Some(400), ttfb_us: 3_100, download_us: 200 };
+        let tip = timing_tip(&fresh);
+        assert_eq!(tip.lines().count(), 4);
+        assert!(!tip.contains("reused"));
+        assert!(tip.starts_with("DNS lookup  1.2 ms"));
     }
 }

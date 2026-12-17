@@ -15,6 +15,7 @@ pub enum Message {
     Settings(SettingsMsg),
     Cookies(CookiesMsg),
     Runner(RunnerMsg),
+    Load(LoadMsg),
     VarCard(VarCardMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
@@ -120,6 +121,13 @@ pub enum RunnerMsg {
     StepDone { generation: u64, index: usize, result: Box<crate::state::runner::RunResult> },
     Finished { generation: u64, changes: Box<RunChanges> },
     Selected(usize),
+    PastRunsLoaded {
+        collection_id: String,
+        runs: Result<Vec<rustman_core::past_run::RunHeader>, String>,
+    },
+    /// A saved run's id, to show in the list.
+    PastRunOpened(String),
+    PastRunLoaded(Result<Option<Box<rustman_core::past_run::StoredRun>>, String>),
     DelayChanged(String),
     StopOnFailureToggled,
     KeepChangesToggled,
@@ -136,6 +144,37 @@ pub enum RunnerMsg {
     IgnorePathsChanged(String),
     IgnoreHeadersChanged(String),
     CompareHeadersToggled,
+}
+
+#[derive(Debug, Clone)]
+pub enum LoadMsg {
+    Opened(crate::state::sidebar::AuthTarget),
+    OpenedRequest(String),
+    OpenedCurrentTab,
+    Closed,
+    Started,
+    Stopped,
+    ProfileChosen(crate::state::load::ProfileKind),
+    UsersChanged(String),
+    DurationChanged(String),
+    StagesChanged(String),
+    RateChanged(String),
+    MaxUsersChanged(String),
+    ThinkChanged(String),
+    ScriptsToggled,
+    EnvironmentChosen(String),
+    ThresholdsChanged(String),
+    Event { generation: u64, event: rustman_core::load::LoadEvent },
+    PastRunsLoaded {
+        collection_id: String,
+        runs: Result<Vec<rustman_core::load::StoredLoadRun>, String>,
+    },
+    PastRunOpened(String),
+    PastRunLoaded(Result<Option<Box<rustman_core::load::StoredLoadRun>>, String>),
+    CompareChosen(String),
+    CompareCleared,
+    ExportRequested(ReportFormat),
+    Exported(Result<String, String>),
 }
 
 #[derive(Debug, Clone)]
@@ -419,6 +458,7 @@ pub enum RequestMsg {
     /// The request's own timeout field, as typed.
     TimeoutChanged(String),
     FollowRedirectsToggled(bool),
+    RetryEdited(RetryEdit),
     CheckAdd,
     CheckEdit(String, CheckEdit),
     ExtractAdd,
@@ -480,6 +520,20 @@ pub enum RequestTab {
     Examples,
     Settings,
     WebSocket,
+}
+
+/// A change to the Retry section of a request's Settings.
+#[derive(Debug, Clone)]
+pub enum RetryEdit {
+    Enabled(bool),
+    /// The number of retries as typed.
+    Count(String),
+    /// The delay in milliseconds as typed.
+    DelayMs(String),
+    Exponential(bool),
+    Network(bool),
+    ServerErrors(bool),
+    RateLimits(bool),
 }
 
 #[derive(Debug, Clone)]

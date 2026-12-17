@@ -112,6 +112,8 @@ mod tests {
             error: None,
             redirects: Vec::new(),
             sent: None,
+            attempts: 1,
+            timings: None,
         };
 
         let pre = pre_request_host_input(&tab, None);
@@ -214,6 +216,8 @@ mod tests {
             error: None,
             redirects: Vec::new(),
             sent: None,
+            attempts: 1,
+            timings: None,
         };
 
         let input = test_host_input(&tab, None, &resp);
@@ -242,6 +246,8 @@ mod tests {
             error: None,
             redirects: Vec::new(),
             sent: None,
+            attempts: 1,
+            timings: None,
         };
 
         let input = test_host_input(&tab, None, &resp);

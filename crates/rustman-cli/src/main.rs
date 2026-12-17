@@ -2,6 +2,7 @@
 //! command line, for scripts and CI.
 
 mod args;
+mod load;
 mod report;
 mod source;
 
@@ -29,6 +30,14 @@ fn main() -> ExitCode {
         Ok(Command::Run(options)) => match run(&options) {
             Ok(0) => ExitCode::SUCCESS,
             Ok(_) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("rustman-cli: {e}");
+                ExitCode::from(2)
+            }
+        },
+        Ok(Command::Load(options)) => match load::load(&options) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
             Err(e) => {
                 eprintln!("rustman-cli: {e}");
                 ExitCode::from(2)
@@ -87,6 +96,7 @@ fn client_options(options: &RunOptions) -> Result<ClientOptions, String> {
             bypass: options.no_proxy.clone(),
         }),
         cookies: None,
+        pool_max_idle_per_host: None,
     })
 }
 

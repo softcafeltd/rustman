@@ -87,6 +87,7 @@ impl ScriptFetch for TransportFetch {
             SendOptions {
                 timeout: request.timeout,
                 body_limit: self.body_limit,
+                retry: None,
             },
         );
         let execution = runtime()?.block_on(runner.execute(resolved));
@@ -99,6 +100,7 @@ impl ScriptFetch for TransportFetch {
             body: response.body,
             reason: response.status_text,
             time_ms: response.duration_ms,
+            timings: response.timings,
             headers: response.headers.into_iter().collect(),
         })
     }

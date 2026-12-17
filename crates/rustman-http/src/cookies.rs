@@ -84,7 +84,10 @@ impl CookieJar {
         let name = cookie.name.trim();
         let domain = cookie.domain.trim().trim_start_matches('.');
         let path = cookie.path.trim();
-        if name.is_empty() || name.contains([';', '=', ',']) || name.chars().any(char::is_whitespace) {
+        if name.is_empty()
+            || name.contains([';', '=', ','])
+            || name.chars().any(char::is_whitespace)
+        {
             return Err("A cookie name can't be empty or hold spaces, ';', ',' or '='".to_owned());
         }
         if cookie.value.contains([';', '\r', '\n']) {
@@ -95,7 +98,10 @@ impl CookieJar {
         }
         let url = Url::parse(&format!("https://{domain}{path}"))
             .ok()
-            .filter(|url| url.host_str().is_some_and(|host| host.eq_ignore_ascii_case(domain)))
+            .filter(|url| {
+                url.host_str()
+                    .is_some_and(|host| host.eq_ignore_ascii_case(domain))
+            })
             .ok_or_else(|| format!("\"{domain}\" is not a domain a cookie can belong to"))?;
         let mut header = format!("{name}={}; Path={path}", cookie.value);
         if !cookie.host_only {
@@ -103,7 +109,9 @@ impl CookieJar {
         }
         if let Some(expires) = cookie.expires {
             if expires <= now {
-                return Err("The expiry is in the past, so the cookie would be dropped at once".to_owned());
+                return Err(
+                    "The expiry is in the past, so the cookie would be dropped at once".to_owned(),
+                );
             }
             header.push_str(&format!("; Max-Age={}", expires - now));
         }
@@ -196,14 +204,25 @@ mod tests {
     fn a_set_cookie_header_is_listed_and_sent_back() {
         let jar = CookieJar::default();
         let header = HeaderValue::from_static("session=abc; Path=/; HttpOnly");
-        jar.set_cookies(&mut std::iter::once(&header), &Url::parse("http://api.test/login").unwrap());
+        jar.set_cookies(
+            &mut std::iter::once(&header),
+            &Url::parse("http://api.test/login").unwrap(),
+        );
         let listed = jar.list();
         assert_eq!(listed.len(), 1);
         assert_eq!(
-            (listed[0].domain.as_str(), listed[0].name.as_str(), listed[0].http_only, listed[0].host_only),
+            (
+                listed[0].domain.as_str(),
+                listed[0].name.as_str(),
+                listed[0].http_only,
+                listed[0].host_only
+            ),
             ("api.test", "session", true, true)
         );
-        assert_eq!(sent(&jar, "http://api.test/users").as_deref(), Some("session=abc"));
+        assert_eq!(
+            sent(&jar, "http://api.test/users").as_deref(),
+            Some("session=abc")
+        );
     }
 
     #[test]
@@ -211,11 +230,26 @@ mod tests {
         let jar = CookieJar::default();
         jar.put(&cookie("api.test", "a", "1"), NOW).unwrap();
         jar.put(&cookie("api.test", "a", "2"), NOW).unwrap();
-        jar.put(&StoredCookie { host_only: false, ..cookie("api.test", "b", "3") }, NOW).unwrap();
+        jar.put(
+            &StoredCookie {
+                host_only: false,
+                ..cookie("api.test", "b", "3")
+            },
+            NOW,
+        )
+        .unwrap();
         jar.put(&cookie("other.test", "c", "4"), NOW).unwrap();
-        assert_eq!(jar.list().len(), 3, "the same domain, path and name replaces");
+        assert_eq!(
+            jar.list().len(),
+            3,
+            "the same domain, path and name replaces"
+        );
         assert_eq!(sent(&jar, "https://api.test/").as_deref(), Some("a=2; b=3"));
-        assert_eq!(sent(&jar, "https://www.api.test/").as_deref(), Some("b=3"), "only a Domain cookie reaches subdomains");
+        assert_eq!(
+            sent(&jar, "https://www.api.test/").as_deref(),
+            Some("b=3"),
+            "only a Domain cookie reaches subdomains"
+        );
 
         jar.remove("api.test", "/", "a");
         assert_eq!(sent(&jar, "https://api.test/").as_deref(), Some("b=3"));
@@ -236,15 +270,25 @@ mod tests {
         let listed = &jar.list()[0];
         assert!(listed.secure);
         assert!(listed.expires.is_some());
-        assert_eq!(sent(&jar, "http://api.test/"), None, "a Secure cookie never goes over plain HTTP");
+        assert_eq!(
+            sent(&jar, "http://api.test/"),
+            None,
+            "a Secure cookie never goes over plain HTTP"
+        );
 
         for bad in [
             cookie("api.test", "", "v"),
             cookie("api.test", "a b", "v"),
             cookie("api.test", "a", "x;y"),
-            StoredCookie { path: "nope".into(), ..cookie("api.test", "a", "v") },
+            StoredCookie {
+                path: "nope".into(),
+                ..cookie("api.test", "a", "v")
+            },
             cookie("not a host", "a", "v"),
-            StoredCookie { expires: Some(NOW - 1), ..cookie("api.test", "a", "v") },
+            StoredCookie {
+                expires: Some(NOW - 1),
+                ..cookie("api.test", "a", "v")
+            },
         ] {
             assert!(jar.put(&bad, NOW).is_err(), "{bad:?}");
         }

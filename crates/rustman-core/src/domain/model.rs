@@ -16,6 +16,7 @@ use super::request::{
 };
 use crate::checks::Checks;
 use crate::example::SavedExample;
+use crate::retry::Retry;
 
 /// The only JWT algorithm Rustman signs with.
 const JWT_ALGO: &str = "HS256";
@@ -39,6 +40,8 @@ pub struct Request {
     pub timeout_ms: Option<u64>,
     /// Whether a redirect response is followed; `None` follows.
     pub follow_redirects: Option<bool>,
+    /// How the request is sent again after a failure; `None` sends once.
+    pub retry: Option<Retry>,
     pub headers: Vec<KeyValue>,
     pub body: BodySettings,
     pub auth: AuthSettings,
@@ -687,6 +690,7 @@ impl From<SavedRequest> for Request {
             path_variables: r.path_variables,
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
+            retry: r.retry,
             headers: r.headers,
             body: BodySettings {
                 kind: r.body_type.resolve_legacy(&r.form_data_fields).into(),
@@ -757,6 +761,7 @@ impl From<Request> for SavedRequest {
             path_variables: r.path_variables,
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
+            retry: r.retry,
             body: r.body.text,
             body_type: r.body.kind.into(),
             graphql_variables: r.body.graphql_variables,
@@ -805,6 +810,8 @@ struct SavedRequestRef<'a> {
     timeout_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     follow_redirects: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry: Option<Retry>,
     body: &'a str,
     body_type: BodyType,
     graphql_variables: &'a str,
@@ -853,6 +860,7 @@ impl Serialize for Request {
             path_variables: &self.path_variables,
             timeout_ms: self.timeout_ms,
             follow_redirects: self.follow_redirects,
+            retry: self.retry,
             body: &body.text,
             body_type: body.kind.into(),
             graphql_variables: &body.graphql_variables,

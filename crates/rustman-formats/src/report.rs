@@ -320,6 +320,7 @@ mod tests {
             unresolved: Vec::new(),
             iteration: None,
             skipped: false,
+            attempts: 1,
             passed,
         }
     }
@@ -423,4 +424,139 @@ mod tests {
 
         assert!(junit(&entries(&items)).contains("name=\"#2 GET Fine\""));
     }
+}
+
+fn micros_text(micros: u64) -> String {
+    if micros < 1_000 {
+        format!("{micros} µs")
+    } else if micros < 1_000_000 {
+        format!("{:.1} ms", micros as f64 / 1_000.0)
+    } else {
+        format!("{:.2} s", micros as f64 / 1_000_000.0)
+    }
+}
+
+fn sparkline(values: &[f64]) -> String {
+    const WIDTH: f64 = 560.0;
+    const HEIGHT: f64 = 70.0;
+    if values.len() < 2 {
+        return String::new();
+    }
+    let top = values.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
+    let step = WIDTH / (values.len() - 1) as f64;
+    let points: Vec<String> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| format!("{:.1},{:.1}", i as f64 * step, HEIGHT - v / top * HEIGHT))
+        .collect();
+    format!(
+        "<svg viewBox=\"0 0 {WIDTH} {HEIGHT}\" width=\"{WIDTH}\" height=\"{HEIGHT}\" role=\"img\"><polyline fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2\" points=\"{}\"/></svg>",
+        points.join(" ")
+    )
+}
+
+pub fn load_html(title: &str, summary: &rustman_core::load::LoadSummary) -> String {
+    let mut page =
+        String::from("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
+    let _ = writeln!(
+        page,
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>",
+        html_escape(title)
+    );
+    let _ = writeln!(page, "<h1>{}</h1>", html_escape(title));
+    let verdict = if summary.passed() { "all thresholds passed" } else { "a threshold failed" };
+    let _ = writeln!(
+        page,
+        "<p class=\"summary\">{} requests in {:.1} s, {:.1} per second, {} failed ({:.2} %), {verdict}{}</p>",
+        summary.requests,
+        summary.duration_ms as f64 / 1000.0,
+        summary.rps,
+        summary.errors,
+        summary.error_rate * 100.0,
+        if summary.stopped_early { ", stopped early" } else { "" }
+    );
+    let latency = &summary.latency;
+    let _ = writeln!(
+        page,
+        "<h2>Latency</h2>\n<table>\n<thead><tr><th>Min</th><th>Mean</th><th>p50</th><th>p90</th><th>p95</th><th>p99</th><th>Max</th></tr></thead>\n<tbody><tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr></tbody>\n</table>",
+        micros_text(latency.min_us),
+        micros_text(latency.mean_us),
+        micros_text(latency.p50_us),
+        micros_text(latency.p90_us),
+        micros_text(latency.p95_us),
+        micros_text(latency.p99_us),
+        micros_text(latency.max_us)
+    );
+    if !summary.thresholds.is_empty() {
+        page.push_str("<h2>Thresholds</h2>\n<table>\n<thead><tr><th>Result</th><th>Threshold</th><th>Measured</th></tr></thead>\n<tbody>\n");
+        for threshold in &summary.thresholds {
+            let (class, label) = if threshold.passed { ("pass", "Passed") } else { ("fail", "Failed") };
+            let _ = writeln!(
+                page,
+                "<tr><td class=\"{class}\">{label}</td><td class=\"mono\">{}</td><td>{:.2}</td></tr>",
+                html_escape(&threshold.text),
+                threshold.actual
+            );
+        }
+        page.push_str("</tbody>\n</table>\n");
+    }
+    if !summary.per_request.is_empty() {
+        page.push_str("<h2>Requests</h2>\n<table>\n<thead><tr><th>Request</th><th>Count</th><th>Failed</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>\n<tbody>\n");
+        for request in &summary.per_request {
+            let _ = writeln!(
+                page,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                html_escape(&request.name),
+                request.requests,
+                request.errors,
+                micros_text(request.latency.p50_us),
+                micros_text(request.latency.p95_us),
+                micros_text(request.latency.p99_us)
+            );
+        }
+        page.push_str("</tbody>\n</table>\n");
+    }
+    if summary.series.len() > 1 {
+        let rps: Vec<f64> = summary.series.iter().map(|s| s.requests as f64).collect();
+        let p95: Vec<f64> = summary.series.iter().map(|s| s.p95_us as f64).collect();
+        let _ = writeln!(
+            page,
+            "<h2>Requests per second</h2>\n{}\n<h2>p95 latency</h2>\n{}",
+            sparkline(&rps),
+            sparkline(&p95)
+        );
+    }
+    page.push_str("</body>\n</html>\n");
+    page
+}
+
+pub fn load_junit(title: &str, summary: &rustman_core::load::LoadSummary) -> String {
+    let failures = summary.thresholds.iter().filter(|t| !t.passed).count();
+    let time = seconds(summary.duration_ms);
+    let name = xml_escape(title);
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(
+        xml,
+        "<testsuites name=\"Rustman load\" tests=\"{}\" failures=\"{failures}\" errors=\"0\" time=\"{time}\">",
+        summary.thresholds.len()
+    );
+    let _ = writeln!(
+        xml,
+        "  <testsuite name=\"{name}\" tests=\"{}\" failures=\"{failures}\" errors=\"0\" skipped=\"0\" time=\"{time}\">",
+        summary.thresholds.len()
+    );
+    for threshold in &summary.thresholds {
+        let case = xml_escape(&threshold.text);
+        if threshold.passed {
+            let _ = writeln!(xml, "    <testcase classname=\"{name}\" name=\"{case}\" time=\"0\"/>");
+        } else {
+            let message = xml_escape(&format!("{} (measured {:.2})", threshold.text, threshold.actual));
+            let _ = writeln!(
+                xml,
+                "    <testcase classname=\"{name}\" name=\"{case}\" time=\"0\">\n      <failure message=\"{message}\"/>\n    </testcase>"
+            );
+        }
+    }
+    xml.push_str("  </testsuite>\n</testsuites>\n");
+    xml
 }

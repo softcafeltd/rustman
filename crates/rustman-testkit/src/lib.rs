@@ -224,6 +224,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        retry: None,
         checks: Default::default(),
         examples: Vec::new(),
     }
@@ -328,12 +329,13 @@ pub fn full_saved_request() -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        retry: None,
         checks: Default::default(),
         examples: Vec::new(),
     }
 }
 
-/// Seven requests: one per HTTP method, covering every auth type, every body
+/// Thirteen requests: one per HTTP method, covering every auth type, every body
 /// type and both API-key locations, each with the fields its kind uses.
 #[allow(clippy::too_many_lines)]
 pub fn request_variants() -> Vec<SavedRequest> {
@@ -467,6 +469,19 @@ pub fn request_variants() -> Vec<SavedRequest> {
     inherit.body_type = BodyType::Html;
     inherit.body = "<p>hi</p>".into();
 
+    let mut retrying = blank_request("req-retry", "Poll job status");
+    retrying.url = "{{base_url}}/jobs/9".into();
+    retrying.retry = Some(rustman_core::retry::Retry {
+        count: 3,
+        delay_ms: 250,
+        backoff: rustman_core::retry::Backoff::Exponential,
+        on: rustman_core::retry::RetryOn {
+            network: true,
+            status_5xx: true,
+            status_429: false,
+        },
+    });
+
     let mut out = vec![
         none,
         basic,
@@ -480,6 +495,7 @@ pub fn request_variants() -> Vec<SavedRequest> {
         aws,
         inherit,
         example,
+        retrying,
     ];
     for (i, r) in out.iter_mut().enumerate() {
         r.sort_order = i64::try_from(i).expect("a handful of variants");

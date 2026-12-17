@@ -1413,3 +1413,91 @@ fn json_without_out_prints_to_stdout_and_junit_needs_a_file() {
     assert_eq!(unknown.status.code(), Some(2));
     assert!(stderr(&unknown).contains("--reporter takes table, json, junit or html"));
 }
+
+fn load_args<'a>(file: &'a str, base_var: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec![
+        "load",
+        file,
+        "--request",
+        "Healthy",
+        "--var",
+        base_var,
+        "--vus",
+        "1",
+        "--duration",
+        "1s",
+    ];
+    args.extend_from_slice(extra);
+    args
+}
+
+#[test]
+fn a_load_run_exits_0_when_every_threshold_passes_and_1_when_one_fails() {
+    let dir = TempDir::new("cli-load");
+    let (base, server) = serve();
+    let file = collection_file(&dir);
+    let base_var = format!("base={base}");
+
+    let passing = cli(&load_args(
+        &file,
+        &base_var,
+        &["--threshold", "max<30s", "--threshold", "error_rate<1%"],
+    ));
+    let text = stdout(&passing);
+    assert_eq!(passing.status.code(), Some(0), "{text}{}", stderr(&passing));
+    assert!(text.contains("pass  max<30s"), "{text}");
+    assert!(!heads(&server).is_empty());
+
+    let failing = cli(&load_args(&file, &base_var, &["--threshold", "p50<1us"]));
+    let text = stdout(&failing);
+    assert_eq!(failing.status.code(), Some(1), "{text}{}", stderr(&failing));
+    assert!(text.contains("FAIL  p50<1us"), "{text}");
+}
+
+#[test]
+fn a_load_junit_report_has_one_case_per_threshold_and_marks_the_failed_one() {
+    let dir = TempDir::new("cli-load-junit");
+    let (base, _server) = serve();
+    let file = collection_file(&dir);
+    let base_var = format!("base={base}");
+    let report = dir.path().join("load.xml");
+    let report_path = report.to_string_lossy().into_owned();
+
+    let output = cli(&load_args(
+        &file,
+        &base_var,
+        &[
+            "--threshold",
+            "max<30s",
+            "--threshold",
+            "p50<1us",
+            "--reporter",
+            "junit",
+            "--out",
+            &report_path,
+        ],
+    ));
+    assert_eq!(output.status.code(), Some(1), "{}{}", stdout(&output), stderr(&output));
+    let xml = std::fs::read_to_string(&report).unwrap();
+    assert_eq!(xml.matches("<testcase ").count(), 2, "{xml}");
+    assert_eq!(xml.matches("<failure ").count(), 1, "{xml}");
+    assert!(xml.contains("tests=\"2\" failures=\"1\""), "{xml}");
+}
+
+#[test]
+fn a_load_run_that_cannot_start_exits_2_and_says_why() {
+    let dir = TempDir::new("cli-load-setup");
+    let file = collection_file(&dir);
+
+    let none = cli(&["load", &file]);
+    assert_eq!(none.status.code(), Some(2));
+    assert!(stderr(&none).contains("exactly one of --vus, --stages or --rps"), "{}", stderr(&none));
+
+    let bad = cli(&["load", &file, "--vus", "5", "--threshold", "p95 under 5"]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(stderr(&bad).contains("--threshold"), "{}", stderr(&bad));
+
+    let missing = cli(&["load", &file, "--vus", "1", "--request", "Nope"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(stderr(&missing).contains("no request is called 'Nope'"), "{}", stderr(&missing));
+}

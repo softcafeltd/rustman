@@ -5354,6 +5354,7 @@ dependencies = [
  "rustman-git",
  "rustman-http",
  "rustman-js",
+ "rustman-load",
  "rustman-store",
  "rustman-testkit",
  "serde",
@@ -5375,11 +5376,13 @@ dependencies = [
  "rustman-formats",
  "rustman-http",
  "rustman-js",
+ "rustman-load",
  "rustman-store",
  "rustman-testkit",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5441,6 +5444,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "tower",
  "uuid",
 ]
 
@@ -5456,6 +5460,15 @@ dependencies = [
  "sha1 0.11.0",
  "sha2",
  "uuid",
+]
+
+[[package]]
+name = "rustman-load"
+version = "0.4.0"
+dependencies = [
+ "rustman-core",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -6367,6 +6380,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

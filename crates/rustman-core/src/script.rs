@@ -92,6 +92,7 @@ pub struct ScriptResponse {
     pub body: String,
     pub reason: String,
     pub time_ms: u64,
+    pub timings: Option<crate::domain::response::Timings>,
     pub headers: Vec<(String, String)>,
 }
 
@@ -375,6 +376,7 @@ impl Sent {
                 body: response.body.clone(),
                 reason: response.status_text.clone(),
                 time_ms: response.duration_ms,
+                timings: response.timings,
                 headers: response
                     .headers
                     .iter()

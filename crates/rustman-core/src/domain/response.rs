@@ -31,6 +31,25 @@ pub struct HttpResponse {
     /// credentials the saved request may only name.
     #[serde(skip)]
     pub sent: Option<SentRequest>,
+    /// Times the request was sent; more than one only when it was retried.
+    #[serde(default, skip_serializing_if = "is_single_attempt")]
+    pub attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timings: Option<Timings>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Timings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_us: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_us: Option<u64>,
+    pub ttfb_us: u64,
+    pub download_us: u64,
+}
+
+fn is_single_attempt(attempts: &u32) -> bool {
+    *attempts <= 1
 }
 
 /// What a transport put on the wire for the last hop, after auth signing.

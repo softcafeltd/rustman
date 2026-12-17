@@ -67,6 +67,8 @@ pub(crate) async fn read(response: reqwest::Response, limit: usize) -> Result<Re
         size,
         redirects: Vec::new(),
         sent: None,
+        attempts: 1,
+        timings: None,
     })
 }
 

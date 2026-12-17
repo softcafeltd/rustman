@@ -14,6 +14,7 @@ fn outcome(name: &str, status: u16, passed: bool) -> Outcome {
         unresolved: Vec::new(),
         iteration: None,
         skipped: false,
+        attempts: 1,
         passed,
     }
 }
@@ -125,4 +126,34 @@ fn a_script_tag_in_a_request_name_cannot_reach_either_format() {
     assert!(!page.contains("<script"));
     assert!(!xml.contains("<script"));
     assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+}
+
+#[test]
+fn a_load_report_is_one_offline_page_that_escapes_names() {
+    use rustman_core::load::{LatencyStats, LoadSummary, RequestSummary, SecondStats, ThresholdResult};
+    let summary = LoadSummary {
+        requests: 120,
+        errors: 3,
+        error_rate: 0.025,
+        rps: 40.0,
+        duration_ms: 3_000,
+        latency: LatencyStats { p95_us: 1_500_000, ..LatencyStats::default() },
+        per_request: vec![RequestSummary {
+            name: "<script>alert(1)</script>".to_owned(),
+            requests: 120,
+            errors: 3,
+            latency: LatencyStats::default(),
+        }],
+        series: (1..=3).map(|second| SecondStats { second, requests: 40 + second, ..SecondStats::default() }).collect(),
+        thresholds: vec![ThresholdResult { text: "p95<500ms".to_owned(), actual: 1500.0, passed: false }],
+        ..LoadSummary::default()
+    };
+    let page = rustman_formats::report::load_html("Load <test>", &summary);
+    assert!(page.contains("a threshold failed"));
+    assert!(page.contains("1.50 s"));
+    assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(page.contains("Load &lt;test&gt;"));
+    assert!(!page.contains("<script"), "no script in the page");
+    assert!(!page.contains("<link") && !page.contains("http://") && !page.contains("https://"));
+    assert!(page.contains("<polyline"));
 }

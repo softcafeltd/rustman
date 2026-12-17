@@ -13,6 +13,8 @@ use crate::domain::environment::AppEnvironment;
 use crate::domain::group::Group;
 use crate::domain::history::HistoryEntry;
 use crate::domain::model::AuthSettings;
+use crate::load::StoredLoadRun;
+use crate::past_run::StoredRun;
 
 /// Everything a workspace holds.
 #[derive(Debug, Clone, Default)]
@@ -102,6 +104,16 @@ pub enum Change {
     /// Records baselines, replacing the ones for the same request and
     /// environment.
     PutBaselines(Vec<StoredBaseline>),
+    /// Keeps a finished run, dropping its collection's oldest runs beyond
+    /// [`KEPT_PER_COLLECTION`](crate::past_run::KEPT_PER_COLLECTION).
+    PutRun(Box<StoredRun>),
+    DeleteRun {
+        id: String,
+    },
+    PutLoadRun(Box<StoredLoadRun>),
+    DeleteLoadRun {
+        id: String,
+    },
 }
 
 /// Why a read or write failed, worded for the user.

@@ -11,8 +11,8 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{DbError, atomically};
 use crate::{
-    api_specs, baselines, collections, environments, globals, groups, history, requests, schema,
-    session,
+    api_specs, baselines, collections, environments, globals, groups, history, load_runs, requests,
+    runs, schema, session,
 };
 
 /// The SQLite database that holds a workspace, its history and the session.
@@ -102,6 +102,10 @@ fn apply(conn: &Connection, change: &Change) -> Result<(), DbError> {
         Change::PutApiSpec(spec) => api_specs::put(conn, spec),
         Change::DeleteApiSpec { id } => api_specs::delete(conn, id),
         Change::PutBaselines(baselines) => baselines::put(conn, baselines),
+        Change::PutRun(run) => runs::put(conn, run),
+        Change::DeleteRun { id } => runs::delete(conn, id),
+        Change::PutLoadRun(run) => load_runs::put(conn, run),
+        Change::DeleteLoadRun { id } => load_runs::delete(conn, id),
     }
 }
 

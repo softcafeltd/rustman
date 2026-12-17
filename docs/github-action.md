@@ -66,3 +66,30 @@ Every request becomes one JUnit test case, grouped into one test suite per colle
 ## Baselines and contracts
 
 `--baseline check` compares each response with the one recorded by `--baseline record`. Baselines are kept in the app's local database, so they are meant for a machine that has the app's data, not for a fresh CI runner. A collection with an API spec attached to it, or `--spec FILE`, is checked against the spec on every run.
+
+## Load testing
+
+`rustman-cli load` runs the requests of a collection under load and checks thresholds, so a pipeline can fail when the API gets slower or starts erroring.
+
+```yaml
+      - name: Load test
+        run: |
+          rustman-cli load collection.json \
+            --env Staging --var token=${{ secrets.API_TOKEN }} \
+            --stages 10:30s,50:1m,0:15s \
+            --think 200ms \
+            --threshold "p95<500ms" --threshold "error_rate<1%" \
+            --reporter junit --out load.xml
+```
+
+Pick one way to shape the load:
+
+- `--vus 50 --duration 2m` holds 50 virtual users. `--duration` defaults to 30 seconds.
+- `--stages 10:30s,50:1m,0:15s` ramps from the current user count to each target over the stage's time.
+- `--rps 100 --duration 1m` starts 100 iterations a second regardless of how fast the API answers. `--max-vus` (default 100) caps the users it may use; an iteration that finds none free is counted as dropped.
+
+Limits: 2000 virtual users, one hour, 50 stages. `--think` waits between a user's iterations; a plain number is milliseconds.
+
+A threshold is `metric operator value`. Metrics are `min`, `avg`, `p50`, `p90`, `p95`, `p99`, `max` (units `us`, `ms`, `s`), `error_rate` and `checks` (percent) and `rps`. Operators are `<`, `<=`, `>` and `>=`.
+
+The run prints a line a second to stderr, then a summary with one line per threshold. With `--reporter junit` each threshold is one test case, and a failed one is a failure. `--reporter json` and `--reporter html` write the whole summary, including the per-second series. Exit status is 0 when every threshold passed, 1 when one failed and 2 when nothing could be run. Ctrl-C stops early and still reports. Scripts run unless `--no-scripts` is given.

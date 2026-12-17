@@ -164,6 +164,8 @@ pub struct RequestTabState {
     pub timeout_text: String,
     /// Whether a redirect response is followed; `None` follows.
     pub follow_redirects: Option<bool>,
+    /// How the request is sent again after a failure; `None` sends once.
+    pub retry: Option<rustman_core::retry::Retry>,
     pub body_type: BodyType,
     pub body_editor: CodeEditor,
     /// GraphQL variables pane. Holds JSON text; only sent when `body_type` is
@@ -467,6 +469,7 @@ impl RequestTabState {
             path_variables: self.path_variables.clone(),
             timeout_ms: self.timeout_ms(),
             follow_redirects: self.follow_redirects,
+            retry: self.retry,
             checks: self.checks.clone(),
             examples: self.examples.clone(),
         }
@@ -512,6 +515,7 @@ impl RequestTabState {
             path_variables: Vec::new(),
             timeout_text: String::new(),
             follow_redirects: None,
+            retry: None,
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
             graphql_variables_editor: make_code_editor(text.graphql_variables, "json"),
@@ -901,6 +905,7 @@ impl RequestTabState {
             path_variables: crate::domain::request::with_declared_path_variables(&req.url, &req.path_variables),
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: req.follow_redirects,
+            retry: req.retry,
             body_type: req.body_type.clone().resolve_legacy(&req.form_data_fields),
             form_fields: req.form_data_fields.clone(),
             binary_file: req.binary_file.clone(),
@@ -988,6 +993,7 @@ impl RequestTabState {
             path_variables: crate::domain::request::with_declared_path_variables(&snap.url, &snap.path_variables),
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: snap.follow_redirects,
+            retry: snap.retry,
             headers: snap.headers,
             params,
             body_type,
@@ -1492,6 +1498,8 @@ pub struct TabSnapshot {
     pub timeout_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_redirects: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<rustman_core::retry::Retry>,
     pub body_type: BodyType,
     pub body: String,
     #[serde(default)]
@@ -1550,6 +1558,7 @@ impl From<&RequestTabState> for TabSnapshot {
             path_variables: t.path_variables.clone(),
             timeout_ms: t.timeout_ms(),
             follow_redirects: t.follow_redirects,
+            retry: t.retry,
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),
             graphql_variables: t.graphql_variables_editor.content(),

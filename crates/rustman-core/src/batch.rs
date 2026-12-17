@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::baseline::{BaselineResult, Snapshot, compare, snapshot};
 use crate::contract::ContractHandle;
@@ -14,6 +14,7 @@ use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::{AppEnvironment, layered_with_globals};
 use crate::domain::group::{Group, inherited_auth};
 use crate::domain::model::{Request, Scripts};
+use crate::domain::request::HttpMethod;
 use crate::domain::variable::{Variable, apply_script_changes};
 use crate::iteration::Iteration;
 use crate::run::{Clock, HttpTransport, Run, Runner};
@@ -132,11 +133,20 @@ impl Batch {
             scope.variables.extend(iteration.data.iter().cloned());
         }
         let before = scope.variables.clone();
-        let own = saved
+        let own_timeout = saved
             .timeout_ms
             .map(Duration::from_millis)
-            .filter(|own| *own >= MIN_OWN_TIMEOUT)
-            .map(|own| runner.with_timeout(own));
+            .filter(|own| *own >= MIN_OWN_TIMEOUT);
+        let own = match (own_timeout, saved.retry) {
+            (None, None) => None,
+            (timeout, retry) => {
+                let mut own = timeout.map_or_else(|| runner.clone(), |t| runner.with_timeout(t));
+                if let Some(retry) = retry {
+                    own = own.with_retry(retry);
+                }
+                Some(own)
+            }
+        };
         let run = own
             .as_ref()
             .unwrap_or(runner)
@@ -299,10 +309,75 @@ pub struct Outcome {
     /// A pre-request script ended the request before it was sent.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
+    /// Times the request was sent, when it was sent again after a failure.
+    #[serde(skip_serializing_if = "is_single_attempt")]
+    pub attempts: u32,
     pub passed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+fn is_single_attempt(attempts: &u32) -> bool {
+    *attempts <= 1
+}
+
+/// [`Outcome`] as read back: its method is a name, and only the methods
+/// Rustman sends are accepted.
+#[derive(Deserialize)]
+struct OutcomeFields {
+    name: String,
+    method: String,
+    url: String,
+    status: u16,
+    duration_ms: u64,
+    size: usize,
+    error: Option<String>,
+    tests: Vec<TestOutcome>,
+    #[serde(default)]
+    unresolved: Vec<String>,
+    #[serde(default)]
+    iteration: Option<usize>,
+    #[serde(default)]
+    skipped: bool,
+    #[serde(default)]
+    attempts: u32,
+    passed: bool,
+}
+
+impl<'de> Deserialize<'de> for Outcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        OutcomeFields::deserialize(deserializer)?
+            .try_into()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+impl TryFrom<OutcomeFields> for Outcome {
+    type Error = String;
+
+    fn try_from(fields: OutcomeFields) -> Result<Self, String> {
+        let method = HttpMethod::all()
+            .iter()
+            .map(HttpMethod::as_str)
+            .find(|known| *known == fields.method)
+            .ok_or_else(|| format!("unknown HTTP method {}", fields.method))?;
+        Ok(Self {
+            name: fields.name,
+            method,
+            url: fields.url,
+            status: fields.status,
+            duration_ms: fields.duration_ms,
+            size: fields.size,
+            error: fields.error,
+            tests: fields.tests,
+            unresolved: fields.unresolved,
+            iteration: fields.iteration,
+            skipped: fields.skipped,
+            attempts: fields.attempts,
+            passed: fields.passed,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TestOutcome {
     pub name: String,
     pub passed: bool,
@@ -333,6 +408,7 @@ impl Outcome {
             status: response.status,
             duration_ms: response.duration_ms,
             size: response.body_size,
+            attempts: response.attempts,
             skipped: run.skipped(),
             passed: run.skipped()
                 || (error.is_none() && response.status < 400 && tests.iter().all(|t| t.passed)),
@@ -423,6 +499,8 @@ mod tests {
                 size: BodySize::default(),
                 redirects: Vec::new(),
                 sent: None,
+                attempts: 1,
+                timings: None,
             }))
         }
     }

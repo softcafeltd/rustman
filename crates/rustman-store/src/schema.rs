@@ -21,6 +21,8 @@ const MIGRATIONS: &[Migration] = &[
     environment_variable_flags,
     api_specs,
     baselines,
+    past_runs,
+    load_runs,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -216,6 +218,45 @@ fn baselines(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              snapshot_json TEXT NOT NULL,
              PRIMARY KEY (request_id, env_id)
          );",
+    )
+}
+
+/// Finished collection runs and their requests, newest first per collection.
+/// An item names its request without a foreign key: deleting a request keeps
+/// the record of how it went.
+fn past_runs(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS runs (
+             id TEXT PRIMARY KEY,
+             collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+             env_id TEXT NOT NULL DEFAULT '',
+             started_at INTEGER NOT NULL,
+             finished_at INTEGER NOT NULL,
+             summary_json TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS runs_by_collection ON runs (collection_id, started_at DESC);
+         CREATE TABLE IF NOT EXISTS run_items (
+             run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+             seq INTEGER NOT NULL,
+             request_id TEXT NOT NULL,
+             iteration INTEGER,
+             outcome_json TEXT NOT NULL,
+             PRIMARY KEY (run_id, seq)
+         );",
+    )
+}
+
+fn load_runs(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS load_runs (
+             id TEXT PRIMARY KEY,
+             collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+             started_at INTEGER NOT NULL,
+             plan_json TEXT NOT NULL,
+             summary_json TEXT NOT NULL,
+             series_json TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS load_runs_by_collection ON load_runs (collection_id, started_at DESC);",
     )
 }
 

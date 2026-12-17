@@ -1,6 +1,6 @@
 use iced::Element;
 
-use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, Message, RequestMsg, RunnerMsg, ScriptsDialogMsg, SidebarMsg, VariablesDialogMsg};
+use crate::message::{AuthDialogMsg, FolderDialogMsg, ImportMsg, LoadMsg, Message, RequestMsg, RunnerMsg, ScriptsDialogMsg, SidebarMsg, VariablesDialogMsg};
 use crate::state::sidebar::{AuthTarget, DeleteTarget, RenameTarget};
 use crate::ui::components::menu::{self, Entry, Item};
 use crate::ui::components::tooltip::shortcut;
@@ -54,6 +54,11 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
             };
             entries.push(
                 Item::new("Run…", Message::Runner(RunnerMsg::Opened(auth_target.clone())))
+                    .icon(icons::send())
+                    .into(),
+            );
+            entries.push(
+                Item::new("Load test…", Message::Load(LoadMsg::Opened(auth_target.clone())))
                     .icon(icons::send())
                     .into(),
             );
@@ -113,6 +118,11 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 )
                 .icon(icons::copy())
                 .into(),
+            );
+            entries.push(
+                Item::new("Load test…", Message::Load(LoadMsg::OpenedRequest(id.clone())))
+                    .icon(icons::send())
+                    .into(),
             );
             entries.push(rename(RenameTarget::Request {
                 id: id.clone(),

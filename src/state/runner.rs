@@ -25,6 +25,12 @@ pub struct RunnerState {
     /// The collection's ignore paths and headers as typed, comma separated.
     pub ignore_paths_text: String,
     pub ignore_headers_text: String,
+    /// Milliseconds since the Unix epoch when the current run began.
+    pub started_at: i64,
+    /// The items of the current run, in the order they finished.
+    pub done_order: Vec<usize>,
+    /// The collection's saved runs, newest first.
+    pub past_runs: Vec<rustman_core::past_run::RunHeader>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +83,8 @@ pub struct RunItem {
     pub result: Option<Box<RunResult>>,
     /// The zero-based data row this item runs with.
     pub iteration: Option<usize>,
+    /// Times the request may be sent: one more than its retries.
+    pub attempts_allowed: u32,
 }
 
 /// How a request went, with what the detail pane shows.

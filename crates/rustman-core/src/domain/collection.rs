@@ -11,6 +11,7 @@ use super::variable::Variable;
 use crate::baseline::BaselineRules;
 use crate::checks::Checks;
 use crate::example::SavedExample;
+use crate::retry::Retry;
 
 fn default_jwt_algo() -> String {
     "HS256".to_owned()
@@ -89,6 +90,9 @@ pub struct SavedRequest {
     /// Whether a redirect response is followed; `None` follows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow_redirects: Option<bool>,
+    /// How the request is sent again after a failure; `None` sends once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<Retry>,
     pub body: String,
     pub body_type: BodyType,
     /// GraphQL variables as typed (JSON text); the query itself is `body`.
@@ -163,6 +167,7 @@ impl SavedRequest {
             path_variables: Vec::new(),
             timeout_ms: None,
             follow_redirects: None,
+            retry: None,
             body: String::new(),
             body_type: BodyType::None,
             graphql_variables: String::new(),

@@ -11,7 +11,8 @@ use crate::domain::environment::AppEnvironment;
 use crate::domain::headers::Headers;
 use crate::domain::model::Request;
 use crate::domain::resolved::ResolvedRequest;
-use crate::domain::response::{HttpResponse, Redirect, SentRequest};
+use crate::domain::response::{HttpResponse, Redirect, SentRequest, Timings};
+use crate::retry::Retry;
 use crate::script::{ScriptChain, ScriptHost, ScriptsOutcome, prepare, run_tests};
 
 /// How a request is sent.
@@ -23,6 +24,8 @@ pub struct SendOptions {
     /// rather than buffering a body of any size: a small gzip bomb
     /// decompresses to gigabytes.
     pub body_limit: usize,
+    /// Send again after a failure that may pass; `None` sends once.
+    pub retry: Option<Retry>,
 }
 
 impl Default for SendOptions {
@@ -30,6 +33,7 @@ impl Default for SendOptions {
         Self {
             timeout: Duration::from_secs(30),
             body_limit: 10_000_000,
+            retry: None,
         }
     }
 }
@@ -52,6 +56,9 @@ pub struct Response {
     pub redirects: Vec<Redirect>,
     /// What the transport sent for the last hop, when it records that.
     pub sent: Option<SentRequest>,
+    /// Times the request was sent, retries included.
+    pub attempts: u32,
+    pub timings: Option<Timings>,
 }
 
 /// Body bytes read, as sent and once decoded. A truncated body counts only
@@ -68,6 +75,11 @@ pub struct TransportError {
     message: String,
     /// What went on the wire before the failure, when anything did.
     pub sent: Option<SentRequest>,
+    /// Another attempt may succeed: the connection failed rather than the
+    /// request being wrong.
+    pub retryable: bool,
+    /// Times the request was sent, retries included.
+    pub attempts: u32,
 }
 
 impl TransportError {
@@ -75,6 +87,16 @@ impl TransportError {
         Self {
             message: message.into(),
             sent: None,
+            retryable: false,
+            attempts: 1,
+        }
+    }
+
+    /// A failure to connect, send or read that a retry may get past.
+    pub fn retryable(message: impl Into<String>) -> Self {
+        Self {
+            retryable: true,
+            ..Self::new(message)
         }
     }
 }
@@ -159,13 +181,29 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         T: Clone,
         C: Clone,
     {
+        self.with_options(|options| options.timeout = timeout)
+    }
+
+    /// The same runner sending again as `retry` says.
+    pub fn with_retry(&self, retry: Retry) -> Self
+    where
+        T: Clone,
+        C: Clone,
+    {
+        self.with_options(|options| options.retry = Some(retry))
+    }
+
+    fn with_options(&self, change: impl FnOnce(&mut SendOptions)) -> Self
+    where
+        T: Clone,
+        C: Clone,
+    {
+        let mut options = self.options;
+        change(&mut options);
         Self {
             transport: self.transport.clone(),
             clock: self.clock.clone(),
-            options: SendOptions {
-                timeout,
-                ..self.options
-            },
+            options,
         }
     }
 
@@ -239,10 +277,16 @@ impl From<Execution> for HttpResponse {
     fn from(execution: Execution) -> Self {
         let response = match execution.outcome {
             Ok(response) => response,
-            Err(TransportError { message, sent }) => {
+            Err(TransportError {
+                message,
+                sent,
+                attempts,
+                ..
+            }) => {
                 return Self {
                     error: Some(message),
                     sent,
+                    attempts,
                     ..Self::default()
                 };
             }
@@ -257,6 +301,8 @@ impl From<Execution> for HttpResponse {
             duration_ms: u64::try_from(execution.duration.as_millis()).unwrap_or(u64::MAX),
             redirects: response.redirects,
             sent: response.sent,
+            attempts: response.attempts,
+            timings: response.timings,
             ..Self::default()
         };
         match decode_text(response.body, response.truncated) {
@@ -377,6 +423,8 @@ mod tests {
             },
             redirects: Vec::new(),
             sent: None,
+            attempts: 1,
+            timings: None,
         }
     }
 

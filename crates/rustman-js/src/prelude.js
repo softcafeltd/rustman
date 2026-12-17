@@ -683,6 +683,7 @@
       code: data.status,
       status: data.reason,
       responseTime: data.timeMs,
+      timings: data.timings ? Object.freeze({ ...data.timings }) : undefined,
       responseSize: data.body.length,
       headers: headerList(data.headers),
       text: () => data.body,

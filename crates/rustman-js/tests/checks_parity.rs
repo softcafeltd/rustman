@@ -32,6 +32,7 @@ fn script_input() -> ScriptInput {
             status: 201,
             reason: "Created".into(),
             time_ms: 42,
+            timings: None,
             body: BODY.into(),
             headers: vec![
                 ("Content-Type".into(), "application/json".into()),

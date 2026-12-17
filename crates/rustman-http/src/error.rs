@@ -39,6 +39,14 @@ pub(crate) enum SendError {
     InsecureRedirect,
 }
 
+impl SendError {
+    /// The connection failed or dropped, as opposed to the request being
+    /// one that can never be sent.
+    pub(crate) fn is_retryable(&self) -> bool {
+        matches!(self, Self::Transport(_) | Self::ReadBody(_))
+    }
+}
+
 fn category(e: &reqwest::Error) -> &'static str {
     if e.is_timeout() {
         "Request timed out"

@@ -371,7 +371,23 @@ fn saved_request_variants_golden_reads_back() {
         .find(|r| r.auth_type == AuthType::JwtUser)
         .unwrap();
     assert_eq!(jwt.graphql_variables, "{\"dryRun\": true}");
+    let retry = reqs.iter().find(|r| r.id == "req-retry").unwrap().retry.unwrap();
+    assert_eq!((retry.count, retry.delay_ms), (3, 250));
+    assert_eq!(retry.backoff, rustman_core::retry::Backoff::Exponential);
+    assert!(retry.on.network && retry.on.status_5xx && !retry.on.status_429);
+    assert!(
+        reqs.iter().filter(|r| r.retry.is_none()).all(|r| as_written(r).get("retry").is_none()),
+        "a request that never retries writes no retry field"
+    );
     assert_resaves_unchanged(name, &reqs);
+}
+
+/// Requests saved before TA6 have no `retry`; they load as sending once.
+#[test]
+fn requests_saved_before_retry_load_without_it() {
+    let reqs: Vec<SavedRequest> = decode("legacy/saved_request_variants_2026_12_ta6.json");
+    assert!(!reqs.is_empty());
+    assert!(reqs.iter().all(|r| r.retry.is_none()));
 }
 
 #[test]

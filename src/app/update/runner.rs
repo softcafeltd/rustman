@@ -11,7 +11,8 @@ use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{Group, ImportedGroup};
 use rustman_core::domain::model::Scripts;
 use rustman_core::run::{Runner, SendOptions};
-use rustman_core::store::Change;
+use rustman_core::past_run::{KEPT_PER_COLLECTION, RunSummary, StoredItem, StoredRun};
+use rustman_core::store::{Change, StoreError};
 use tokio_util::sync::CancellationToken;
 
 use crate::app::AppState;
@@ -24,7 +25,27 @@ use crate::state::sidebar::AuthTarget;
 
 pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
     match msg {
-        RunnerMsg::Opened(target) => open(state, target),
+        RunnerMsg::Opened(target) => {
+            if let Some(collection_id) = open(state, target) {
+                return load_past_runs(state, collection_id);
+            }
+        }
+        RunnerMsg::PastRunsLoaded { collection_id, runs } => match runs {
+            Ok(runs) => {
+                if let Some(runner) = state.runner.as_mut().filter(|r| r.collection_id == collection_id) {
+                    runner.past_runs = runs;
+                }
+            }
+            Err(e) => state.status_message = Some(format!("Couldn't read the saved runs: {e}")),
+        },
+        RunnerMsg::PastRunOpened(id) => {
+            if state.runner.as_ref().is_some_and(|r| !r.is_running()) {
+                return read_past_run(state, id);
+            }
+        }
+        RunnerMsg::PastRunLoaded(Ok(Some(run))) => show_past_run(state, *run),
+        RunnerMsg::PastRunLoaded(Ok(None)) => state.status_message = Some("That run is no longer saved".to_owned()),
+        RunnerMsg::PastRunLoaded(Err(e)) => state.status_message = Some(format!("Couldn't read that run: {e}")),
         RunnerMsg::Closed => {
             if let Some(runner) = state.runner.take()
                 && let Some(cancel) = runner.cancel
@@ -72,6 +93,7 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
                 if let Some(item) = runner.items.get_mut(index) {
                     item.running = false;
                     item.result = Some(result);
+                    runner.done_order.push(index);
                 }
                 runner.selected.get_or_insert(index);
             }
@@ -206,21 +228,21 @@ fn failed_indices(runner: &RunnerState) -> Vec<usize> {
 }
 
 /// The requests of `group`'s subtree, in the order the sidebar lists them.
-fn requests_in<'a>(group: &'a ImportedGroup, out: &mut Vec<&'a SavedRequest>) {
+pub(super) fn requests_in<'a>(group: &'a ImportedGroup, out: &mut Vec<&'a SavedRequest>) {
     out.extend(&group.requests);
     for child in &group.groups {
         requests_in(child, out);
     }
 }
 
-fn find_group<'a>(groups: &'a [ImportedGroup], id: &str) -> Option<&'a ImportedGroup> {
+pub(super) fn find_group<'a>(groups: &'a [ImportedGroup], id: &str) -> Option<&'a ImportedGroup> {
     groups
         .iter()
         .find_map(|g| if g.id == id { Some(g) } else { find_group(&g.groups, id) })
 }
 
 /// The collection a folder sits in, walking up its parents.
-fn collection_of_group(groups: &[Group], id: &str) -> Option<String> {
+pub(super) fn collection_of_group(groups: &[Group], id: &str) -> Option<String> {
     let mut current = groups.iter().find(|g| g.id == id)?;
     for _ in 0..=groups.len() {
         if current.parent_is_collection {
@@ -231,13 +253,15 @@ fn collection_of_group(groups: &[Group], id: &str) -> Option<String> {
     None
 }
 
-fn open(state: &mut AppState, target: AuthTarget) {
+/// Opens the runner on `target`; the id of its collection, or `None` when
+/// there is nothing to open.
+fn open(state: &mut AppState, target: AuthTarget) -> Option<String> {
     state.sidebar.context_menu = None;
     let (collection_id, group_id) = match target {
         AuthTarget::Collection(id) => (id, None),
         AuthTarget::Group(id) => match collection_of_group(&state.groups, &id) {
             Some(collection_id) => (collection_id, Some(id)),
-            None => return,
+            None => return None,
         },
     };
     if let Some(previous) = state.runner.take()
@@ -245,9 +269,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
     {
         cancel.cancel();
     }
-    let Some(collection) = state.collections.iter().find(|c| c.id == collection_id) else {
-        return;
-    };
+    let collection = state.collections.iter().find(|c| c.id == collection_id)?;
     let tree = crate::app::tree::collection_from_state(state, collection);
     let mut requests: Vec<&SavedRequest> = Vec::new();
     let title = match group_id.as_deref() {
@@ -256,9 +278,7 @@ fn open(state: &mut AppState, target: AuthTarget) {
             collection.name.clone()
         }
         Some(id) => {
-            let Some(group) = find_group(&tree.groups, id) else {
-                return;
-            };
+            let group = find_group(&tree.groups, id)?;
             requests_in(group, &mut requests);
             format!("{} / {}", collection.name, group.name)
         }
@@ -273,10 +293,11 @@ fn open(state: &mut AppState, target: AuthTarget) {
             running: false,
             result: None,
             iteration: None,
+            attempts_allowed: attempts_allowed(r),
         })
         .collect();
     state.runner = Some(RunnerState {
-        collection_id,
+        collection_id: collection_id.clone(),
         title,
         items: templates.clone(),
         templates,
@@ -296,7 +317,111 @@ fn open(state: &mut AppState, target: AuthTarget) {
         generation: 0,
         cancel: None,
         note: None,
+        started_at: 0,
+        done_order: Vec::new(),
+        past_runs: Vec::new(),
     });
+    Some(collection_id)
+}
+
+fn attempts_allowed(request: &SavedRequest) -> u32 {
+    request.retry.map_or(1, |retry| u32::from(retry.limited().count) + 1)
+}
+
+fn load_past_runs(state: &AppState, collection_id: String) -> Task<Message> {
+    let Some(store) = state.store.as_ref() else {
+        return Task::none();
+    };
+    let wanted = collection_id.clone();
+    let read = store.read(move |store| rustman_store::list_runs(store.connection(), &wanted).map_err(StoreError::new));
+    Task::perform(read, move |runs| Message::Runner(RunnerMsg::PastRunsLoaded { collection_id, runs }))
+}
+
+fn read_past_run(state: &AppState, id: String) -> Task<Message> {
+    let Some(store) = state.store.as_ref() else {
+        return Task::none();
+    };
+    let read = store.read(move |store| {
+        rustman_store::get_run(store.connection(), &id).map(|run| run.map(Box::new)).map_err(StoreError::new)
+    });
+    Task::perform(read, |run| Message::Runner(RunnerMsg::PastRunLoaded(run)))
+}
+
+/// Lists a saved run's requests with how they went, under the environment and
+/// data rows it used, so "Run failed again" repeats exactly its failures.
+fn show_past_run(state: &mut AppState, run: StoredRun) {
+    let requests = state.requests.get(&run.header.collection_id).map_or(&[][..], Vec::as_slice);
+    let allowed = |request_id: &str| requests.iter().find(|r| r.id == request_id).map_or(1, attempts_allowed);
+    let items: Vec<RunItem> = run
+        .items
+        .iter()
+        .map(|item| RunItem {
+            request_id: item.request_id.clone(),
+            name: item.outcome.name.clone(),
+            method: item.outcome.method,
+            running: false,
+            result: Some(Box::new(RunResult {
+                outcome: item.outcome.clone(),
+                body: String::new(),
+                body_cut: false,
+                logs: Vec::new(),
+                baseline: None,
+            })),
+            iteration: item.iteration,
+            attempts_allowed: allowed(&item.request_id),
+        })
+        .collect();
+    let env_id = state.environments.iter().any(|e| e.id == run.header.env_id).then(|| run.header.env_id.clone());
+    let summary = run.header.summary;
+    let Some(runner) = state.runner.as_mut().filter(|r| !r.is_running() && r.collection_id == run.header.collection_id)
+    else {
+        return;
+    };
+    runner.options.env_id = env_id;
+    runner.options.data = summary.data_row_count.map(|count| DataFile {
+        name: summary.data_name.clone().unwrap_or_default(),
+        rows: (0..count).map(|row| summary.data_rows.get(&row).cloned().unwrap_or_default()).collect(),
+    });
+    runner.items = items;
+    runner.selected = None;
+    runner.note = summary.note;
+    runner.phase = RunPhase::Finished;
+    runner.done_order.clear();
+}
+
+/// The current run as it is kept, or `None` when nothing was sent.
+fn stored_run(runner: &RunnerState, env_id: &str) -> Option<StoredRun> {
+    let items: Vec<StoredItem> = runner
+        .done_order
+        .iter()
+        .filter_map(|&index| runner.items.get(index))
+        .filter_map(|item| {
+            let result = item.result.as_ref()?;
+            Some(StoredItem {
+                request_id: item.request_id.clone(),
+                iteration: item.iteration,
+                outcome: result.outcome.clone(),
+            })
+        })
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let note = runner
+        .note
+        .clone()
+        .or_else(|| (runner.phase == RunPhase::Stopped).then(|| "Stopped before the end".to_owned()));
+    let mut summary = RunSummary { note, ..RunSummary::default() };
+    if let Some(data) = &runner.options.data {
+        summary.data_name = Some(data.name.clone());
+        summary.data_row_count = Some(data.rows.len());
+        for row in items.iter().filter_map(|item| item.iteration) {
+            if let Some(values) = data.rows.get(row) {
+                summary.data_rows.insert(row, values.clone());
+            }
+        }
+    }
+    Some(StoredRun::new(runner.collection_id.clone(), env_id.to_owned(), runner.started_at, items, summary))
 }
 
 /// What a run needs, copied out of the app so the worker owns it.
@@ -360,6 +485,11 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         })
         .collect();
     let rows = runner_state.options.data.as_ref().map(|d| d.rows.clone()).unwrap_or_default();
+    if requests.len() < indices.len() {
+        let missing = indices.len() - requests.len();
+        state.status_message =
+            Some(format!("{missing} request{} no longer exist and were not run", if missing == 1 { "" } else { "s" }));
+    }
     if requests.is_empty() {
         return Task::none();
     }
@@ -370,6 +500,8 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         previous.cancel();
     }
     runner_state.generation += 1;
+    runner_state.started_at = rustman_core::time::now_millis();
+    runner_state.done_order.clear();
     runner_state.phase = RunPhase::Running;
     runner_state.note = None;
     let cancel = CancellationToken::new();
@@ -551,6 +683,11 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
     let env_id = runner.options.env_id.clone().unwrap_or_default();
     let collection_id = runner.collection_id.clone();
     let mut writes = Vec::new();
+    if let Some(run) = stored_run(runner, &env_id) {
+        runner.past_runs.insert(0, run.header.clone());
+        runner.past_runs.truncate(KEPT_PER_COLLECTION);
+        writes.push(Change::PutRun(Box::new(run)));
+    }
     let keep_changes = runner.options.keep_changes;
     if !changes.recorded.is_empty() {
         writes.push(Change::PutBaselines(store_baselines(state, &env_id, changes.recorded.clone())));
@@ -741,6 +878,7 @@ mod tests {
             ..Default::default()
         }];
         state.requests.insert(collection.id.clone(), requests);
+        state.write(vec![Change::PutCollection(collection.clone())]);
         state.collections.push(collection);
         (state, dir)
     }
@@ -881,6 +1019,113 @@ mod tests {
         send(&mut state, RunnerMsg::FailedRerun);
         server.join().unwrap();
         assert_eq!(statuses(&state), [Some(200), None], "only the failed request ran again");
+    }
+
+    fn saved_runs(state: &AppState, collection_id: &str) -> Vec<rustman_core::past_run::RunHeader> {
+        rustman_store::list_runs(&state.db(), collection_id).unwrap()
+    }
+
+    #[test]
+    fn a_finished_run_is_kept_and_listed_in_the_runner() {
+        let (base, server) = serve(&[200, 500]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let requests = vec![request(&collection, "Fine", "/ok", 0), request(&collection, "Broken", "/fail", 1)];
+        let (mut state, _dir) = state_with(&base, requests, collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
+        assert!(state.runner.as_ref().unwrap().past_runs.is_empty());
+
+        send(&mut state, RunnerMsg::Started);
+        server.join().unwrap();
+
+        let kept = saved_runs(&state, &id);
+        assert_eq!(kept.len(), 1);
+        assert_eq!((kept[0].summary.total, kept[0].summary.failed), (2, 1));
+        assert_eq!(kept[0].env_id, "env");
+        assert_eq!(state.runner.as_ref().unwrap().past_runs, kept);
+        std::hint::black_box(crate::ui::layout::view(&state));
+    }
+
+    #[test]
+    fn a_request_that_retries_passes_on_a_later_attempt_and_the_row_says_how_many() {
+        let (base, server) = serve(&[503, 503, 200]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let mut flaky = request(&collection, "Flaky", "/flaky", 0);
+        flaky.retry = Some(rustman_core::retry::Retry {
+            count: 3,
+            delay_ms: 0,
+            backoff: rustman_core::retry::Backoff::Fixed,
+            on: rustman_core::retry::RetryOn::default(),
+        });
+        let (mut state, _dir) = state_with(&base, vec![flaky], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
+
+        send(&mut state, RunnerMsg::Started);
+
+        assert_eq!(server.join().unwrap().len(), 3);
+        let item = &state.runner.as_ref().unwrap().items[0];
+        assert_eq!(item.attempts_allowed, 4);
+        let outcome = &item.result.as_ref().unwrap().outcome;
+        assert!(outcome.passed);
+        assert_eq!((outcome.status, outcome.attempts), (200, 3));
+        let stored = rustman_store::get_run(&state.db(), &saved_runs(&state, &id)[0].id).unwrap().unwrap();
+        assert_eq!(stored.items[0].outcome.attempts, 3);
+        std::hint::black_box(crate::ui::layout::view(&state));
+    }
+
+    #[test]
+    fn a_saved_run_opens_and_runs_only_its_failures_again_with_its_environment_and_data_row() {
+        let (base, server) = serve(&[200, 500]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let mut one = request(&collection, "One", "/one", 0);
+        one.headers = vec![KeyValue { key: "X-User".into(), value: "{{user}}".into(), ..KeyValue::new_empty() }];
+        let (mut state, _dir) = state_with(&base, vec![one], collection);
+        state.environments.push(AppEnvironment { id: "other".into(), name: "Other".into(), ..Default::default() });
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id.clone())));
+        send(&mut state, RunnerMsg::DataLoaded(Ok(data_file("users.csv", "user
+ann
+bob
+").unwrap())));
+        send(&mut state, RunnerMsg::Started);
+        server.join().unwrap();
+        assert_eq!(statuses(&state), [Some(200), Some(500)]);
+
+        send(&mut state, RunnerMsg::Closed);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, RunnerMsg::EnvironmentChosen("other".into()));
+        let run_id = state.runner.as_ref().unwrap().past_runs[0].id.clone();
+        send(&mut state, RunnerMsg::PastRunOpened(run_id));
+
+        let runner = state.runner.as_ref().unwrap();
+        assert_eq!(runner.phase, RunPhase::Finished);
+        assert_eq!(runner.options.env_id.as_deref(), Some("env"));
+        assert_eq!(runner.options.data.as_ref().map(|d| d.name.as_str()), Some("users.csv"));
+        assert_eq!(statuses(&state), [Some(200), Some(500)]);
+        assert_eq!(runner.items.iter().map(|i| i.iteration).collect::<Vec<_>>(), [Some(0), Some(1)]);
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        let (again, server) = serve(&[200]);
+        state.environments[0].variables.insert("base".into(), again);
+        send(&mut state, RunnerMsg::FailedRerun);
+        let heads = server.join().unwrap();
+
+        assert_eq!(heads.len(), 1);
+        assert!(heads[0].contains("x-user: bob"), "{}", heads[0]);
+        assert_eq!(statuses(&state), [Some(200), Some(200)], "the passed row keeps its old result");
+    }
+
+    #[test]
+    fn opening_a_run_that_is_gone_says_so() {
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let (mut state, _dir) = state_with("http://127.0.0.1:9", vec![request(&collection, "One", "/1", 0)], collection);
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+
+        send(&mut state, RunnerMsg::PastRunOpened("missing".into()));
+
+        assert_eq!(state.status_message.as_deref(), Some("That run is no longer saved"));
     }
 
     #[test]

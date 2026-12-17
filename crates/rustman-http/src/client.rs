@@ -38,6 +38,7 @@ pub struct ClientOptions {
     /// The jar cookies are kept in and sent from; `None` gives the client a
     /// private one.
     pub cookies: Option<crate::CookieJar>,
+    pub pool_max_idle_per_host: Option<usize>,
 }
 
 /// A client certificate and its private key, each a PEM file.
@@ -94,11 +95,16 @@ pub fn try_build_client_with(options: &ClientOptions) -> Result<Client, String> 
     };
     builder = builder
         .redirect(Policy::none())
+        .dns_resolver(Arc::new(crate::timing::TimedResolver))
+        .connector_layer(crate::timing::TimedConnect)
         .user_agent(USER_AGENT)
         .no_gzip()
         .no_brotli()
         .no_deflate()
         .no_zstd();
+    if let Some(idle) = options.pool_max_idle_per_host {
+        builder = builder.pool_max_idle_per_host(idle);
+    }
     if tls.accept_invalid_certs {
         builder = builder
             .danger_accept_invalid_certs(true)
@@ -236,6 +242,17 @@ mod tests {
                     assert!(try_build_client(options).is_ok(), "{options:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_pool_size_builds_including_none_idle() {
+        for idle in [0, 1, 2_000] {
+            let options = ClientOptions {
+                pool_max_idle_per_host: Some(idle),
+                ..ClientOptions::default()
+            };
+            assert!(try_build_client_with(&options).is_ok(), "{idle}");
         }
     }
 

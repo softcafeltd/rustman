@@ -272,6 +272,50 @@
       "primary_key": false
     }
   ],
+  "load_runs": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "started_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "plan_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "summary_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "series_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
   "requests": [
     {
       "name": "id",
@@ -306,6 +350,87 @@
       "type": "INTEGER",
       "not_null": true,
       "default": "0",
+      "primary_key": false
+    }
+  ],
+  "run_items": [
+    {
+      "name": "run_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "seq",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "request_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "iteration",
+      "type": "INTEGER",
+      "not_null": false,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "outcome_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "runs": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "env_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
+    },
+    {
+      "name": "started_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "finished_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "summary_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
       "primary_key": false
     }
   ],

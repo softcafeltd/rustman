@@ -12,12 +12,14 @@ rustman-core.workspace = true
 rustman-formats.workspace = true
 rustman-http.workspace = true
 rustman-js = { workspace = true, optional = true }
+rustman-load.workspace = true
 rustman-store.workspace = true
 
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "signal", "sync"] }
+tokio-util.workspace = true
 
 [features]
 default = ["js-scripts"]

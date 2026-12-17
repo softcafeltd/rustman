@@ -116,6 +116,7 @@ pub struct AppState {
     pub settings_page: Option<crate::ui::settings::Page>,
     /// The collection runner, while open.
     pub runner: Option<crate::state::runner::RunnerState>,
+    pub load: Option<crate::state::load::LoadState>,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
@@ -227,6 +228,7 @@ impl AppState {
             || self.import_dialog_open
             || self.settings_page.is_some()
             || self.runner.is_some()
+            || self.load.is_some()
     }
 
     /// The timeout requests are sent with: the typed one, or the stock one

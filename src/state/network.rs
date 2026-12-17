@@ -90,6 +90,7 @@ impl NetworkSettings {
                 bypass: self.proxy_bypass.trim().to_owned(),
             }),
             cookies: None,
+            pool_max_idle_per_host: None,
         })
     }
 }

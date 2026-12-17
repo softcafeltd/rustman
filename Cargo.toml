@@ -31,6 +31,7 @@ rustman-formats = { path = "crates/rustman-formats" }
 rustman-git = { path = "crates/rustman-git" }
 rustman-http = { path = "crates/rustman-http" }
 rustman-js = { path = "crates/rustman-js" }
+rustman-load = { path = "crates/rustman-load" }
 rustman-store = { path = "crates/rustman-store" }
 rustman-testkit = { path = "crates/rustman-testkit" }
 
@@ -108,7 +109,7 @@ unused_self = "warn"
 
 [dependencies]
 # GUI
-iced = { version = "0.14", features = ["tokio", "advanced", "image", "svg"] }
+iced = { version = "0.14", features = ["tokio", "advanced", "image", "svg", "canvas"] }
 iced_core = "0.14"
 # Glyph advances for label overflow prediction (see ui/tree_label.rs)
 ttf-parser = "0.25"
@@ -122,7 +123,7 @@ reqwest.workspace = true
 
 # Async runtime (trimmed: task/select/sync/fs only — net, io, signal and
 # process come transitively only if someone actually needs them)
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time", "fs"] }
 # Cooperative cancellation for background jobs (CancellationToken)
 tokio-util.workspace = true
 futures-util.workspace = true
@@ -133,6 +134,7 @@ rustman-core.workspace = true
 rustman-formats.workspace = true
 rustman-git.workspace = true
 rustman-http.workspace = true
+rustman-load.workspace = true
 rustman-store.workspace = true
 
 # Serialisation

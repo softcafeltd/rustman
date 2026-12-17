@@ -152,6 +152,7 @@ pub fn full_tab() -> TabSnapshot {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        retry: None,
     }
 }
 
@@ -194,6 +195,7 @@ pub fn scratch_tab() -> TabSnapshot {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        retry: None,
     }
 }
 

@@ -87,6 +87,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::import_dialog(state)
     } else if state.runner.is_some() {
         crate::ui::runner::view(state)
+    } else if state.load.is_some() {
+        crate::ui::load::view(state)
     } else if state.settings_page.is_some() {
         crate::ui::settings::view(state)
     } else {

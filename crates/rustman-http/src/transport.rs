@@ -1,17 +1,17 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use reqwest::header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE};
 use reqwest::{Client, Request, StatusCode};
 use rustman_core::domain::model::Auth;
 use rustman_core::domain::request::ApiKeyLocation;
 use rustman_core::domain::resolved::ResolvedRequest;
-use rustman_core::domain::response::{Redirect, SentHeader, SentRequest};
+use rustman_core::domain::response::{Redirect, SentHeader, SentRequest, Timings};
 use rustman_core::run::{HttpTransport, Response, SendOptions, TransportError};
 use rustman_core::secrets::CREDENTIAL_HEADERS;
 
 use crate::error::SendError;
 use crate::request::Built;
-use crate::{digest, redirect, request, response, sigv4};
+use crate::{digest, redirect, request, response, sigv4, timing};
 
 /// [`HttpTransport`] over a reqwest [`Client`], whose cookie store, pool and
 /// TLS settings every request shares.
@@ -32,6 +32,31 @@ impl HttpTransport for ReqwestTransport {
         request: ResolvedRequest<'_>,
         options: &SendOptions,
     ) -> Result<Response, TransportError> {
+        let Some(retry) = options.retry.filter(|retry| retry.count > 0) else {
+            return self.attempt(request, options).await;
+        };
+        let mut made = 1;
+        loop {
+            let mut outcome = self.attempt(request.clone(), options).await;
+            match &mut outcome {
+                Ok(response) => response.attempts = made,
+                Err(error) => error.attempts = made,
+            }
+            let Some(wait) = retry.next_wait(made, &outcome) else {
+                return outcome;
+            };
+            tokio::time::sleep(wait).await;
+            made += 1;
+        }
+    }
+}
+
+impl ReqwestTransport {
+    async fn attempt(
+        &self,
+        request: ResolvedRequest<'_>,
+        options: &SendOptions,
+    ) -> Result<Response, TransportError> {
         let mut sent = None;
         match exchange(&self.client, request, options, &mut sent).await {
             Ok(mut response) => {
@@ -39,7 +64,11 @@ impl HttpTransport for ReqwestTransport {
                 Ok(response)
             }
             Err(e) => {
-                let mut error = TransportError::new(e.to_string());
+                let mut error = if e.is_retryable() {
+                    TransportError::retryable(e.to_string())
+                } else {
+                    TransportError::new(e.to_string())
+                };
                 error.sent = sent;
                 Err(error)
             }
@@ -91,13 +120,22 @@ async fn exchange(
     }
     let mut redirects = Vec::new();
     let mut answered_challenge = false;
+    let mut dns = None;
+    let mut connect = None;
     loop {
         // A streamed body (a multipart upload) can't be sent twice, so its
         // redirect is returned rather than followed.
         let again = next.try_clone();
         *next.timeout_mut() = Some(deadline.saturating_duration_since(Instant::now()));
         *sent = Some(snapshot(&next, &body_summary, api_key_header.as_deref()));
+        let host = next.url().host_str().map(str::to_owned);
+        let hop_started = Instant::now();
         let response = client.execute(next).await.map_err(SendError::Transport)?;
+        let ttfb = hop_started.elapsed();
+        if let Some(setup) = host.as_deref().and_then(timing::claim) {
+            dns = sum(dns, setup.dns);
+            connect = sum(connect, Some(setup.connect));
+        }
         if !answered_challenge
             && response.status() == StatusCode::UNAUTHORIZED
             && let Auth::Digest { user, pass } = &auth
@@ -114,8 +152,15 @@ async fn exchange(
             .zip(redirect::target(&response))
             .filter(|_| follow_redirects);
         let Some((again, to)) = followed else {
+            let download_started = Instant::now();
             let mut out = response::read(response, options.body_limit).await?;
             out.redirects = redirects;
+            out.timings = Some(Timings {
+                dns_us: dns.map(micros),
+                connect_us: connect.map(micros),
+                ttfb_us: micros(ttfb),
+                download_us: micros(download_started.elapsed()),
+            });
             return Ok(out);
         };
         if redirects.len() == redirect::MAX_REDIRECTS {
@@ -127,6 +172,17 @@ async fn exchange(
         });
         next = redirect::follow(again, response.status(), to, has_payload)?;
     }
+}
+
+fn sum(total: Option<Duration>, more: Option<Duration>) -> Option<Duration> {
+    match (total, more) {
+        (None, other) | (other, None) => other,
+        (Some(a), Some(b)) => Some(a + b),
+    }
+}
+
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Bytes of a text body the Request tab shows.

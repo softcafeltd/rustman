@@ -31,6 +31,7 @@ fn test(source: &str) -> Result<Vec<Effect>, String> {
             status: 201,
             reason: "Created".into(),
             time_ms: 42,
+            timings: None,
             body: "{\"id\": 7, \"name\": \"Lamp\", \"tags\": [\"a\", \"b\"]}".into(),
             headers: pairs(&[("Content-Type", "application/json"), ("X-Id", "7")]),
         }),
@@ -586,6 +587,7 @@ mod send_request {
                 status: 200,
                 reason: "OK".into(),
                 time_ms: 35,
+                timings: None,
                 body: r#"{"token":"abc"}"#.into(),
                 headers: vec![("Content-Type".into(), "application/json".into())],
             })
@@ -755,4 +757,36 @@ mod json_schema {
         .unwrap();
         assert_eq!(logs(&effects), ["false /id"]);
     }
+}
+
+#[test]
+fn response_timings_are_milliseconds_and_null_for_a_reused_connection() {
+    use rustman_core::domain::response::Timings;
+    let input = ScriptInput {
+        response: Some(ScriptResponse {
+            status: 200,
+            time_ms: 5,
+            timings: Some(Timings {
+                dns_us: None,
+                connect_us: None,
+                ttfb_us: 1500,
+                download_us: 250,
+            }),
+            ..ScriptResponse::default()
+        }),
+        ..ScriptInput::default()
+    };
+    let effects = JsHost
+        .run(
+            r#"pm.test("timings", () => {
+                const t = pm.response.timings;
+                pm.expect(t.ttfb).to.eql(1.5);
+                pm.expect(t.download).to.eql(0.25);
+                pm.expect(t.dns).to.eql(null);
+                pm.expect(t.connect).to.eql(null);
+            });"#,
+            input,
+        )
+        .unwrap();
+    assert_eq!(passed(&effects), vec![("timings".to_owned(), true)]);
 }
