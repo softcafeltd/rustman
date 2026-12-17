@@ -765,14 +765,14 @@ Exit criteria:
 | 2026-12-06 | TA4 | 3951804 | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
 | 2026-12-06 | TA5 | c673d2c | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
 | 2026-12-08 | TA6 | uncommitted | Retries per request, saved runs (migration 11), past runs and rerun of a saved run's failures in the runner. 2026-12-17: goldens `db_schema` and `saved_request_variants` blessed after review (additive: `runs`, `run_items`, `req-retry`); runner test helper now persists its collection (the `runs` foreign key rejected the write). |
-| 2026-12-17 | PF1 | uncommitted | Timings on responses, `pm.response.timings`, timing tooltip. TLS time is inside connect (reqwest does not split it). |
-| 2026-12-17 | PF2 | uncommitted | Load model, histogram, metrics and thresholds in `core::load`; executor crate `rustman-load`; migration 12 `load_runs`; `db_schema` golden blessed (legacy copy `db_schema_2026_12_pf2.json`). |
-| 2026-12-17 | PF3 | uncommitted | Load panel: form, live canvas charts, saved runs, compare, JSON and HTML export; entry points in the sidebar menus and palette. The 100-user frame-time criterion is not measured. |
-| 2026-12-17 | PF4 | uncommitted | `rustman-cli load` with thresholds, JUnit/JSON/HTML reports and exit codes 0/1/2; CLI tests pass. |
-| 2026-12-17 | PE1 | this commit | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
-| 2026-12-17 | PE2 | this commit | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
-| 2026-12-17 | PE3 | this commit | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
-| 2026-12-17 | FL1 | this commit | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
+| 2026-12-17 | PF1 | `0b47e4a` | Timings on responses, `pm.response.timings`, timing tooltip. TLS time is inside connect (reqwest does not split it). |
+| 2026-12-17 | PF2 | `0b47e4a` | Load model, histogram, metrics and thresholds in `core::load`; executor crate `rustman-load`; migration 12 `load_runs`; `db_schema` golden blessed (legacy copy `db_schema_2026_12_pf2.json`). |
+| 2026-12-17 | PF3 | `0b47e4a` | Load panel: form, live canvas charts, saved runs, compare, JSON and HTML export; entry points in the sidebar menus and palette. The 100-user frame-time criterion is not measured. |
+| 2026-12-17 | PF4 | `0b47e4a` | `rustman-cli load` with thresholds, JUnit/JSON/HTML reports and exit codes 0/1/2; CLI tests pass. |
+| 2026-12-17 | PE1 | `4abf0ff` | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
+| 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
+| 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
+| 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 
 ## Known issues
 
