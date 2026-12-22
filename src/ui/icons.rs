@@ -23,6 +23,9 @@ pub fn history<'a>() -> Text<'a> {
 pub fn environments<'a>() -> Text<'a> {
     glyph('\u{e529}')
 } // layers
+pub fn server<'a>() -> Text<'a> {
+    glyph('\u{e153}')
+}
 pub fn settings<'a>() -> Text<'a> {
     glyph('\u{e154}')
 } // settings

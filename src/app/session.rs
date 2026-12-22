@@ -151,6 +151,7 @@ fn parse_sidebar_panel(s: &str) -> crate::message::SidebarPanel {
     match s {
         "History" => SidebarPanel::History,
         "Environments" => SidebarPanel::Environments,
+        "Mocks" => SidebarPanel::Mocks,
         "Git" => SidebarPanel::Git,
         _ => SidebarPanel::Collections,
     }
@@ -415,6 +416,7 @@ mod round_trip_tests {
             SidebarPanel::Collections
         );
         assert_eq!(super::parse_sidebar_panel("Git"), SidebarPanel::Git);
+        assert_eq!(super::parse_sidebar_panel("Mocks"), SidebarPanel::Mocks);
     }
 }
 

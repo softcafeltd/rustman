@@ -26,8 +26,8 @@ pub enum ServeEvent {
         method: String,
         /// With its query.
         path: String,
-        /// The request and example that answered.
-        matched: Option<(String, String)>,
+        /// The request the call matched and the example that answered.
+        matched: Option<(String, Option<String>)>,
         status: u16,
         ms: u64,
     },

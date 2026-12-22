@@ -131,6 +131,7 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
         SidebarPanel::Collections => sidebar::collections::view(state),
         SidebarPanel::History => sidebar::history::view(state),
         SidebarPanel::Environments => sidebar::environments::view(state),
+        SidebarPanel::Mocks => sidebar::mocks::view(state),
         SidebarPanel::Git => sidebar::git::view(state),
     };
     let panel_content = motion(
@@ -167,7 +168,7 @@ fn left_panel(state: &AppState) -> Element<'_, Message> {
 }
 
 fn icon_rail(state: &AppState) -> Element<'_, Message> {
-    let top_icons: [(SidebarPanel, fn() -> Text<'static>, &'static str); 4] = [
+    let top_icons: [(SidebarPanel, fn() -> Text<'static>, &'static str); 5] = [
         (SidebarPanel::Collections, icons::collections, "Collections"),
         (SidebarPanel::History, icons::history, "History"),
         (
@@ -175,6 +176,7 @@ fn icon_rail(state: &AppState) -> Element<'_, Message> {
             icons::environments,
             "Environments",
         ),
+        (SidebarPanel::Mocks, icons::server, "Mocks"),
         (SidebarPanel::Git, icons::git_branch, "Source Control"),
     ];
 
@@ -493,7 +495,7 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         RequestTab::Auth => request::auth::view(tab, vars(state, t)),
         RequestTab::Scripts => request::scripts::view(tab),
         RequestTab::Checks => request::checks::view(tab),
-        RequestTab::Examples => request::examples::view(tab),
+        RequestTab::Examples => request::examples::view(tab, state),
         RequestTab::WebSocket => request::websocket::view(tab),
     };
     let mut pane = column![];

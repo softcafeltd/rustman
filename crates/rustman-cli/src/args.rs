@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use rustman_core::batch::BaselineMode;
+use rustman_core::mock::Latency;
 use rustman_core::load::{Profile, Stage, parse_duration, parse_stages};
 use std::time::Duration;
 
@@ -59,6 +60,18 @@ above that pick requests, an environment, TLS and a proxy, plus:
 Load exit status: 0 when every threshold passed, 1 when one failed, 2 when
 nothing could be run. Ctrl-C stops early and still reports.
 
+       rustman-cli mock <SOURCE> [OPTIONS]
+
+Answers calls on 127.0.0.1 with the examples saved in a collection, and
+prints one line per call until Ctrl-C. A collection saved in the app starts
+with the settings of its mock there. Options:
+  --port <N>         Listen on this port [default: the saved one, else any free one]
+  --base-path <PATH> Put this before every request's path, like /v1
+  --latency <MS>     Wait this long before each answer, or a range like 50-200
+  --no-cors          Don't let web pages of other origins read the answers
+  --data-dir <DIR>   As above
+  --no-vault         As above
+
 Variables that scripts set carry over to the requests after them. A
 {{variable}} nothing defines is sent as written and reported. A request
 fails when no response came back, its status is 400 or more, or a test
@@ -69,6 +82,7 @@ nothing could be run.";
 pub(crate) enum Command {
     Run(Box<RunOptions>),
     Load(Box<LoadOptions>),
+    Mock(Box<MockArgs>),
     Help,
     Version,
 }
@@ -109,6 +123,15 @@ pub(crate) struct LoadOptions {
     pub(crate) thresholds: Vec<String>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MockArgs {
+    pub(crate) run: RunOptions,
+    pub(crate) port: Option<u16>,
+    pub(crate) base_path: Option<String>,
+    pub(crate) latency: Option<Latency>,
+    pub(crate) cors: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reporter {
     Table,
@@ -145,6 +168,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, S
     match args.next().as_deref() {
         Some("run") => parse_run(args).map(|options| Command::Run(Box::new(options))),
         Some("load") => parse_load(args).map(|options| Command::Load(Box::new(options))),
+        Some("mock") => parse_mock(args).map(|args| Command::Mock(Box::new(args))),
         Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("-V" | "--version") => Ok(Command::Version),
         Some(other) => Err(format!("unknown command '{other}'")),
@@ -278,6 +302,60 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
     options.source = source.ok_or("missing SOURCE")?;
     settle_reporters(&mut options, chosen)?;
     Ok(options)
+}
+
+fn parse_mock(mut args: impl Iterator<Item = String>) -> Result<MockArgs, String> {
+    let mut rest = Vec::new();
+    let (mut port, mut base_path, mut latency, mut cors) = (None, None, None, true);
+    while let Some(arg) = args.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => {
+                (flag.to_owned(), Some(value.to_owned()))
+            }
+            _ => (arg.clone(), None),
+        };
+        let mut value = || {
+            inline
+                .clone()
+                .or_else(|| args.next())
+                .ok_or_else(|| format!("{flag} needs a value"))
+        };
+        match flag.as_str() {
+            "--port" => {
+                let text = value()?;
+                port = Some(
+                    text.parse::<u16>()
+                        .map_err(|_| format!("--port takes a number up to 65535, not '{text}'"))?,
+                );
+            }
+            "--base-path" => base_path = Some(value()?),
+            "--latency" => latency = Some(parse_latency(&value()?)?),
+            "--no-cors" => cors = false,
+            "--data-dir" => rest.extend(["--data-dir".to_owned(), value()?]),
+            "--no-vault" => rest.push(arg),
+            flag if flag.starts_with('-') => {
+                return Err(format!("mock doesn't take the option '{flag}'"));
+            }
+            _ => rest.push(arg),
+        }
+    }
+    Ok(MockArgs {
+        run: parse_run(rest.into_iter())?,
+        port,
+        base_path,
+        latency,
+        cors,
+    })
+}
+
+fn parse_latency(text: &str) -> Result<Latency, String> {
+    let (min, max) = text.split_once('-').unwrap_or((text, text));
+    match (min.trim().parse(), max.trim().parse()) {
+        (Ok(min_ms), Ok(max_ms)) => Ok(Latency { min_ms, max_ms }),
+        _ => Err(format!(
+            "--latency takes milliseconds or a range like 50-200, not '{text}'"
+        )),
+    }
 }
 
 const DEFAULT_LOAD_DURATION: Duration = Duration::from_secs(30);
@@ -442,6 +520,46 @@ mod tests {
         assert_eq!(run(&["a", "--data"]).unwrap_err(), "--data needs a value");
         assert_eq!(parse(Vec::new()).unwrap_err(), "missing command");
         assert_eq!(parse(["--help".to_owned()]).unwrap(), Command::Help);
+    }
+
+    #[test]
+    fn mock_options_and_their_mistakes_are_read() {
+        let mock = |args: &[&str]| -> Result<MockArgs, String> {
+            let args = std::iter::once("mock").chain(args.iter().copied());
+            match parse(args.map(str::to_owned))? {
+                Command::Mock(args) => Ok(*args),
+                other => panic!("{other:?}"),
+            }
+        };
+        let args = mock(&[
+            "Shop",
+            "--port=4010",
+            "--latency",
+            "50-200",
+            "--no-cors",
+            "--data-dir",
+            "/tmp/rm",
+        ])
+        .unwrap();
+        assert_eq!((args.run.source.as_str(), args.port), ("Shop", Some(4010)));
+        assert_eq!(
+            args.latency,
+            Some(Latency {
+                min_ms: 50,
+                max_ms: 200
+            })
+        );
+        assert!(!args.cors);
+        assert_eq!(args.run.data_dir, Some(PathBuf::from("/tmp/rm")));
+        for (args, problem) in [
+            (&["a", "--port", "70000"][..], "--port takes"),
+            (&["a", "--latency", "slow"], "--latency takes"),
+            (&["a", "--env", "x"], "'--env'"),
+            (&["--port", "1"], "missing SOURCE"),
+        ] {
+            let error = mock(args).unwrap_err();
+            assert!(error.contains(problem), "{error}");
+        }
     }
 
     fn load(args: &[&str]) -> Result<LoadOptions, String> {

@@ -45,7 +45,7 @@ const fn suggested(command: Command) -> Command {
     }
 }
 
-pub static COMMANDS: [Command; 32] = [
+pub static COMMANDS: [Command; 33] = [
     suggested(command("New Tab", Some("T"), icons::plus, || {
         Message::Request(RequestMsg::NewTab)
     })),
@@ -132,6 +132,9 @@ pub static COMMANDS: [Command; 32] = [
     }),
     command("Show Environments", None, icons::environments, || {
         Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Environments))
+    }),
+    command("Show Mocks", None, icons::server, || {
+        Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Mocks))
     }),
     command("Show Source Control", None, icons::git_branch, || {
         Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Git))

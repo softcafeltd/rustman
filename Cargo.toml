@@ -152,6 +152,7 @@ rustman-formats.workspace = true
 rustman-git.workspace = true
 rustman-http.workspace = true
 rustman-load.workspace = true
+rustman-serve.workspace = true
 rustman-store.workspace = true
 
 # Serialisation

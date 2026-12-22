@@ -116,7 +116,7 @@ async fn a_call_is_matched_by_method_and_path_and_reported() {
         panic!("a hit is reported")
     };
     assert_eq!((method.as_str(), path.as_str()), ("GET", "/users/1?full=1"));
-    assert_eq!(matched, Some(("get-user".into(), "ex-found".into())));
+    assert_eq!(matched, Some(("get-user".into(), Some("ex-found".into()))));
     assert_eq!(status, 200);
 
     let deleted = send(mock.port, "DELETE", "/users/1", "").await;

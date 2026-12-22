@@ -115,7 +115,11 @@ pub struct Route {
 
 impl Route {
     fn new(request: &SavedRequest, options: &MockOptions) -> Self {
-        let path = join(&options.base_path, path_of(&request.url));
+        let path = format!(
+            "{}/{}",
+            options.base_prefix(),
+            path_of(&request.url).trim_start_matches('/')
+        );
         let matchers = options.matchers.get(&request.id);
         let wanted = |names: Option<&Vec<String>>, rows: &[crate::domain::request::KeyValue]| {
             rows.iter()
@@ -176,16 +180,6 @@ impl Route {
 /// A value that is a `{{variable}}` asks for the name alone.
 fn value_matches(wanted: &str, value: &str) -> bool {
     wanted.contains("{{") || wanted == value.trim()
-}
-
-fn join(base: &str, path: &str) -> String {
-    let base = base.trim().trim_matches('/');
-    let path = path.trim_start_matches('/');
-    if base.is_empty() {
-        format!("/{path}")
-    } else {
-        format!("/{base}/{path}")
-    }
 }
 
 fn segments(path: &str) -> impl Iterator<Item = &str> {

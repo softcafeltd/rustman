@@ -1,8 +1,8 @@
 use iced::Task;
-use rustman_core::example::{SavedExample, push_example};
+use rustman_core::example::{BodyMatch, SavedExample, push_example};
 
 use crate::app::AppState;
-use crate::message::{CompareSource, Message, ResponseMsg, ResponseTab};
+use crate::message::{CompareSource, ExampleMockField, Message, ResponseMsg, ResponseTab};
 use crate::state::comparison::{Comparison, compute};
 use crate::state::tabs::RequestTabState;
 
@@ -25,6 +25,26 @@ pub(super) fn save(state: &mut AppState) {
         }
         Err(error) => format!("Example not saved: {error}"),
     });
+}
+
+/// Applies what was typed; `false` when it can't be a value of `field`.
+pub(super) fn edit_mock(example: &mut SavedExample, field: ExampleMockField, text: String) -> bool {
+    if field == ExampleMockField::Status {
+        let status = text.parse::<u16>().ok().filter(|status| *status < 600);
+        if status.is_none() && !text.is_empty() {
+            return false;
+        }
+        example.mock.status = status;
+        return true;
+    }
+    let mut when = example.mock.when.take().unwrap_or_default();
+    if field == ExampleMockField::BodyPath {
+        when.path = text;
+    } else {
+        when.equals = text;
+    }
+    example.mock.when = (when != BodyMatch::default()).then_some(when);
+    true
 }
 
 pub(super) fn open(state: &mut AppState, id: &str) -> Task<Message> {
@@ -109,6 +129,27 @@ pub(super) fn run(tab: &mut RequestTabState) -> Task<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mock_fields_of_an_example_are_kept_only_when_filled_in() {
+        let mut example = SavedExample::from_parts("a", 200, "OK", &[], "", 0).unwrap();
+        let mut edit = |field, text: &str| edit_mock(&mut example, field, text.to_owned());
+        assert!(edit(ExampleMockField::BodyPath, "$.type"));
+        assert!(edit(ExampleMockField::BodyValue, "admin"));
+        assert!(edit(ExampleMockField::Status, "503"));
+        assert!(!edit(ExampleMockField::Status, "503x"));
+        assert!(!edit(ExampleMockField::Status, "999"));
+        assert_eq!(example.mock.status, Some(503));
+        assert_eq!(example.mock.when.as_ref().unwrap().path, "$.type");
+        for field in [
+            ExampleMockField::BodyPath,
+            ExampleMockField::BodyValue,
+            ExampleMockField::Status,
+        ] {
+            assert!(edit_mock(&mut example, field, String::new()));
+        }
+        assert!(example.mock.is_default());
+    }
     use crate::message::RequestMsg;
     use crate::test_support::{TempDir, complete};
 

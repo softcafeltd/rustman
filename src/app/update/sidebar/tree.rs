@@ -231,12 +231,17 @@ fn new_request(state: &mut AppState, parent_id: &str, parent_is_collection: bool
         "New Request".to_owned(),
         order,
     );
+    add_request(state, request);
+}
+
+/// Stores a new request and opens it in a tab.
+pub(in crate::app::update) fn add_request(state: &mut AppState, request: SavedRequest) {
     state.write(vec![Change::PutRequest(Box::new(request.clone()))]);
     expand_to_request(state, &request.collection_id, request.group_id.as_deref());
     state.tabs.open_request(&request);
     state
         .requests
-        .entry(collection_id)
+        .entry(request.collection_id.clone())
         .or_default()
         .push(request);
 }

@@ -61,6 +61,23 @@ impl Default for MockOptions {
     }
 }
 
+impl MockOptions {
+    /// The base path as it starts every route: `/v1`, or nothing.
+    pub fn base_prefix(&self) -> String {
+        let base = self.base_path.trim().trim_matches('/');
+        if base.is_empty() {
+            String::new()
+        } else {
+            format!("/{base}")
+        }
+    }
+
+    /// Where requests reach a mock listening on `port`.
+    pub fn base_url(&self, port: u16) -> String {
+        format!("http://127.0.0.1:{port}{}", self.base_prefix())
+    }
+}
+
 /// Names of a request's enabled params and headers whose values a call has
 /// to carry to match it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

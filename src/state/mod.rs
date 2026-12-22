@@ -5,6 +5,7 @@ pub mod export;
 pub mod find;
 pub mod git;
 pub mod load;
+pub mod mocks;
 pub mod network;
 pub mod protection;
 pub mod response_filter;

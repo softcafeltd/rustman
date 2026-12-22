@@ -16,6 +16,7 @@ pub enum Message {
     Cookies(CookiesMsg),
     Runner(RunnerMsg),
     Load(LoadMsg),
+    Mocks(MocksMsg),
     Find(FindMsg),
     Env(EnvMsg),
     Protection(ProtectionMsg),
@@ -246,6 +247,38 @@ pub enum LoadMsg {
     Exported(Result<String, String>),
 }
 
+/// The Mocks panel. Ids are collection ids unless named otherwise.
+#[derive(Debug, Clone)]
+pub enum MocksMsg {
+    SettingsToggled(String),
+    Started(String),
+    Stopped(String),
+    AutoStartToggled(String),
+    CorsToggled(String),
+    FieldEdited(crate::state::mocks::MockField, String),
+    MatcherToggled {
+        collection_id: String,
+        request_id: String,
+        kind: crate::state::mocks::MatcherKind,
+        name: String,
+    },
+    BaseUrlCopied(String),
+    BaseUrlSaved {
+        collection_id: String,
+        env_id: String,
+    },
+    /// Opens the request with this id.
+    HitOpened(String),
+    /// Makes a request from the call with this number.
+    RequestFromHit(u64),
+    HitsCleared,
+    Event {
+        collection_id: String,
+        generation: u64,
+        event: rustman_serve::ServeEvent,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub enum ScriptsDialogMsg {
     Opened(crate::state::sidebar::AuthTarget),
@@ -403,10 +436,19 @@ pub enum SidebarPanel {
     Collections,
     History,
     Environments,
+    Mocks,
     Git,
 }
 
 // ── Request ───────────────────────────────────────────────────────────────────
+
+/// What a mock reads from an example, as typed in the Examples tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExampleMockField {
+    BodyPath,
+    BodyValue,
+    Status,
+}
 
 /// A file read for a form upload.
 #[derive(Debug, Clone)]
@@ -498,6 +540,11 @@ pub enum RequestMsg {
     ExampleRename {
         id: String,
         name: String,
+    },
+    ExampleMockEdited {
+        id: String,
+        field: ExampleMockField,
+        text: String,
     },
     ExampleDelete(String),
     ExampleOpen(String),

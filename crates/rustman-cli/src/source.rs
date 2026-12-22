@@ -7,6 +7,7 @@ use rustman_core::contract::ContractHandle;
 use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::ImportedCollection;
 use rustman_core::domain::model::Scripts;
+use rustman_core::mock::Mock;
 use rustman_core::store::{Change, SessionStore, Workspace, WorkspaceStore};
 use rustman_formats::import::import_collection;
 use rustman_store::SqliteStore;
@@ -33,6 +34,8 @@ pub(crate) struct Loaded {
     pub(crate) baselines: HashMap<String, Snapshot>,
     /// Which environment's baselines these are; empty for all of them.
     pub(crate) baseline_env_id: String,
+    /// The mock kept for a collection saved in the app.
+    pub(crate) mock: Option<Mock>,
 }
 
 pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
@@ -68,7 +71,18 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
         String::new()
     };
     let baselines = baselines(options, workspace, from_file, &baseline_env_id)?;
+    let mock = workspace.filter(|_| !from_file).and_then(|ws| {
+        ws.mocks
+            .iter()
+            .find(|mock| {
+                collections
+                    .iter()
+                    .any(|imported| imported.collection.id == mock.collection_id)
+            })
+            .cloned()
+    });
     Ok(Loaded {
+        mock,
         contracts,
         baselines,
         baseline_env_id,

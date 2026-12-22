@@ -1571,3 +1571,71 @@ fn a_load_run_that_cannot_start_exits_2_and_says_why() {
     assert_eq!(missing.status.code(), Some(2));
     assert!(stderr(&missing).contains("no request is called 'Nope'"), "{}", stderr(&missing));
 }
+
+/// The CLI serving a mock, ended when the test ends, passed or not.
+struct MockProcess(std::process::Child);
+
+impl Drop for MockProcess {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_mock_serves_the_saved_examples_and_logs_each_call() {
+    use std::io::{BufRead, BufReader};
+
+    let dir = TempDir::new("cli-mock");
+    let (collection, mut requests) = collection();
+    requests[0].url = "{{base}}/items/{{id}}".into();
+    requests[0].examples =
+        vec![
+            rustman_core::example::SavedExample::from_parts("ok", 200, "OK", &[], "{\"a\":1}", 0)
+                .unwrap(),
+        ];
+    let file = dir.path().join("api.json");
+    let exported = native_export(
+        &ImportedCollection::from_parts(collection, &[], &requests),
+        ExportOptions::default(),
+    );
+    std::fs::write(&file, exported).unwrap();
+
+    let mut child = MockProcess(
+        Command::new(env!("CARGO_BIN_EXE_rustman-cli"))
+            .arg("mock")
+            .arg(&file)
+            .args(["--base-path", "/v1"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut lines = BufReader::new(child.0.stdout.take().unwrap()).lines();
+    let started = lines.next().unwrap().unwrap();
+    let base = started
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("http://"))
+        .expect("the address is printed");
+    let (address, prefix) = base.split_once('/').unwrap();
+    assert_eq!(prefix, "v1");
+    let call = |path: &str| {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    };
+    assert!(call("/v1/items/7").ends_with("{\"a\":1}"));
+    assert!(call("/v1/none").starts_with("HTTP/1.1 404 "));
+    let hit = lines.next().unwrap().unwrap();
+    assert!(hit.starts_with("GET ") && hit.contains("/v1/items/7  200"), "{hit}");
+    let miss = lines.next().unwrap().unwrap();
+    assert!(miss.ends_with("no request matches"), "{miss}");
+}

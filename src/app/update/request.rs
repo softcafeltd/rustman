@@ -1052,6 +1052,13 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
                 tab.modified = true;
             }
         }
+        RequestMsg::ExampleMockEdited { id, field, text } => {
+            if let Some(example) = tab.examples.iter_mut().find(|e| e.id == id)
+                && super::examples::edit_mock(example, field, text)
+            {
+                tab.modified = true;
+            }
+        }
         RequestMsg::ExampleDelete(id) => {
             let before = tab.examples.len();
             tab.examples.retain(|e| e.id != id);

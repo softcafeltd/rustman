@@ -3,6 +3,7 @@
 
 mod args;
 mod load;
+mod mock;
 mod report;
 mod source;
 
@@ -38,6 +39,13 @@ fn main() -> ExitCode {
         Ok(Command::Load(options)) => match load::load(&options) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("rustman-cli: {e}");
+                ExitCode::from(2)
+            }
+        },
+        Ok(Command::Mock(args)) => match mock::mock(&args) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("rustman-cli: {e}");
                 ExitCode::from(2)

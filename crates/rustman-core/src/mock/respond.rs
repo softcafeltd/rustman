@@ -5,7 +5,7 @@ use serde_json::json;
 use super::template::{Call, plain, render};
 use super::{Incoming, MockOptions, Route, RouteTable, Routed};
 use crate::domain::collection::SavedRequest;
-use crate::example::SavedExample;
+use crate::example::{BodyMatch, SavedExample};
 use crate::text::is_json_document;
 
 /// Call headers that pick an example by its name or its status, as Postman's
@@ -38,8 +38,9 @@ pub struct MockResponse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub response: MockResponse,
-    /// The request and example served; `None` for a miss.
-    pub matched: Option<(String, String)>,
+    /// The request the call matched and the example served, which is `None`
+    /// when no example fits.
+    pub matched: Option<(String, Option<String>)>,
     pub delay: Duration,
 }
 
@@ -80,9 +81,9 @@ impl MockEngine {
                 match pick(route, &call) {
                     Ok(example) => (
                         from_example(example, &call),
-                        Some((route.request_id.clone(), example.id.clone())),
+                        Some((route.request_id.clone(), Some(example.id.clone()))),
                     ),
-                    Err(problem) => (problem, None),
+                    Err(problem) => (problem, Some((route.request_id.clone(), None))),
                 }
             }
             Routed::Nowhere { nearest } => (not_found(call, &nearest), None),
@@ -166,7 +167,7 @@ fn pick<'a>(route: &'a Route, call: &Call<'_>) -> Result<&'a SavedExample, MockR
         return asked(found, &format!("the status {code}"));
     }
     for example in &route.examples {
-        let Some(when) = &example.mock.when else {
+        let Some(when) = condition(example) else {
             continue;
         };
         match call.body_value(&when.path) {
@@ -179,7 +180,7 @@ fn pick<'a>(route: &'a Route, call: &Call<'_>) -> Result<&'a SavedExample, MockR
         route
             .examples
             .iter()
-            .filter(|example| example.mock.when.is_none())
+            .filter(|example| condition(example).is_none())
     };
     unconditional()
         .find(|example| (200..300).contains(&status_of(example)))
@@ -197,6 +198,15 @@ fn pick<'a>(route: &'a Route, call: &Call<'_>) -> Result<&'a SavedExample, MockR
                 json!(format!("{} {}", route.method, route.path)),
             )
         })
+}
+
+/// The body an example is for; one without a path yet is not a condition.
+fn condition(example: &SavedExample) -> Option<&BodyMatch> {
+    example
+        .mock
+        .when
+        .as_ref()
+        .filter(|when| !when.path.trim().is_empty())
 }
 
 /// A 1xx is not a final answer, and 0 is an example never received.
@@ -281,7 +291,7 @@ fn problem(status: u16, error: &str, key: &str, detail: serde_json::Value) -> Mo
 mod tests {
     use super::*;
     use crate::domain::request::HttpMethod;
-    use crate::example::{BodyMatch, ExampleMock};
+    use crate::example::ExampleMock;
 
     fn example(name: &str, status: u16, headers: &[(&str, &str)], body: &str) -> SavedExample {
         SavedExample {
@@ -318,7 +328,7 @@ mod tests {
         engine
             .answer(&call(headers), 0)
             .matched
-            .map(|(_, example)| example)
+            .and_then(|(_, example)| example)
     }
 
     #[test]
@@ -412,7 +422,7 @@ mod tests {
         ] {
             call.body = body.into();
             let (_, id) = mocked.answer(&call, 0).matched.unwrap();
-            assert_eq!(id, expected, "{body}");
+            assert_eq!(id.as_deref(), Some(expected), "{body}");
         }
         let only_admin = engine_with(vec![admin]);
         assert_eq!(only_admin.answer(&call, 0).response.status, 501);

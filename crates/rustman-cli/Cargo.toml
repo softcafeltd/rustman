@@ -13,6 +13,7 @@ rustman-formats.workspace = true
 rustman-http.workspace = true
 rustman-js = { workspace = true, optional = true }
 rustman-load.workspace = true
+rustman-serve.workspace = true
 rustman-store.workspace = true
 
 dirs.workspace = true

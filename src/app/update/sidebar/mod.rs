@@ -16,7 +16,7 @@ use crate::app::AppState;
 use crate::message::{GitMsg, Message, SidebarMsg, SidebarPanel};
 
 pub(in crate::app) use tree::finish_rename;
-pub(super) use tree::{NEW_COLLECTION, new_collection};
+pub(super) use tree::{NEW_COLLECTION, add_request, new_collection};
 
 pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
     match msg {

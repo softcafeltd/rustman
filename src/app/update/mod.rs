@@ -14,6 +14,7 @@ mod git;
 mod import;
 use import::export_requests;
 mod load;
+mod mocks;
 mod palette;
 mod protection;
 mod request;
@@ -28,6 +29,7 @@ mod window;
 
 pub(crate) use git::branch_task as git_branch_task;
 pub(crate) use git::default_identity_task as git_default_identity_task;
+pub(crate) use mocks::start_automatic as start_automatic_mocks;
 pub(in crate::app) use sidebar::finish_rename;
 pub(crate) use window::decorations_toggle as window_decorations_toggle;
 mod ws;
@@ -37,6 +39,7 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
     let dirty = marks_session_dirty(&message);
     let before = (state.tabs.active, state.tabs.tabs.len());
     let task = dispatch(state, message);
+    mocks::follow_collections(state);
     crate::ui::layout::sync_strip_labels(&mut state.tabs);
     let task = if before == (state.tabs.active, state.tabs.tabs.len()) {
         task
@@ -103,6 +106,7 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
         | Message::Response(crate::message::ResponseMsg::SentSecretsToggled)
         | Message::Response(crate::message::ResponseMsg::CopySentRequest)
         | Message::Git(crate::message::GitMsg::BranchLoaded { .. })
+        | Message::Mocks(crate::message::MocksMsg::Event { .. })
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient
         // UI; only the outcome (a click that opens a tab, a drop that moves
@@ -193,6 +197,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         }
         Message::Runner(msg) => runner::handle(state, msg),
         Message::Load(msg) => load::handle(state, msg),
+        Message::Mocks(msg) => mocks::handle(state, msg),
         Message::Find(msg) => find::handle(state, msg),
         Message::Env(msg) => envs::handle(state, msg),
         Message::Protection(msg) => protection::handle(state, msg),

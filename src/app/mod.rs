@@ -119,6 +119,7 @@ pub struct AppState {
     /// The collection runner, while open.
     pub runner: Option<crate::state::runner::RunnerState>,
     pub load: Option<crate::state::load::LoadState>,
+    pub mock_panel: crate::state::mocks::MocksState,
     pub find: Option<crate::state::find::FindState>,
     pub env_compare: Option<crate::state::env_tools::EnvCompare>,
     pub env_matrix: bool,
@@ -205,6 +206,25 @@ pub struct AppState {
 #[cfg(test)]
 pub(crate) fn scratch_state(data_dir: PathBuf) -> AppState {
     boot::load(data_dir)
+}
+
+/// Whether `change` can alter what a collection's mock answers.
+fn changes_a_mock(change: &rustman_core::store::Change) -> bool {
+    use rustman_core::store::Change;
+    matches!(
+        change,
+        Change::PutCollection(_)
+            | Change::DeleteCollection { .. }
+            | Change::AddGroup(_)
+            | Change::PlaceGroup { .. }
+            | Change::DeleteGroup { .. }
+            | Change::PutRequest(_)
+            | Change::RenameRequest { .. }
+            | Change::DeleteRequest { .. }
+            | Change::DeleteRequestsIn { .. }
+            | Change::PutMock(_)
+            | Change::DeleteMock { .. }
+    )
 }
 
 impl AppState {
@@ -340,6 +360,9 @@ impl AppState {
 
     /// Queues `changes` on the storage thread, as one transaction.
     pub(crate) fn write(&self, changes: Vec<rustman_core::store::Change>) {
+        if changes.iter().any(changes_a_mock) {
+            self.mock_panel.note_collections_changed();
+        }
         if let Some(store) = &self.store {
             store.write(changes);
         }

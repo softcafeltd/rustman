@@ -52,7 +52,11 @@ pub(crate) fn init() -> (AppState, Task<Message>) {
     } else {
         Task::none()
     };
-    (state, Task::batch([boot_task, appearance_task, frame_task]))
+    let mocks_task = crate::app::update::start_automatic_mocks(&mut state);
+    (
+        state,
+        Task::batch([boot_task, appearance_task, frame_task, mocks_task]),
+    )
 }
 
 /// Build the app state from everything persisted under `data_dir`: the
@@ -243,6 +247,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         settings_page: None,
         runner: None,
         load: None,
+        mock_panel: Default::default(),
         find: None,
         env_compare: None,
         env_matrix: false,
