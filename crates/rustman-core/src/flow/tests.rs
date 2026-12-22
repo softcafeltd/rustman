@@ -50,6 +50,7 @@ impl HttpTransport for Server {
             sent: None,
             attempts: 1,
             timings: None,
+            grpc: None,
         }))
     }
 }

@@ -10,6 +10,7 @@ fn request(
     body: ResolvedBody<'static>,
 ) -> ResolvedRequest<'static> {
     ResolvedRequest {
+        grpc: None,
         follow_redirects: true,
         method,
         url: "https://api.test/items".into(),
@@ -583,7 +584,7 @@ fn dump_matrix() {
         Lang::JavaHttpClient => "Main.java",
         Lang::CSharpHttpClient => "code.cs",
         Lang::PhpCurl => "code.php",
-        Lang::Curl => "code.sh",
+        Lang::Curl | Lang::Grpcurl => "code.sh",
     };
     for (name, req) in matrix() {
         let sub = dir.join(name);

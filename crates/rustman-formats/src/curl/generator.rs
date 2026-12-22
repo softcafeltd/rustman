@@ -182,7 +182,7 @@ fn form_args(fields: &[ResolvedField<'_>]) -> Vec<String> {
         .collect()
 }
 
-fn shell_escape(s: &str) -> String {
+pub(crate) fn shell_escape(s: &str) -> String {
     if s.is_empty() {
         return "''".to_string();
     }
@@ -286,6 +286,7 @@ mod tests {
 
     fn resolved(auth: Auth<String>, body: ResolvedBody<'static>) -> ResolvedRequest<'static> {
         ResolvedRequest {
+            grpc: None,
             follow_redirects: true,
             method: HttpMethod::Post,
             url: "https://x.io/a".into(),
@@ -388,6 +389,7 @@ mod tests {
         body: ResolvedBody<'static>,
     ) -> ResolvedRequest<'static> {
         ResolvedRequest {
+            grpc: None,
             follow_redirects: true,
             method,
             url: url.into(),

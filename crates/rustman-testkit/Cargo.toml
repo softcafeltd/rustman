@@ -14,5 +14,30 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
+base64 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+http = { version = "1", optional = true }
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+prost = { version = "0.14", optional = true }
+protox = { version = "0.10", default-features = false, optional = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"], optional = true }
+
+[features]
+grpc = [
+    "dep:base64",
+    "dep:bytes",
+    "dep:futures-util",
+    "dep:http",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:prost",
+    "dep:protox",
+    "dep:tokio",
+]
+
 [lints]
 workspace = true

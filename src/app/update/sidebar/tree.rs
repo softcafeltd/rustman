@@ -285,7 +285,7 @@ fn new_request(
         "New Request".to_owned(),
         order,
     );
-    request.protocol = protocol;
+    request.set_protocol(protocol);
     add_request(state, request);
 }
 

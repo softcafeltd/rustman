@@ -93,6 +93,7 @@ pub(crate) async fn read(response: reqwest::Response, limit: usize) -> Result<Re
         sent: None,
         attempts: 1,
         timings: None,
+        grpc: None,
     })
 }
 

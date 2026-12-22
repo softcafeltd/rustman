@@ -11,6 +11,7 @@ mod parser;
 mod shell;
 
 pub use generator::export;
+pub(crate) use generator::shell_escape;
 pub use parser::{CurlForm, ParsedCurl, parse};
 pub use rustman_core::domain::headers::Headers;
 

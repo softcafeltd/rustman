@@ -502,6 +502,7 @@ mod tests {
                 sent: None,
                 attempts: 1,
                 timings: None,
+                grpc: None,
             }))
         }
     }

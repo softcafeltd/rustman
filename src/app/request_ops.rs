@@ -190,8 +190,8 @@ pub(crate) fn finish_pre_request(
         tab.leak_warning = leaks;
         return Task::none();
     }
-    let client = match state.http() {
-        Ok(client) => client.clone(),
+    let transport = match state.transport() {
+        Ok(transport) => transport,
         Err(e) => {
             if let Some(tab) = state.tabs.get_mut(tab_id) {
                 fail_before_sending(
@@ -206,7 +206,7 @@ pub(crate) fn finish_pre_request(
     let (updates, received) = tokio::sync::mpsc::channel(STREAM_BACKLOG);
     let stop = CancellationToken::new();
     let runner = Runner::new(
-        ReqwestTransport::new(client).with_events(EventSink {
+        transport.with_events(EventSink {
             updates,
             stop: stop.clone(),
         }),
@@ -278,7 +278,7 @@ pub(crate) fn send_options(
 }
 
 impl AppState {
-    fn leaks_in(&self, tab_id: &str, model: &Request) -> Vec<Leak> {
+    pub(crate) fn leaks_in(&self, tab_id: &str, model: &Request) -> Vec<Leak> {
         let Some(tab) = self.tabs.tabs.iter().find(|t| t.id == tab_id) else {
             return Vec::new();
         };

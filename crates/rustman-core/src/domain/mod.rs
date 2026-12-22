@@ -5,6 +5,7 @@ pub mod api_spec;
 pub mod collection;
 pub mod environment;
 pub mod group;
+pub mod grpc;
 pub mod headers;
 pub mod history;
 pub mod ids;

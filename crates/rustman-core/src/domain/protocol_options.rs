@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::grpc::GrpcOptions;
 use super::mqtt::MqttOptions;
 
 /// What a request needs beyond its URL when it isn't an HTTP one.
@@ -10,6 +11,8 @@ pub struct ProtocolOptions {
     pub socket_io: SocketIoOptions,
     #[serde(skip_serializing_if = "MqttOptions::is_default")]
     pub mqtt: MqttOptions,
+    #[serde(skip_serializing_if = "GrpcOptions::is_default")]
+    pub grpc: GrpcOptions,
 }
 
 impl ProtocolOptions {

@@ -23,11 +23,12 @@ tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sign
 tokio-util.workspace = true
 
 [features]
-default = ["js-scripts"]
+default = ["js-scripts", "grpc"]
 js-scripts = ["dep:rustman-js"]
+grpc = ["rustman-http/grpc"]
 
 [dev-dependencies]
-rustman-testkit.workspace = true
+rustman-testkit = { workspace = true, features = ["grpc"] }
 
 [lints]
 workspace = true

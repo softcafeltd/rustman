@@ -159,6 +159,7 @@ fn apply_network(state: &mut AppState) {
         Ok(client) => {
             state.network = state.network_draft.clone();
             state.network_error = None;
+            state.invalidate_http_client();
             state.http_client = std::cell::OnceCell::from(client);
         }
         Err(error) => state.network_error = Some(error),

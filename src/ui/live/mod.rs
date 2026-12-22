@@ -93,7 +93,7 @@ fn heading<'a>(name: &'static str, t: &'a Tokens) -> Element<'a, Message> {
         .into()
 }
 
-fn hint<'a>(words: &'static str, t: &'a Tokens) -> Element<'a, Message> {
+pub(in crate::ui) fn hint<'a>(words: &'static str, t: &'a Tokens) -> Element<'a, Message> {
     text(words)
         .size(TEXT_SM)
         .line_height(line(LINE_SM))
@@ -112,7 +112,7 @@ fn problem<'a>(live: &'a LivePanel, t: &'a Tokens) -> Option<Element<'a, Message
     )
 }
 
-fn labelled<'a>(
+pub(in crate::ui) fn labelled<'a>(
     label: &'static str,
     control: impl Into<Element<'a, Message>>,
     t: &'a Tokens,
@@ -129,7 +129,7 @@ fn labelled<'a>(
     .into()
 }
 
-fn input<'a>(
+pub(in crate::ui) fn input<'a>(
     placeholder: &'static str,
     value: &str,
     edited: impl Fn(String) -> Message + 'a,

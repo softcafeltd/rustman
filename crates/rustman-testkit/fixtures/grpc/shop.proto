@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package shop.v1;
+
+import "google/protobuf/timestamp.proto";
+import "money.proto";
+
+service Shop {
+  rpc GetItem(GetItemRequest) returns (Item);
+  rpc Watch(GetItemRequest) returns (stream Item);
+  rpc Chat(stream GetItemRequest) returns (stream Item);
+}
+
+message GetItemRequest {
+  string id = 1;
+  optional google.protobuf.Timestamp as_of = 2;
+  repeated Filter filters = 3;
+  oneof page {
+    int32 number = 4;
+    string token = 5;
+  }
+}
+
+message Filter {
+  string name = 1;
+  Filter inner = 2;
+  map<string, int64> weights = 3;
+}
+
+message Item {
+  string id = 1;
+  string name = 2;
+  string tenant = 3;
+  Money price = 4;
+  repeated string tags = 5;
+}

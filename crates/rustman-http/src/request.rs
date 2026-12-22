@@ -28,6 +28,7 @@ pub(crate) fn build(client: &Client, request: ResolvedRequest<'_>) -> Result<Bui
         auth,
         body,
         follow_redirects: _,
+        grpc: _,
     } = request;
     let has_payload =
         !headers.is_empty() || !matches!(auth, Auth::None) || !matches!(body, ResolvedBody::None);
@@ -80,9 +81,22 @@ fn reqwest_method(method: &HttpMethod) -> Method {
     }
 }
 
-/// The header rows, then the auth header, which replaces any row with its
-/// name, then the encodings Rustman decodes unless the rows name their own.
+/// The header rows, then the encodings Rustman decodes unless the rows name
+/// their own.
 fn header_map(headers: Headers, auth: Auth<String>) -> Result<HeaderMap, SendError> {
+    let mut map = header_rows(headers, auth)?;
+    if !map.contains_key(ACCEPT_ENCODING) {
+        map.insert(
+            ACCEPT_ENCODING,
+            HeaderValue::from_static(ACCEPTED_ENCODINGS),
+        );
+    }
+    Ok(map)
+}
+
+/// The header rows, then the auth header, which replaces any row with its
+/// name.
+pub(crate) fn header_rows(headers: Headers, auth: Auth<String>) -> Result<HeaderMap, SendError> {
     let mut map = HeaderMap::with_capacity(headers.len() + 2);
     for (name, value) in headers {
         let name =
@@ -94,12 +108,6 @@ fn header_map(headers: Headers, auth: Auth<String>) -> Result<HeaderMap, SendErr
     }
     if let Some((name, value)) = auth_header(auth)? {
         map.insert(name, value);
-    }
-    if !map.contains_key(ACCEPT_ENCODING) {
-        map.insert(
-            ACCEPT_ENCODING,
-            HeaderValue::from_static(ACCEPTED_ENCODINGS),
-        );
     }
     Ok(map)
 }

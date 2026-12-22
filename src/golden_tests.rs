@@ -420,6 +420,14 @@ fn requests_saved_before_mqtt_settings_load_without_them() {
 }
 
 #[test]
+fn requests_saved_before_grpc_settings_load_without_them() {
+    let requests: Vec<SavedRequest> = decode("legacy/saved_request_protocols_2026_12_pr4.json");
+    let defaults = rustman_core::domain::grpc::GrpcOptions::default();
+    assert!(!requests.is_empty());
+    assert!(requests.iter().all(|r| r.protocol_options.grpc == defaults));
+}
+
+#[test]
 fn every_protocol_reads_back_and_http_writes_none() {
     let name = "saved_request_protocols.json";
     let requests = rustman_testkit::protocol_requests();

@@ -136,6 +136,18 @@
     "sort_order": 0,
     "name": "gRPC",
     "protocol": "Grpc",
+    "protocol_options": {
+      "grpc": {
+        "source": "Files",
+        "files": [
+          "{{protos}}/orders.proto"
+        ],
+        "import_paths": [
+          "{{protos}}/shared"
+        ],
+        "method": "orders.v1.Orders/Get"
+      }
+    },
     "method": "Get",
     "url": "http://localhost:50051",
     "headers": [],

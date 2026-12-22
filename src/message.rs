@@ -1,6 +1,8 @@
 use crate::services::http::HttpResult;
+use rustman_core::domain::grpc::GrpcSource;
 use rustman_core::domain::mqtt::{MqttVersion, PayloadFormat, Qos};
 use rustman_core::domain::protocol::Protocol;
+use rustman_http::grpc::GrpcMethod;
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
@@ -11,6 +13,7 @@ pub enum Message {
     WebSocket(WsMsg),
     Log(LogMsg),
     Live(LiveMsg),
+    Grpc(GrpcMsg),
     Palette(PaletteMsg),
     SaveDialog(SaveDialogMsg),
     Git(GitMsg),
@@ -256,6 +259,26 @@ pub enum LiveMsg {
     },
     SocketIo(SocketIoEdit),
     Mqtt(MqttEdit),
+}
+
+#[derive(Debug, Clone)]
+pub enum GrpcMsg {
+    SourceSelected(GrpcSource),
+    PickFiles,
+    FilesPicked(Vec<String>),
+    FileRemoved(usize),
+    PickImportPath,
+    ImportPathPicked(String),
+    ImportPathRemoved(usize),
+    MethodTyped(String),
+    MethodPicked(String),
+    FillExample,
+    Load,
+    Loaded {
+        tab_id: String,
+        generation: u64,
+        methods: Result<Vec<GrpcMethod>, String>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -950,6 +973,7 @@ pub enum RequestTab {
     Examples,
     Settings,
     WebSocket,
+    Grpc,
 }
 
 /// A change to the Retry section of a request's Settings.

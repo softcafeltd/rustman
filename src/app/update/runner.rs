@@ -577,8 +577,12 @@ struct Job {
 }
 
 fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
-    let client = match state.http() {
-        Ok(client) => client.clone(),
+    let clients = state
+        .http()
+        .cloned()
+        .and_then(|client| Ok((client, state.transport()?)));
+    let (client, transport) = match clients {
+        Ok(clients) => clients,
         Err(e) => {
             state.status_message = Some(format!("Couldn't set up the HTTP client: {e}"));
             return Task::none();
@@ -685,7 +689,7 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
         rows,
         batch,
         runner: Runner::new(
-            ReqwestTransport::new(client),
+            transport,
             SendOptions {
                 timeout,
                 ..SendOptions::default()

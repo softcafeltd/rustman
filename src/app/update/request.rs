@@ -36,10 +36,19 @@ fn export_code(state: &AppState) -> Result<String, String> {
     let tab = state.tabs.active_tab();
     let request = state.with_inherited_auth(tab, tab.to_request());
     codegen::generate(
-        state.chrome.code_lang,
+        code_lang(state),
         &request.resolve(env.as_ref()),
         codegen::Options { keep_variables },
     )
+}
+
+/// A gRPC request can only be written as `grpcurl`.
+pub(crate) fn code_lang(state: &AppState) -> codegen::Lang {
+    if state.tabs.active_tab().protocol == Protocol::Grpc {
+        codegen::Lang::Grpcurl
+    } else {
+        state.chrome.code_lang
+    }
 }
 
 fn open_code_dialog(state: &mut AppState) {
@@ -63,8 +72,7 @@ fn refresh_code(state: &mut AppState) {
 /// still takes the full `curl_modal_command`.
 fn set_code(state: &mut AppState, code: String) {
     let head = crate::services::format::head_capped(&code, crate::consts::EXPORT_PREVIEW_BYTES);
-    state.curl_modal_editor =
-        crate::state::tabs::make_code_editor(head, state.chrome.code_lang.syntax());
+    state.curl_modal_editor = crate::state::tabs::make_code_editor(head, code_lang(state).syntax());
     state.curl_modal_command = code;
 }
 
@@ -145,11 +153,10 @@ fn duplicate_tab(state: &mut AppState, id: &str) {
 fn send(state: &mut AppState) -> Task<Message> {
     let tab = state.tabs.active_tab();
     match tab.effective_protocol() {
-        Protocol::Http => {}
+        Protocol::Http | Protocol::Grpc => {}
         Protocol::WebSocket if tab.ws.connected || tab.ws.connecting => return Task::none(),
         Protocol::WebSocket => return handle(state, RequestMsg::WsConnect),
         Protocol::SocketIo | Protocol::Mqtt => return super::live::connect(state),
-        Protocol::Grpc => return Task::none(),
     }
     let tab_id = state.tabs.active_tab().id.clone();
     state.protection.forget_confirmation(&tab_id);
@@ -927,10 +934,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         }
         RequestMsg::CopyCurlToClipboard => {
             let cmd = state.curl_modal_command.clone();
-            state.status_message = Some(if state.chrome.code_lang == codegen::Lang::Curl {
+            state.status_message = Some(if code_lang(state) == codegen::Lang::Curl {
                 "cURL command copied!".to_owned()
             } else {
-                format!("{} code copied!", state.chrome.code_lang.label())
+                format!("{} code copied!", code_lang(state).label())
             });
             return iced::clipboard::write::<Message>(cmd);
         }

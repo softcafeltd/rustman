@@ -155,9 +155,9 @@ fn wire_size_tip(resp: &HttpResponse) -> Option<String> {
 
 fn status_line(resp: &HttpResponse) -> String {
     if resp.status_text.is_empty() {
-        resp.status.to_string()
+        resp.code().to_string()
     } else {
-        format!("{} {}", resp.status, resp.status_text)
+        format!("{} {}", resp.code(), resp.status_text)
     }
 }
 

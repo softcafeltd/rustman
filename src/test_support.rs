@@ -253,7 +253,8 @@ pub fn git_repos() -> Vec<GitRepo> {
     ]
 }
 
-/// The messages `task` ends with, in order.
+/// The messages `task` ends with, in order. What it leaves open, such as a
+/// connection, lasts only when the test has entered a runtime of its own.
 pub fn outputs(task: iced::Task<crate::message::Message>) -> Vec<crate::message::Message> {
     use futures_util::StreamExt;
     use iced_runtime::Action;
@@ -261,20 +262,22 @@ pub fn outputs(task: iced::Task<crate::message::Message>) -> Vec<crate::message:
     let Some(stream) = iced_runtime::task::into_stream(task) else {
         return Vec::new();
     };
+    let messages = stream
+        .filter_map(|action| async move {
+            match action {
+                Action::Output(message) => Some(message),
+                _ => None,
+            }
+        })
+        .collect();
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        return runtime.block_on(messages);
+    }
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(
-            stream
-                .filter_map(|action| async move {
-                    match action {
-                        Action::Output(message) => Some(message),
-                        _ => None,
-                    }
-                })
-                .collect(),
-        )
+        .block_on(messages)
 }
 
 /// Runs `task` and everything its messages lead to.

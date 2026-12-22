@@ -123,6 +123,7 @@ pub(crate) async fn read(response: reqwest::Response, sink: &EventSink, limit: u
         sent: None,
         attempts: 1,
         timings: None,
+        grpc: None,
     }
 }
 

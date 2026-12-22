@@ -1,6 +1,6 @@
 use iced::Task;
 
-use crate::message::{CaptureMsg, LayoutMsg, LiveMsg, Message, MqttEdit, SocketIoEdit};
+use crate::message::{CaptureMsg, GrpcMsg, LayoutMsg, LiveMsg, Message, MqttEdit, SocketIoEdit};
 
 use super::AppState;
 
@@ -14,6 +14,7 @@ mod examples;
 mod find;
 pub(crate) mod flows;
 mod git;
+mod grpc;
 mod import;
 use import::export_requests;
 mod live;
@@ -35,6 +36,7 @@ mod window;
 pub(crate) use git::branch_task as git_branch_task;
 pub(crate) use git::default_identity_task as git_default_identity_task;
 pub(crate) use mocks::start_automatic as start_automatic_mocks;
+pub(crate) use request::code_lang;
 pub(in crate::app) use sidebar::finish_rename;
 pub(crate) use window::decorations_toggle as window_decorations_toggle;
 mod ws;
@@ -162,6 +164,7 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | LiveMsg::SocketIo(SocketIoEdit::WantsAck(_) | SocketIoEdit::Emitted)
                 | LiveMsg::Mqtt(MqttEdit::Published)
         )
+        | Message::Grpc(GrpcMsg::PickFiles | GrpcMsg::PickImportPath | GrpcMsg::Load | GrpcMsg::Loaded { .. })
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient
         // UI; only the outcome (a click that opens a tab, a drop that moves
@@ -242,6 +245,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::WebSocket(msg) => ws::handle(state, msg),
         Message::Log(msg) => message_log::handle(state, msg),
         Message::Live(msg) => live::handle(state, msg),
+        Message::Grpc(msg) => grpc::handle(state, msg),
         Message::Palette(msg) => palette::handle(state, msg),
         Message::SaveDialog(msg) => save_dialog::handle(state, msg),
         Message::Git(msg) => git::handle(state, msg),

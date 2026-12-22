@@ -246,6 +246,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         flows,
         mocks,
         http_client: std::cell::OnceCell::new(),
+        grpc_client: std::cell::OnceCell::new(),
         store,
         _data_lock: data_lock,
         data_dir,

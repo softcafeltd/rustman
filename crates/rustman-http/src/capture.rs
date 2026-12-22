@@ -71,6 +71,7 @@ pub fn captured_response(capture: &Capture) -> HttpResponse {
             redirects: Vec::new(),
             sent,
             attempts: 1,
+            grpc: None,
             timings: Some(Timings {
                 ttfb_us: capture.timings.wait_ms.saturating_mul(1_000),
                 download_us: capture

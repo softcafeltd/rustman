@@ -1,0 +1,199 @@
+use rustman_core::domain::protocol::Protocol;
+use rustman_testkit::grpc::shop_proto;
+#[cfg(feature = "grpc")]
+use rustman_testkit::grpc::{V1, shop};
+#[cfg(feature = "grpc")]
+use tokio::runtime::Runtime;
+
+use super::*;
+use crate::services::codegen::Lang;
+#[cfg(feature = "grpc")]
+use crate::state::tabs::make_code_editor;
+use crate::test_support::{TempDir, complete};
+use crate::test_window::TestWindow;
+
+fn scratch(name: &str) -> (AppState, TempDir) {
+    let dir = TempDir::new(name);
+    let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+    state.tabs.new_tab_for(Protocol::Grpc);
+    (state, dir)
+}
+
+fn send(state: &mut AppState, msg: Message) {
+    let task = crate::app::update::update(state, msg);
+    complete(state, task);
+}
+
+fn grpc(state: &mut AppState, msg: GrpcMsg) {
+    send(state, Message::Grpc(msg));
+}
+
+#[cfg(feature = "grpc")]
+fn body(state: &AppState) -> String {
+    state.tabs.active_tab().body_editor.content()
+}
+
+#[cfg(feature = "grpc")]
+#[test]
+fn a_call_is_picked_filled_in_sent_and_tested() {
+    let runtime = Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let (address, _) = runtime.block_on(shop(V1));
+    let (mut state, _dir) = scratch("grpc-call");
+    grpc(&mut state, GrpcMsg::Load);
+    assert!(state.tabs.active_tab().grpc.problem.is_some(), "no address");
+    state.tabs.active_tab_mut().set_url(address);
+    grpc(&mut state, GrpcMsg::Load);
+    let panel = &state.tabs.active_tab().grpc;
+    assert_eq!((panel.methods.len(), &panel.problem), (3, &None));
+    grpc(
+        &mut state,
+        GrpcMsg::MethodPicked("shop.v1.Shop/GetItem".into()),
+    );
+    assert!(body(&state).contains("\"asOf\""), "{}", body(&state));
+
+    let tab = state.tabs.active_tab_mut();
+    tab.body_editor = make_code_editor(r#"{"id": "a1"}"#, "json");
+    grpc(
+        &mut state,
+        GrpcMsg::MethodPicked("shop.v1.Shop/GetItem".into()),
+    );
+    assert_eq!(body(&state), r#"{"id": "a1"}"#, "an edited message stays");
+    let script = r#"
+        pm.test("reply", () => {
+            pm.expect(pm.response.code).to.equal(0);
+            pm.expect(pm.response.status).to.equal("OK");
+            pm.expect(pm.response.json().price.units).to.equal("5");
+        });
+    "#;
+    state.tabs.active_tab_mut().test_editor = make_code_editor(script, "js");
+    send(&mut state, Message::Request(RequestMsg::Send));
+    let tab = state.tabs.active_tab();
+    let response = tab.response.as_ref().unwrap();
+    assert_eq!(response.error, None);
+    assert_eq!((response.status, response.code()), (200, 0));
+    assert_eq!(tab.response_view.as_ref().unwrap().status, "0 OK");
+    if cfg!(feature = "js-scripts") {
+        assert_eq!(tab.test_results.len(), 1, "{:?}", tab.script_error);
+        assert!(tab.test_results.iter().all(|test| test.passed));
+    }
+    let mut window = TestWindow::new();
+    window.save(&state, "grpc_method");
+    let tab = state.tabs.active_tab_mut();
+    tab.active_request_tab = crate::message::RequestTab::Body;
+    tab.active_response_tab = crate::message::ResponseTab::Headers;
+    window.save(&state, "grpc_message");
+}
+
+#[cfg(not(feature = "grpc"))]
+#[test]
+fn a_build_without_grpc_says_so() {
+    let (mut state, _dir) = scratch("grpc-missing");
+    let tab = state.tabs.active_tab_mut();
+    tab.set_url("localhost:1".to_owned());
+    grpc(&mut state, GrpcMsg::Load);
+    let missing = Some("This build has no gRPC support.".to_owned());
+    assert_eq!(state.tabs.active_tab().grpc.problem, missing);
+    send(&mut state, Message::Request(RequestMsg::Send));
+    let response = state.tabs.active_tab().response.as_ref().unwrap();
+    assert_eq!(response.error, missing);
+}
+
+#[test]
+fn files_are_listed_once_and_drawn() {
+    let (mut state, _dir) = scratch("grpc-files");
+    grpc(&mut state, GrpcMsg::SourceSelected(GrpcSource::Files));
+    let file = shop_proto().display().to_string();
+    let folder = shop_proto().parent().unwrap().display().to_string();
+    grpc(
+        &mut state,
+        GrpcMsg::FilesPicked(vec![file.clone(), file.clone()]),
+    );
+    grpc(&mut state, GrpcMsg::ImportPathPicked(folder.clone()));
+    let options = &state.tabs.active_tab().protocol_options.grpc;
+    assert_eq!(
+        (&options.files, &options.import_paths),
+        (&vec![file], &vec![folder])
+    );
+    grpc(&mut state, GrpcMsg::MethodTyped("watch".into()));
+    let panel = &state.tabs.active_tab().grpc;
+    if cfg!(feature = "grpc") {
+        let listed: Vec<_> = panel.listed("watch").map(|m| m.path.as_str()).collect();
+        assert_eq!(listed, ["shop.v1.Shop/Watch"]);
+        assert_eq!(panel.listed("SHOP.v1.shop/watch").count(), 3);
+    }
+    let mut window = TestWindow::new();
+    window.save(&state, "grpc_files");
+
+    grpc(&mut state, GrpcMsg::ImportPathRemoved(0));
+    grpc(&mut state, GrpcMsg::FileRemoved(0));
+    grpc(&mut state, GrpcMsg::FileRemoved(7));
+    let tab = state.tabs.active_tab();
+    assert!(tab.protocol_options.grpc.files.is_empty() && tab.grpc.methods.is_empty());
+}
+
+#[test]
+fn an_answer_that_was_replaced_is_dropped() {
+    let (mut state, _dir) = scratch("grpc-stale");
+    let tab = state.tabs.active_tab_mut();
+    let tab_id = tab.id.clone();
+    let (generation, _cancel) = tab.jobs.start(JobKind::Describe);
+    let _ = tab.jobs.start(JobKind::Describe);
+    grpc(
+        &mut state,
+        GrpcMsg::Loaded {
+            tab_id,
+            generation,
+            methods: Err("old".into()),
+        },
+    );
+    assert_eq!(state.tabs.active_tab().grpc.problem, None);
+}
+
+#[test]
+fn a_call_is_written_as_grpcurl_whatever_language_was_chosen() {
+    let (mut state, _dir) = scratch("grpc-code");
+    state.chrome.code_lang = Lang::PhpCurl;
+    let tab = state.tabs.active_tab_mut();
+    tab.set_url("localhost:50051".to_owned());
+    tab.protocol_options.grpc.method = "a.B/C".into();
+    send(&mut state, Message::Request(RequestMsg::OpenCodeDialog));
+    assert!(state.curl_modal_open);
+    assert!(state.curl_modal_command.starts_with("grpcurl"));
+    TestWindow::new().save(&state, "grpc_code");
+}
+
+#[cfg(feature = "grpc")]
+#[test]
+fn a_secret_is_not_sent_to_another_host_to_ask_for_methods() {
+    let runtime = Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let (address, _) = runtime.block_on(shop(V1));
+    let (mut state, _dir) = scratch("grpc-leak");
+    state.environments = vec![crate::domain::environment::AppEnvironment {
+        id: "prod".into(),
+        name: "production".into(),
+        variables: [("token".to_owned(), "s3cret-value".to_owned())].into(),
+        secret: ["token".to_owned()].into(),
+        is_active: true,
+        allowed_hosts: "api.test".into(),
+        ..Default::default()
+    }];
+    let tab = state.tabs.active_tab_mut();
+    tab.set_url(address);
+    tab.auth_type = crate::domain::request::AuthType::Bearer;
+    tab.bearer_token = "{{token}}".into();
+    grpc(&mut state, GrpcMsg::Load);
+    let panel = &state.tabs.active_tab().grpc;
+    assert!(panel.methods.is_empty() && !panel.is_loading);
+    let problem = panel.problem.clone().unwrap();
+    assert!(
+        problem.contains("token") && !problem.contains("s3cret"),
+        "{problem}"
+    );
+
+    state.environments[0].allowed_hosts = "localhost, 127.0.0.1".into();
+    grpc(&mut state, GrpcMsg::Load);
+    let panel = &state.tabs.active_tab().grpc;
+    assert_eq!((panel.methods.len(), &panel.problem), (3, &None));
+}

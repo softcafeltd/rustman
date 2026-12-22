@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::grpc::GrpcStatus;
+
 /// What came back for a sent request, or why nothing did.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct HttpResponse {
@@ -36,6 +38,17 @@ pub struct HttpResponse {
     pub attempts: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<Timings>,
+    /// How a gRPC call ended; `status` is then only the HTTP status that
+    /// means the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<GrpcStatus>,
+}
+
+impl HttpResponse {
+    /// The status code of the protocol that was spoken.
+    pub fn code(&self) -> u16 {
+        self.grpc.as_ref().map_or(self.status, |grpc| grpc.code)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

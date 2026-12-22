@@ -56,12 +56,11 @@ pub fn view<'a>(
         .align_y(Alignment::Center)
         .padding([SPACE_MD, SPACE_LG]);
     match protocol {
-        Protocol::Http => bar = bar.push(send_or_cancel(tab, t)),
+        Protocol::Http | Protocol::Grpc => bar = bar.push(send_or_cancel(tab, t)),
         Protocol::WebSocket => bar = bar.push(ws_action(tab, t)),
         Protocol::SocketIo | Protocol::Mqtt => bar = bar.push(live_action(tab, t)),
-        Protocol::Grpc => {}
     }
-    if protocol.is_http() {
+    if protocol.answers_once() {
         bar = bar.push(actions_menu(open_menu == Some(MenuId::UrlActions), t));
     }
     // The environment chip sits a step further out than the other controls.
@@ -123,7 +122,11 @@ fn url_field<'a>(
             .collect();
     let editor = text_editor(&tab.url_editor)
         .id(URL_EDITOR_ID)
-        .placeholder("Enter a URL, or paste a cURL command")
+        .placeholder(if tab.protocol == Protocol::Grpc {
+            "localhost:50051, or grpcs://host for an encrypted connection"
+        } else {
+            "Enter a URL, or paste a cURL command"
+        })
         .on_action(|action| Message::Request(RequestMsg::UrlEdited(action)))
         .font(MONO)
         .size(TEXT_MD)

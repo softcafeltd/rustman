@@ -392,7 +392,7 @@ impl Sent {
             body: self.body.clone(),
             url: self.url.clone(),
             response: Some(ScriptResponse {
-                status: response.status,
+                status: response.code(),
                 body: response.body.clone(),
                 reason: response.status_text.clone(),
                 time_ms: response.duration_ms,

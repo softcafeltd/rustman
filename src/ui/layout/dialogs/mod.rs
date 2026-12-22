@@ -504,7 +504,7 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
             Message::Request(RequestMsg::CurlKeepVariablesToggled),
         ),
     );
-    let lang = state.chrome.code_lang;
+    let lang = crate::app::update::code_lang(state);
     let picker = pick_list(&crate::services::codegen::Lang::ALL[..], Some(lang), |l| {
         Message::Request(RequestMsg::CodeLangChanged(l))
     })
@@ -512,9 +512,10 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
     .padding([5, 10])
     .style(crate::ui::styles::pick_list)
     .width(Length::Fill);
+    if lang != crate::services::codegen::Lang::Grpcurl {
+        body = body.push(picker).push(Space::new().height(SPACE_MD));
+    }
     body = body
-        .push(picker)
-        .push(Space::new().height(SPACE_MD))
         .push(panel(t, shown))
         .push(Space::new().height(SPACE_XL))
         .push(keep);

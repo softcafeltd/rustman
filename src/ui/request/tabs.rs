@@ -4,6 +4,8 @@
 use iced::widget::{Space, container, radio, row, text};
 use iced::{Alignment, Background, Element, Length};
 
+use rustman_core::domain::protocol::Protocol;
+
 use crate::domain::request::BodyType;
 use crate::message::{AppMsg, MenuId, Message, RequestMsg, RequestTab};
 use crate::state::tabs::RequestTabState;
@@ -16,6 +18,17 @@ const TABS: [(RequestTab, &str); 8] = [
     (RequestTab::Params, "Params"),
     (RequestTab::Headers, "Headers"),
     (RequestTab::Body, "Body"),
+    (RequestTab::Auth, "Auth"),
+    (RequestTab::Scripts, "Scripts"),
+    (RequestTab::Checks, "Checks"),
+    (RequestTab::Examples, "Examples"),
+    (RequestTab::Settings, "Settings"),
+];
+
+const GRPC_TABS: [(RequestTab, &str); 8] = [
+    (RequestTab::Grpc, "Method"),
+    (RequestTab::Body, "Message"),
+    (RequestTab::Headers, "Metadata"),
     (RequestTab::Auth, "Auth"),
     (RequestTab::Scripts, "Scripts"),
     (RequestTab::Checks, "Checks"),
@@ -79,17 +92,22 @@ fn body_type_for(mode: Mode, current: &BodyType) -> BodyType {
 }
 
 pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
-    let bar = TABS.iter().fold(TabBar::new(t), |bar, (kind, label)| {
+    let tabs = if tab.protocol == Protocol::Grpc {
+        &GRPC_TABS
+    } else {
+        &TABS
+    };
+    let bar = tabs.iter().fold(TabBar::new(t), |bar, (kind, label)| {
         bar.tab(
             Tab::new(
                 label,
                 Message::Request(RequestMsg::TabSelected(kind.clone())),
             )
-            .active(&tab.active_request_tab == kind)
+            .active(tab.shown_request_tab() == kind)
             .count(count(tab, kind)),
         )
     });
-    match tab.active_request_tab {
+    match tab.shown_request_tab() {
         RequestTab::Params => bar.trailing(bulk_toggle(
             t,
             tab.params_bulk.is_some(),
@@ -157,6 +175,9 @@ pub fn body_toolbar<'a>(
     }
     if selected == Mode::Raw {
         modes = modes.push(language_menu(tab, t, open_menu == Some(MenuId::BodyType)));
+    }
+    if tab.protocol == Protocol::Grpc {
+        modes = row![];
     }
     let mut bar = row![modes, Space::new().width(Length::Fill)]
         .spacing(SPACE_MD)

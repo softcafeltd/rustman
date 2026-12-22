@@ -14,7 +14,12 @@ use super::model::{Row, RowKind};
 use rustman_core::domain::protocol::Protocol;
 
 /// The protocols besides HTTP that a new request can be made for.
-const OTHER_PROTOCOLS: [Protocol; 3] = [Protocol::WebSocket, Protocol::SocketIo, Protocol::Mqtt];
+const OTHER_PROTOCOLS: [Protocol; 4] = [
+    Protocol::WebSocket,
+    Protocol::SocketIo,
+    Protocol::Mqtt,
+    Protocol::Grpc,
+];
 
 const ROW_MENU_WIDTH: f32 = 220.0;
 const NEW_MENU_WIDTH: f32 = 320.0;

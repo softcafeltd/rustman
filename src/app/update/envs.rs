@@ -9,7 +9,6 @@ use super::examples;
 use crate::app::AppState;
 use crate::app::request_ops::send_options;
 use crate::message::{EnvMsg, Message, ResponseTab};
-use crate::services::http::ReqwestTransport;
 use crate::state::comparison::Comparison;
 use crate::state::env_tools::EnvCompare;
 use crate::state::protection::acknowledgement_needed;
@@ -116,15 +115,15 @@ fn run_compare(state: &mut AppState) -> Task<Message> {
         set_error(state, &acknowledgement_needed(&env.name));
         return Task::none();
     }
-    let client = match state.http() {
-        Ok(client) => client.clone(),
+    let transport = match state.transport() {
+        Ok(transport) => transport,
         Err(e) => {
             set_error(state, &format!("Couldn't set up the HTTP client: {e}"));
             return Task::none();
         }
     };
     let runner = Runner::new(
-        ReqwestTransport::new(client),
+        transport,
         send_options(state.timeout_for(model.timeout_ms), model.retry),
     );
     let labels = (left_env.name.clone(), right_env.name.clone());

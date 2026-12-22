@@ -510,7 +510,7 @@ fn custom_frame(state: &AppState) -> bool {
 fn panes<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     let tab = state.tabs.active_tab();
     let protocol = tab.effective_protocol();
-    if !protocol.is_http() {
+    if !protocol.answers_once() {
         let editor = match protocol {
             Protocol::WebSocket => request::websocket::view(tab),
             Protocol::SocketIo | Protocol::Mqtt => {
@@ -592,7 +592,7 @@ fn vars<'a>(state: &'a AppState, t: &'a Tokens) -> request::var_card::Vars<'a> {
 
 fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     let tab = state.tabs.active_tab();
-    let content: Element<Message> = match tab.active_request_tab {
+    let content: Element<Message> = match tab.shown_request_tab() {
         RequestTab::Params => request::params::view(tab, vars(state, t), t),
         RequestTab::Settings => request::settings::view(
             tab,
@@ -613,6 +613,7 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         RequestTab::Checks => request::checks::view(tab),
         RequestTab::Examples => request::examples::view(tab, state),
         RequestTab::WebSocket => request::websocket::view(tab),
+        RequestTab::Grpc => request::grpc::view(tab, t),
     };
     let mut pane = column![];
     if state.git.changed_upstream.contains(&tab.id) {
@@ -621,7 +622,7 @@ fn request_pane<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
     let content = motion(
         content,
         Entrance::reveal(t.canvas),
-        variant_key(&tab.active_request_tab),
+        variant_key(tab.shown_request_tab()),
     );
     pane.push(request::tabs::view(tab, t))
         .push(content)

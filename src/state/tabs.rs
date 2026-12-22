@@ -1,4 +1,6 @@
+use crate::message::RequestTab;
 use crate::message::ResponseTab;
+use crate::state::grpc::GrpcPanel;
 use crate::state::live::LivePanel;
 use crate::state::message_log::{LiveStream, MessageLog};
 use crate::state::response_view::{ResponseView, Sent};
@@ -289,6 +291,7 @@ pub struct RequestTabState {
     pub console_editor: text_editor::Content,
     pub ws: WsState,
     pub live: LivePanel,
+    pub grpc: GrpcPanel,
     pub stream: Option<LiveStream>,
     pub saved_as: Option<(String, String)>,
     pub jobs: JobManager,
@@ -608,6 +611,7 @@ impl RequestTabState {
             active_response_tab: crate::message::ResponseTab::Body,
             ws: WsState::default(),
             live: LivePanel::default(),
+            grpc: GrpcPanel::default(),
             stream: None,
             response: None,
             response_view: None,
@@ -986,6 +990,15 @@ impl RequestTabState {
         self.protocol.or_from_url(&self.url)
     }
 
+    /// The part of the request that is shown. A gRPC call has no params; the
+    /// method it calls is in their place.
+    pub fn shown_request_tab(&self) -> &RequestTab {
+        match self.active_request_tab {
+            RequestTab::Params if self.protocol == Protocol::Grpc => &RequestTab::Grpc,
+            _ => &self.active_request_tab,
+        }
+    }
+
     /// The method, or the protocol's badge when it has no methods.
     pub fn method_label(&self) -> &'static str {
         self.effective_protocol()
@@ -1083,6 +1096,7 @@ impl RequestTabState {
         self.ws = old.ws;
         self.live.wants_ack = old.live.wants_ack;
         self.live.session = old.live.session;
+        self.grpc = old.grpc;
         self.stream = old.stream;
         self.jobs = old.jobs;
         self.jobs.cancel(JobKind::Format);
@@ -1533,6 +1547,10 @@ impl TabManager {
     pub fn new_tab_for(&mut self, protocol: Protocol) {
         let mut tab = RequestTabState::new();
         tab.protocol = protocol;
+        if protocol == Protocol::Grpc {
+            tab.method = HttpMethod::Post;
+            tab.body_type = BodyType::Json;
+        }
         tab.revealed = true;
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;

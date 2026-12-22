@@ -49,6 +49,7 @@ impl HttpTransport for Fake {
                 sent: None,
                 attempts: 1,
                 timings: None,
+                grpc: None,
             })
         }
     }

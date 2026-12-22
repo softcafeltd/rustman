@@ -4,6 +4,7 @@
 use iced::widget::{Space, checkbox, column, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
+use rustman_core::domain::protocol::Protocol;
 use rustman_core::retry::{Backoff, Retry};
 
 use crate::message::{Message, RequestMsg, RetryEdit};
@@ -40,6 +41,16 @@ pub fn view<'a>(tab: &'a RequestTabState, global_ms: u64, t: &'a Tokens) -> Elem
         .align_y(Alignment::Center),
         text(hint).size(TEXT_SM).color(t.text_muted),
         Space::new().height(SPACE_MD),
+    ]
+    .push((tab.protocol != Protocol::Grpc).then(|| redirects(tab, t)))
+    .push(retry_section(tab.retry, t))
+    .spacing(SPACE_XS)
+    .padding(SPACE_LG)
+    .into()
+}
+
+fn redirects<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+    column![
         checkbox(tab.follow_redirects.unwrap_or(true))
             .label("Follow redirects")
             .on_toggle(|follow| Message::Request(RequestMsg::FollowRedirectsToggled(follow)))
@@ -50,10 +61,8 @@ pub fn view<'a>(tab: &'a RequestTabState, global_ms: u64, t: &'a Tokens) -> Elem
             .size(TEXT_SM)
             .color(t.text_muted),
         Space::new().height(SPACE_MD),
-        retry_section(tab.retry, t),
     ]
     .spacing(SPACE_XS)
-    .padding(SPACE_LG)
     .into()
 }
 

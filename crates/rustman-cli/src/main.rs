@@ -19,6 +19,7 @@ use rustman_core::run::{Runner, SendOptions};
 #[cfg(not(feature = "js-scripts"))]
 use rustman_core::script::DisabledHost as Engine;
 use rustman_core::script::{Effect, FetchHandle, ScriptError, ScriptHost, ScriptInput};
+use rustman_http::grpc::GrpcClient;
 use rustman_http::{
     ClientCert, ClientOptions, ProxyOptions, ReqwestTransport, TlsOptions, try_build_client_with,
 };
@@ -119,10 +120,11 @@ fn client_options(options: &RunOptions) -> Result<ClientOptions, String> {
 
 /// The runner every request goes through unless it has its own timeout.
 fn runner(options: &RunOptions) -> Result<(Runner<ReqwestTransport>, FetchHandle), String> {
-    let client = try_build_client_with(&client_options(options)?)?;
+    let client_options = client_options(options)?;
+    let client = try_build_client_with(&client_options)?;
     let fetch = rustman_http::TransportFetch::handle(client.clone());
     let runner = Runner::new(
-        ReqwestTransport::new(client),
+        ReqwestTransport::new(client).with_grpc(GrpcClient::new(client_options)),
         SendOptions {
             timeout: options.timeout,
             ..SendOptions::default()

@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 31 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR3). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PR4 (gRPC unary). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 32 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR4). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PR5 (gRPC streaming). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -86,7 +86,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | PR1 | Server-Sent Events stream view | DONE | none | PR0 |
 | PR2 | Socket.IO | DONE | none | PR0 |
 | PR3 | MQTT | DONE | none | PR0, G2 |
-| PR4 | gRPC unary (proto files and reflection) | NOT STARTED | PR5 | PR0, G2 |
+| PR4 | gRPC unary (proto files and reflection) | DONE | PR5 | PR0, G2 |
 | PR5 | gRPC streaming (server, client, bidi) | NOT STARTED | none | PR4 |
 
 ### Gates
@@ -161,9 +161,9 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | AGREED (2026-12-22), implemented in CP1 (`CaptureBuffer`) |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only. A Postman export of a collection with flows says they are left out | AGREED |
 | 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | AGREED |
-| 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | PROPOSED |
+| 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | AGREED |
 | 21 | Socket.IO implemented over the existing tokio-tungstenite client (Engine.IO v4 framing in `rustman-http`), no new crate | Protocol is small; avoids a dependency | AGREED |
-| 22 | `.proto` parsing with `protox` (pure Rust), no `protoc` binary needed | Build and runtime stay self-contained | PROPOSED |
+| 22 | `.proto` parsing with `protox` (pure Rust), no `protoc` binary needed | Build and runtime stay self-contained | AGREED |
 
 ---
 
@@ -806,18 +806,18 @@ Exit criteria:
 
 ## Phase PR4: gRPC unary
 
-Status: NOT STARTED · Blocks: PR5 · Depends on: PR0, G2 · Est: 6 days
+Status: DONE · Blocks: PR5 · Depends on: PR0, G2 · Est: 6 days
 
-- [ ] PR4.1 Feature `grpc` (decision 20): `tonic` (transport, tls via rustls), `prost-reflect`, `protox` (decision 22).
-- [ ] PR4.2 Descriptor sources per request: proto files plus import paths (stored as paths, read at send) or server reflection (`grpc.reflection.v1` with `v1alpha` fallback); descriptor cache per tab.
-- [ ] PR4.3 Method picker (service/method); request body as JSON with a generated template from the input message; metadata rows; deadline; TLS options from settings; `{{variables}}` in body and metadata.
-- [ ] PR4.4 Response: JSON of the reply, status code and message, headers and trailers; errors decoded (`grpc-status-details-bin` when present).
-- [ ] PR4.5 Scripts: pre-request and tests run with `pm.response.json()` on the reply.
-- [ ] PR4.6 Export `grpcurl` command in codegen.
+- [x] PR4.1 Feature `grpc` (decision 20): `tonic` (transport, tls via rustls), `prost-reflect`, `protox` (decision 22).
+- [x] PR4.2 Descriptor sources per request: proto files plus import paths (stored as paths, read at send) or server reflection (`grpc.reflection.v1` with `v1alpha` fallback); descriptor cache per client, which the whole app shares, so tabs of one server read it once. **Load methods** reads it again, and changed files are noticed. Files with `edition` syntax are refused.
+- [x] PR4.3 Method picker (service/method); request body as JSON with a generated template from the input message; metadata rows; deadline; TLS options from settings; `{{variables}}` in body and metadata. Proxies are not used. **Load methods** keeps an environment's secret from hosts outside its list.
+- [x] PR4.4 Response: JSON of the reply, status code and message, headers and trailers; errors decoded (`grpc-status-details-bin` when present).
+- [x] PR4.5 Scripts: pre-request and tests run with `pm.response.json()` on the reply.
+- [x] PR4.6 Export `grpcurl` command in codegen.
 
 Exit criteria:
-- [ ] Integration tests against an in-test tonic server: unary via proto file and via reflection; deadline exceeded maps to `DEADLINE_EXCEEDED`.
-- [ ] `--no-default-features` builds without gRPC and shows "this build has no gRPC support".
+- [x] Integration tests against an in-test server (raw HTTP/2 on `hyper`, so the bytes are checked too, not `tonic`): unary via proto file and via reflection; deadline exceeded maps to `DEADLINE_EXCEEDED`.
+- [x] `--no-default-features` builds without gRPC and shows "this build has no gRPC support".
 
 ## Phase PR5: gRPC streaming
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | PR3 | this commit | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |
+| 2026-12-22 | PR4 | this commit | gRPC unary calls through the normal transport, so runs, flows, load tests and the CLI send them too. `rustman_http::grpc::client::open` is what PR5 streams with. |
+| 2026-12-22 | PR3 | `2c15b4d` | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |
 | 2026-12-22 | PR2 | `b35907a` | Socket.IO sessions; `protocol_options` and the live session view are what PR3 builds on. |
 | 2026-12-22 | PR1 | `4425bfc` | Event streams with a live log that PR2, PR3 and PR5 reuse. |
 | 2026-12-22 | PR0 | `fa00a35` | Requests store their protocol; new fixture only, no existing one changed. |

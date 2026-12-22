@@ -11,6 +11,7 @@ use rustman_core::secrets::CREDENTIAL_HEADERS;
 
 use crate::error::SendError;
 use crate::events::{self, EventSink};
+use crate::grpc::GrpcClient;
 use crate::request::Built;
 use crate::{digest, redirect, request, response, sigv4, timing};
 
@@ -20,6 +21,7 @@ use crate::{digest, redirect, request, response, sigv4, timing};
 pub struct ReqwestTransport {
     client: Client,
     events: Option<EventSink>,
+    grpc: Option<GrpcClient>,
 }
 
 impl ReqwestTransport {
@@ -27,6 +29,7 @@ impl ReqwestTransport {
         Self {
             client,
             events: None,
+            grpc: None,
         }
     }
 
@@ -38,6 +41,30 @@ impl ReqwestTransport {
         Self {
             events: Some(sink),
             ..self
+        }
+    }
+
+    /// Lets gRPC requests be sent too, through `client`.
+    #[must_use]
+    pub fn with_grpc(self, client: GrpcClient) -> Self {
+        Self {
+            grpc: Some(client),
+            ..self
+        }
+    }
+
+    async fn once(
+        &self,
+        request: ResolvedRequest<'_>,
+        options: &SendOptions,
+        sent: &mut Option<SentRequest>,
+    ) -> Result<Response, SendError> {
+        if request.grpc.is_none() {
+            return exchange(self, request, options, sent).await;
+        }
+        match &self.grpc {
+            Some(grpc) => grpc.call(&request, options, sent).await,
+            None => Err(SendError::Grpc("gRPC can't be used here.".to_owned())),
         }
     }
 }
@@ -74,7 +101,7 @@ impl ReqwestTransport {
         options: &SendOptions,
     ) -> Result<Response, TransportError> {
         let mut sent = None;
-        match exchange(self, request, options, &mut sent).await {
+        match self.once(request, options, &mut sent).await {
             Ok(mut response) => {
                 response.sent = sent;
                 Ok(response)
@@ -100,7 +127,7 @@ async fn exchange(
     options: &SendOptions,
     sent: &mut Option<SentRequest>,
 ) -> Result<Response, SendError> {
-    let ReqwestTransport { client, events } = transport;
+    let ReqwestTransport { client, events, .. } = transport;
     let deadline = Instant::now() + options.timeout;
     let body_summary = request.body.sent_summary(SENT_BODY_PREVIEW);
     let api_key_header = match &request.auth {
@@ -226,23 +253,24 @@ fn sum(total: Option<Duration>, more: Option<Duration>) -> Option<Duration> {
     }
 }
 
-fn micros(duration: Duration) -> u64 {
+pub(crate) fn micros(duration: Duration) -> u64 {
     u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
 /// Bytes of a text body the Request tab shows.
-const SENT_BODY_PREVIEW: usize = 64 * 1024;
+pub(crate) const SENT_BODY_PREVIEW: usize = 64 * 1024;
+
+pub(crate) fn is_credential(header: &str, api_key_header: Option<&str>) -> bool {
+    CREDENTIAL_HEADERS
+        .iter()
+        .chain(["X-Amz-Security-Token"].iter())
+        .chain(api_key_header.iter())
+        .any(|secret| secret.eq_ignore_ascii_case(header))
+}
 
 /// `request` as it is about to go out. Credential headers, and the API key
 /// header the auth added, are marked secret.
 fn snapshot(request: &Request, body: &str, api_key_header: Option<&str>) -> SentRequest {
-    let is_secret = |name: &str| {
-        CREDENTIAL_HEADERS
-            .iter()
-            .chain(["X-Amz-Security-Token"].iter())
-            .chain(api_key_header.iter())
-            .any(|secret| secret.eq_ignore_ascii_case(name))
-    };
     SentRequest {
         method: request.method().as_str().to_owned(),
         url: request.url().to_string(),
@@ -252,7 +280,7 @@ fn snapshot(request: &Request, body: &str, api_key_header: Option<&str>) -> Sent
             .map(|(name, value)| SentHeader {
                 name: name.as_str().to_owned(),
                 value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
-                secret: is_secret(name.as_str()),
+                secret: is_credential(name.as_str(), api_key_header),
             })
             .collect(),
         body: if request.body().is_some() {

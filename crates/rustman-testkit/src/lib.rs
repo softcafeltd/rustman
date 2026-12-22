@@ -10,6 +10,10 @@ use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
 use rustman_core::domain::history::HistoryEntry;
 use rustman_core::domain::model::{AuthSettings, AwsSigV4Auth, DigestAuth};
+#[cfg(feature = "grpc")]
+pub mod grpc;
+
+use rustman_core::domain::grpc::{GrpcOptions, GrpcSource};
 use rustman_core::domain::mqtt::{
     MqttMessage, MqttOptions, MqttSubscription, MqttVersion, PayloadFormat, Qos,
 };
@@ -564,6 +568,14 @@ pub fn protocol_requests() -> Vec<SavedRequest> {
         }
         if protocol == Protocol::Mqtt {
             request.protocol_options.mqtt = mqtt_options();
+        }
+        if protocol == Protocol::Grpc {
+            request.protocol_options.grpc = GrpcOptions {
+                source: GrpcSource::Files,
+                files: vec!["{{protos}}/orders.proto".into()],
+                import_paths: vec!["{{protos}}/shared".into()],
+                method: "orders.v1.Orders/Get".into(),
+            };
         }
         request
     })

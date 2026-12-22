@@ -25,9 +25,11 @@ pub enum Lang {
     JavaHttpClient,
     CSharpHttpClient,
     PhpCurl,
+    Grpcurl,
 }
 
 impl Lang {
+    /// What an HTTP request can be written as.
     pub const ALL: [Lang; 9] = [
         Lang::Curl,
         Lang::JavaScriptFetch,
@@ -51,6 +53,7 @@ impl Lang {
             Self::JavaHttpClient => "Java (HttpClient)",
             Self::CSharpHttpClient => "C# (HttpClient)",
             Self::PhpCurl => "PHP (cURL)",
+            Self::Grpcurl => "grpcurl",
         }
     }
 
@@ -60,7 +63,7 @@ impl Lang {
 
     pub fn syntax(self) -> &'static str {
         match self {
-            Self::Curl => "sh",
+            Self::Curl | Self::Grpcurl => "sh",
             Self::JavaScriptFetch | Self::JavaScriptAxios => "js",
             Self::PythonRequests => "py",
             Self::GoNetHttp => "go",
@@ -88,12 +91,14 @@ pub fn generate(
     request: &ResolvedRequest<'_>,
     options: Options,
 ) -> Result<String, String> {
-    if lang == Lang::Curl {
-        return crate::curl::export(request);
+    match lang {
+        Lang::Curl => return crate::curl::export(request),
+        Lang::Grpcurl => return crate::grpcurl::export(request, options),
+        _ => {}
     }
     let plan = Plan::build(request, options)?;
     Ok(match lang {
-        Lang::Curl => unreachable!("handled above"),
+        Lang::Curl | Lang::Grpcurl => unreachable!("handled above"),
         Lang::JavaScriptFetch => javascript::fetch(&plan),
         Lang::JavaScriptAxios => javascript::axios(&plan),
         Lang::PythonRequests => python::requests(&plan),

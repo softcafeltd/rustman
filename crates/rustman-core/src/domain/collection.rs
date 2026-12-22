@@ -137,6 +137,16 @@ pub struct SavedRequest {
 }
 
 impl SavedRequest {
+    /// Makes this new request one for `protocol`. A gRPC call is always a
+    /// POST with a message, typed as JSON.
+    pub fn set_protocol(&mut self, protocol: Protocol) {
+        self.protocol = protocol;
+        if protocol == Protocol::Grpc {
+            self.method = HttpMethod::Post;
+            self.body_type = BodyType::Json;
+        }
+    }
+
     pub fn effective_protocol(&self) -> Protocol {
         self.protocol.or_from_url(&self.url)
     }

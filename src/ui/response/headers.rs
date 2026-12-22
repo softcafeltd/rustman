@@ -1,12 +1,15 @@
 use iced::{
     Background, Border, Element, Length,
-    widget::{column, container, row, text},
+    widget::{Column, column, container, row, text},
 };
 
 use crate::{
     message::Message,
     state::tabs::RequestTabState,
-    ui::{theme::Palette, widgets::kv_table},
+    ui::{
+        theme::{Palette, SPACE_MD, SPACE_XS, TEXT_MD, UI_FONT_MEDIUM},
+        widgets::kv_table,
+    },
 };
 
 pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
@@ -17,12 +20,30 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
     let mut entries: Vec<_> = resp.headers.iter().collect();
     entries.sort_by_key(|(k, _)| k.as_str());
 
-    if entries.is_empty() {
+    let trailers = resp.grpc.as_ref().map_or(&[][..], |grpc| &grpc.trailers);
+    if entries.is_empty() && trailers.is_empty() {
         return kv_table::empty_state("No response headers.");
     }
 
+    let mut all = table(entries.into_iter());
+    if !trailers.is_empty() {
+        let heading = text("Trailers")
+            .size(TEXT_MD)
+            .font(UI_FONT_MEDIUM)
+            .color(Palette::text());
+        all = all
+            .push(container(heading).padding([SPACE_MD, SPACE_XS]))
+            .push(table(trailers.iter().map(|(name, value)| (name, value))));
+    }
+    crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), all)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn table<'a>(rows: impl Iterator<Item = (&'a String, &'a String)>) -> Column<'a, Message> {
     let mut col = column![].spacing(0);
-    for (i, (k, v)) in entries.into_iter().enumerate() {
+    for (i, (k, v)) in rows.enumerate() {
         let bg = if i % 2 == 0 {
             Some(Background::Color(Palette::row_odd()))
         } else {
@@ -79,8 +100,5 @@ pub fn view(tab: &RequestTabState) -> Element<'_, Message> {
             .padding(iced::padding::right(12).left(2).top(4).bottom(4));
     }
 
-    crate::ui::components::scroll::vertical(crate::ui::theme::Palette::tokens(), col)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    col
 }

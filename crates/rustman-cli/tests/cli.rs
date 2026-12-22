@@ -1898,3 +1898,36 @@ fn the_golden_flow_runs() {
         assert_eq!(found.count(), count, "{label}: {printed}");
     }
 }
+
+#[cfg(feature = "grpc")]
+#[test]
+fn a_grpc_call_runs_like_any_other_request() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (address, _) = runtime.block_on(rustman_testkit::grpc::shop(rustman_testkit::grpc::V1));
+    let dir = TempDir::new("cli-grpc");
+    let (collection, _) = collection();
+    let call = |name: &str, id: &str| {
+        let mut request = SavedRequest::new_in(collection.id.clone(), name.into());
+        request.set_protocol(rustman_core::domain::protocol::Protocol::Grpc);
+        request.url.clone_from(&address);
+        request.protocol_options.grpc.method = "shop.v1.Shop/GetItem".into();
+        request.body = format!(r#"{{"id": "{id}"}}"#);
+        request
+    };
+    let requests = vec![call("Found", "a1"), call("Refused", "")];
+    let file = ImportedCollection {
+        collection: collection.clone(),
+        requests,
+        groups: Vec::new(),
+        flows: Vec::new(),
+    };
+    let path = dir.path().join("grpc.json");
+    std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
+
+    let output = cli(&["run", &path.to_string_lossy()]);
+    let printed = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{printed}{}", stderr(&output));
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(lines[0].starts_with("200 "), "{printed}");
+    assert!(lines[1].starts_with("400 "), "{printed}");
+}

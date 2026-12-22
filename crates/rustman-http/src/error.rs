@@ -39,6 +39,11 @@ pub(crate) enum SendError {
         "Refused a redirect from HTTPS to plain HTTP, which would expose the request's headers, auth or body"
     )]
     InsecureRedirect,
+    #[error("{0}")]
+    Grpc(String),
+    #[error("Connection failed: {0}")]
+    #[cfg_attr(not(feature = "grpc"), expect(dead_code, reason = "gRPC only"))]
+    GrpcConnection(String),
 }
 
 impl SendError {
@@ -47,7 +52,7 @@ impl SendError {
     pub(crate) fn is_retryable(&self) -> bool {
         matches!(
             self,
-            Self::Transport(_) | Self::TimedOut | Self::ReadBody(_)
+            Self::Transport(_) | Self::TimedOut | Self::ReadBody(_) | Self::GrpcConnection(_)
         )
     }
 }

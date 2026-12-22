@@ -240,7 +240,7 @@ impl<'a> Probe<'a> {
     fn lookup(&self, subject: &Subject) -> Found {
         let response = self.response;
         match subject {
-            Subject::Status => Found::Value(response.status.to_string()),
+            Subject::Status => Found::Value(response.code().to_string()),
             Subject::Time => Found::Value(response.duration_ms.to_string()),
             Subject::Size => Found::Value(response.body_size.to_string()),
             Subject::Body => Found::Value(response.body.clone()),

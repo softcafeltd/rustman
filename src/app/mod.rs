@@ -1,3 +1,5 @@
+use rustman_http::ReqwestTransport;
+use rustman_http::grpc::GrpcClient;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -96,6 +98,7 @@ pub struct AppState {
     /// The recorded responses runs compare with, by request and environment id.
     pub baselines: HashMap<(String, String), rustman_core::baseline::StoredBaseline>,
     pub http_client: OnceCell<reqwest::Client>,
+    pub grpc_client: OnceCell<GrpcClient>,
     /// The storage thread; `None` when the database couldn't be opened.
     pub store: Option<store::Store>,
     /// Keeps other Rustman processes from writing `data_dir` while this one
@@ -447,6 +450,22 @@ impl AppState {
     /// negotiated under the old TLS settings must not be reused.
     pub(crate) fn invalidate_http_client(&mut self) {
         self.http_client = OnceCell::new();
+        self.grpc_client = OnceCell::new();
+    }
+
+    /// What gRPC calls go through, built from the same settings as
+    /// [`Self::http`] and kept as long.
+    pub(crate) fn grpc(&self) -> Result<GrpcClient, String> {
+        if let Some(client) = self.grpc_client.get() {
+            return Ok(client.clone());
+        }
+        let client = GrpcClient::new(self.network.client_options(self.tls_options)?);
+        Ok(self.grpc_client.get_or_init(|| client).clone())
+    }
+
+    /// Sends a request of any protocol that answers once.
+    pub(crate) fn transport(&self) -> Result<ReqwestTransport, String> {
+        Ok(ReqwestTransport::new(self.http()?.clone()).with_grpc(self.grpc()?))
     }
 
     /// Whether a code editor that's *currently on screen* has keyboard

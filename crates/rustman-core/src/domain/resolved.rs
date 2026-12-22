@@ -3,8 +3,11 @@
 
 use super::collection::SavedRequest;
 use super::environment::AppEnvironment;
+use super::grpc::GrpcOptions;
 use super::headers::Headers;
 use super::model::{Auth, Body, Request};
+use super::protocol::Protocol;
+use super::protocol_options::ProtocolOptions;
 use super::request::{
     ApiKeyLocation, FormField, FormFieldType, HttpMethod, KeyValue, graphql_body,
 };
@@ -27,6 +30,9 @@ pub struct ResolvedRequest<'a> {
     pub body: ResolvedBody<'a>,
     /// Whether a redirect response is followed rather than returned.
     pub follow_redirects: bool,
+    /// The method to call, for a gRPC request: `body` is then its message and
+    /// `headers` its metadata.
+    pub grpc: Option<GrpcOptions>,
 }
 
 /// The body that is sent, variables expanded.
@@ -82,6 +88,7 @@ impl Request {
             auth: self.auth.effective(),
             body: self.body.effective(),
             follow_redirects: self.follow_redirects.unwrap_or(true),
+            grpc: grpc_of(self.protocol, &self.protocol_options),
         }
         .resolve(env)
     }
@@ -99,6 +106,7 @@ impl Request {
             auth: self.auth.effective(),
             body: self.body.effective(),
             follow_redirects: true,
+            grpc: grpc_of(self.protocol, &self.protocol_options),
         }
         .unresolved(env)
     }
@@ -116,9 +124,14 @@ impl SavedRequest {
             auth: self.effective_auth(),
             body: self.effective_body(),
             follow_redirects: self.follow_redirects.unwrap_or(true),
+            grpc: grpc_of(self.protocol, &self.protocol_options),
         }
         .resolve(env)
     }
+}
+
+fn grpc_of(protocol: Protocol, options: &ProtocolOptions) -> Option<&GrpcOptions> {
+    (protocol == Protocol::Grpc).then_some(&options.grpc)
 }
 
 /// What resolving needs from a request, borrowed from either model.
@@ -131,6 +144,7 @@ struct Sendable<'a> {
     auth: Auth<&'a str>,
     body: Body<'a>,
     follow_redirects: bool,
+    grpc: Option<&'a GrpcOptions>,
 }
 
 impl<'a> Sendable<'a> {
@@ -156,6 +170,10 @@ impl<'a> Sendable<'a> {
         {
             scan(&row.key);
             scan(&row.value);
+        }
+        if let Some(grpc) = self.grpc {
+            let texts = grpc.files.iter().chain(&grpc.import_paths);
+            texts.chain([&grpc.method]).for_each(|text| scan(text));
         }
         self.auth.map(&mut scan);
         match self.body {
@@ -195,7 +213,11 @@ impl<'a> Sendable<'a> {
             .filter(|v| v.enabled && !v.key.is_empty() && !v.value.is_empty())
             .map(|v| (v.key.clone(), sub(&v.value)))
             .collect();
-        let mut url = apply_path_variables(&resolve_url(self.url, env), &path_values);
+        let mut url = if self.grpc.is_some() {
+            sub(self.url).trim().to_owned()
+        } else {
+            apply_path_variables(&resolve_url(self.url, env), &path_values)
+        };
         // The query is sent from the params; a URL that still carries one
         // would send every value twice, which servers read as an array.
         if carries_query {
@@ -222,7 +244,8 @@ impl<'a> Sendable<'a> {
             ),
             Body::None | Body::Form(_) | Body::UrlEncoded(_) => None,
         };
-        if let Some(content_type) = implied_type
+        if self.grpc.is_none()
+            && let Some(content_type) = implied_type
             && !headers.contains("content-type")
         {
             headers.push("Content-Type", content_type);
@@ -236,6 +259,9 @@ impl<'a> Sendable<'a> {
             auth,
             body: resolve_body(self.body, env),
             follow_redirects: self.follow_redirects,
+            grpc: self
+                .grpc
+                .map(|grpc| grpc.map_text(|text| substitute(text, env))),
         }
     }
 }

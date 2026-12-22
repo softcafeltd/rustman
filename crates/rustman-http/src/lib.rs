@@ -5,11 +5,14 @@
 mod auth;
 mod capture;
 mod client;
+#[cfg(any(feature = "mqtt", feature = "grpc"))]
+mod connect;
 mod cookies;
 mod digest;
 mod error;
 mod events;
 mod fetch;
+pub mod grpc;
 pub mod mqtt;
 mod redirect;
 mod request;
@@ -17,7 +20,7 @@ mod response;
 mod sigv4;
 pub mod socketio;
 mod timing;
-#[cfg(feature = "mqtt")]
+#[cfg(any(feature = "mqtt", feature = "grpc"))]
 mod tls;
 mod transport;
 pub mod websocket;

@@ -1,18 +1,14 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use rustls::pki_types::ServerName;
 use rustman_core::domain::mqtt::{MqttMessage, MqttOptions, MqttVersion, Qos};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
-use tokio_rustls::TlsConnector;
 
 use super::{MqttCommand, MqttEvent, MqttHandle, check_filter, check_topic, v3, v5};
 use crate::client::ClientOptions;
-use crate::tls;
+use crate::connect::{self, Schemes, Stream};
 
 const EVENT_BUFFER: usize = 256;
 const COMMAND_BUFFER: usize = 64;
@@ -83,68 +79,20 @@ impl TryFrom<&MqttMessage> for Will {
     }
 }
 
-pub(super) trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
-impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
-
-#[derive(Debug, PartialEq, Eq)]
-struct Address {
-    host: String,
-    port: u16,
-    is_encrypted: bool,
-}
-
-fn address(typed: &str) -> Result<Address, String> {
-    let typed = typed.trim();
-    let whole = if typed.contains("://") {
-        typed.to_owned()
-    } else {
-        format!("mqtt://{typed}")
-    };
-    let url = reqwest::Url::parse(&whole).map_err(|e| format!("Invalid address {typed}: {e}"))?;
-    let is_encrypted = match url.scheme() {
-        "mqtt" | "tcp" => false,
-        "mqtts" | "ssl" | "tls" => true,
-        other => {
-            return Err(format!(
-                "MQTT can't use {other}:// addresses. Use mqtt:// or mqtts://."
-            ));
-        }
-    };
-    let host = url
-        .host_str()
-        .filter(|host| !host.is_empty())
-        .ok_or_else(|| format!("{typed} names no host"))?;
-    Ok(Address {
-        host: host.trim_matches(['[', ']']).to_owned(),
-        port: url.port().unwrap_or(if is_encrypted { 8883 } else { 1883 }),
-        is_encrypted,
-    })
-}
-
-async fn open(address: &Address, client: &ClientOptions) -> Result<Box<dyn Stream>, String> {
-    let tcp = TcpStream::connect((address.host.as_str(), address.port))
-        .await
-        .map_err(|e| format!("Can't reach {}:{}: {e}", address.host, address.port))?;
-    let _ = tcp.set_nodelay(true);
-    if !address.is_encrypted {
-        return Ok(Box::new(tcp));
-    }
-    let name = ServerName::try_from(address.host.clone())
-        .map_err(|e| format!("Invalid host {}: {e}", address.host))?;
-    let config = tls::client_config(client)?;
-    let stream = TlsConnector::from(Arc::new(config))
-        .connect(name, tcp)
-        .await
-        .map_err(|e| format!("TLS with {} failed: {e}", address.host))?;
-    Ok(Box::new(stream))
-}
+const SCHEMES: Schemes = Schemes {
+    name: "MQTT",
+    plain: &["mqtt", "tcp"],
+    encrypted: &["mqtts", "ssl", "tls"],
+    plain_port: 1883,
+    encrypted_port: 8883,
+};
 
 pub(super) async fn connect(
     typed: &str,
     mut options: MqttOptions,
     client: &ClientOptions,
 ) -> Result<(MqttHandle, mpsc::Receiver<MqttEvent>), String> {
-    let address = address(typed)?;
+    let address = SCHEMES.read(typed)?;
     let will = options.will.as_ref().map(Will::try_from).transpose()?;
     options.subscriptions.retain(|s| s.enabled);
     for subscription in &options.subscriptions {
@@ -166,7 +114,7 @@ pub(super) async fn connect(
     };
     dialect.connect(&options, will, &mut link.out)?;
     let (stream, keep_alive) = timeout(HANDSHAKE_PATIENCE, async {
-        let mut stream = open(&address, client).await?;
+        let mut stream = connect::open(&address, client, &[]).await?;
         loop {
             link.flush(&mut stream).await?;
             if let Some(incoming) = dialect.read(&mut link.input, &mut link.out)? {
@@ -286,20 +234,6 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn addresses_name_a_host_a_port_and_whether_it_is_encrypted() {
-        let read = |typed: &str| {
-            address(typed).map(|address| (address.host, address.port, address.is_encrypted))
-        };
-        assert_eq!(read("localhost"), Ok(("localhost".into(), 1883, false)));
-        assert_eq!(read("mqtts://h/"), Ok(("h".into(), 8883, true)));
-        assert_eq!(read("mqtt://[::1]:99"), Ok(("::1".into(), 99, false)));
-        assert_eq!(read(" ssl://h:1 "), Ok(("h".into(), 1, true)));
-        for bad in ["", "ws://h", "mqtt://", "mqtt://h:99999"] {
-            assert!(read(bad).is_err(), "{bad}");
-        }
-    }
 
     /// A broker's bytes can be anything; a parser that panics would take the
     /// app down.

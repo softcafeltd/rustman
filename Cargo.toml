@@ -183,13 +183,14 @@ calamine = "0.39"
 rustman-js = { workspace = true, optional = true }
 
 [features]
-default = ["js-scripts", "mqtt"]
+default = ["js-scripts", "mqtt", "grpc"]
 js-scripts = ["dep:rustman-js"]
 mqtt = ["rustman-http/mqtt"]
+grpc = ["rustman-http/grpc"]
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
-rustman-testkit.workspace = true
+rustman-testkit = { workspace = true, features = ["grpc"] }
 # Tests drive the app's tasks to completion.
 iced_runtime = "0.14"
 

@@ -8,6 +8,7 @@ use std::string::FromUtf8Error;
 use std::time::{Duration, Instant};
 
 use crate::domain::environment::AppEnvironment;
+use crate::domain::grpc::GrpcStatus;
 use crate::domain::headers::Headers;
 use crate::domain::model::Request;
 use crate::domain::resolved::ResolvedRequest;
@@ -59,6 +60,7 @@ pub struct Response {
     /// Times the request was sent, retries included.
     pub attempts: u32,
     pub timings: Option<Timings>,
+    pub grpc: Option<GrpcStatus>,
 }
 
 /// Body bytes read, as sent and once decoded. A truncated body counts only
@@ -229,7 +231,7 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         mut env: Option<&mut AppEnvironment>,
     ) -> Run {
         let protocol = request.protocol.or_from_url(&request.url);
-        if !protocol.is_http() {
+        if !protocol.answers_once() {
             return Run {
                 request,
                 pre_request: ScriptsOutcome::default(),
@@ -318,6 +320,7 @@ impl From<Execution> for HttpResponse {
             sent: response.sent,
             attempts: response.attempts,
             timings: response.timings,
+            grpc: response.grpc,
             ..Self::default()
         };
         match decode_text(response.body, response.truncated) {
@@ -440,6 +443,7 @@ mod tests {
             sent: None,
             attempts: 1,
             timings: None,
+            grpc: None,
         }
     }
 

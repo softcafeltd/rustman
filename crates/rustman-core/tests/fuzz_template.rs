@@ -430,6 +430,7 @@ fn params_go_before_the_fragment() {
         "https://x.io/a?q=1#top"
     );
     let sent = ResolvedRequest {
+        grpc: None,
         follow_redirects: true,
         method: HttpMethod::Get,
         url: "https://x.io/a#top".into(),

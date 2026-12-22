@@ -23,6 +23,12 @@ impl Protocol {
         *self == Self::Http
     }
 
+    /// Whether a request is sent and answered as one exchange, so that it can
+    /// be part of a run. The others stay connected until they are closed.
+    pub fn answers_once(self) -> bool {
+        matches!(self, Self::Http | Self::Grpc)
+    }
+
     /// A request that names no protocol of its own is a WebSocket one when
     /// its URL says so.
     #[must_use]
