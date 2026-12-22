@@ -8,6 +8,7 @@ ignore = [
     { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.39.4 is only used by the wayland-scanner build script on bundled protocol XML, never on user input" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained but only reads fonts bundled with the app for label width prediction" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is flagged unmaintained; used for local timestamps only, no maintained drop-in is needed yet" },
+    { id = "RUSTSEC-2026-0706", reason = "git2 0.21 is unsound only in DiffBinaryFile::data(), which is never called; the fixed 0.22 brings libgit2 2.0" },
 ]
 
 [licenses]
