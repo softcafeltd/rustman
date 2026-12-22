@@ -573,6 +573,7 @@ fn deep_folder(state: &mut AppState) -> String {
         headers: Vec::new(),
         body: "{}".into(),
         saved_at: 0,
+        mock: Default::default(),
     });
     let request = request.clone();
     storage::create_request(&state.db(), &request).unwrap();

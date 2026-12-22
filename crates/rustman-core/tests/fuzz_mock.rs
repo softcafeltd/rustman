@@ -3,6 +3,7 @@
 //! `RUSTMAN_FUZZ_CASES` scales the case count.
 
 use rustman_core::domain::collection::SavedRequest;
+use rustman_core::example::SavedExample;
 use rustman_core::mock::{Incoming, MockEngine, MockOptions, RouteTable, Routed};
 
 struct Rng(u64);
@@ -50,6 +51,29 @@ fn any_url_and_any_path_are_matched_without_panicking() {
             ..Incoming::default()
         };
         let _ = MockEngine::new(&[request], options).answer(&call, 7);
+    }
+}
+
+#[test]
+fn any_template_and_any_call_render_without_panicking() {
+    const PIECES: &[&str] = &[
+        "{{", "}}", "{", "}", "\"", "\\", "request.", "path.", "query.", "body", "body.", "$.",
+        "[0]", "[", "header.", "$guid", "a", "é", ":", ",", " ", "[?(@.a)]", "..", "*",
+    ];
+    let mut rng = Rng(0x7E3A_91C4_22D0_F00D);
+    for _ in 0..cases() {
+        let mut request = SavedRequest::new_in("c".into(), "r".into());
+        request.url = "{{base}}/{{a}}".into();
+        let body = rng.text(PIECES, 14);
+        let example = SavedExample::from_parts("e", 200, "", &[], &body, 0).unwrap();
+        request.examples = vec![example];
+        let call = Incoming {
+            method: "GET".into(),
+            path: "/a".into(),
+            body: rng.text(PIECES, 10).into_bytes(),
+            ..Incoming::default()
+        };
+        let _ = MockEngine::new(&[request], MockOptions::default()).answer(&call, 0);
     }
 }
 

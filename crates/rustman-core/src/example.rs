@@ -27,6 +27,33 @@ pub struct SavedExample {
     pub headers: Vec<(String, String)>,
     pub body: String,
     pub saved_at: i64,
+    #[serde(default, skip_serializing_if = "ExampleMock::is_default")]
+    pub mock: ExampleMock,
+}
+
+/// How a mock uses an example.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExampleMock {
+    /// Answers only calls whose body matches, before the examples without a
+    /// condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<BodyMatch>,
+    /// Sent instead of the example's own status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
+}
+
+impl ExampleMock {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A JSON body whose first value at the `JSONPath` in `path` reads as `equals`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BodyMatch {
+    pub path: String,
+    pub equals: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -91,6 +118,7 @@ impl SavedExample {
                 .collect(),
             body: scrub_body(body),
             saved_at,
+            mock: ExampleMock::default(),
         })
     }
 

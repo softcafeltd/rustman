@@ -3,6 +3,7 @@
 
 mod respond;
 mod routes;
+mod template;
 
 use std::collections::BTreeMap;
 use std::time::Duration;

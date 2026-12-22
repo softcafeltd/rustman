@@ -461,6 +461,7 @@ pub fn request_variants() -> Vec<SavedRequest> {
         headers: vec![("Content-Type".into(), "application/json".into())],
         body: "{\"id\":7}".into(),
         saved_at: 1_785_000_000_000,
+        mock: Default::default(),
     }];
 
     let mut inherit = blank_request("req-inherit", "Read profile");

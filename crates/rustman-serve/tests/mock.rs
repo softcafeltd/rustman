@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::domain::request::HttpMethod;
-use rustman_core::example::SavedExample;
+use rustman_core::example::{ExampleMock, SavedExample};
 use rustman_core::mock::{Latency, MockEngine, MockOptions};
 use rustman_serve::{MAX_BODY, MockServer, ServeEvent};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -22,6 +22,7 @@ fn example(name: &str, status: u16, body: &str) -> SavedExample {
         headers: vec![("X-From".into(), name.into())],
         body: body.into(),
         saved_at: 0,
+        mock: ExampleMock::default(),
     }
 }
 

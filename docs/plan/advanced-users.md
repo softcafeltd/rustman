@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 17 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: MK2 (dynamic responses). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 18 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1, MK2, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: MK3 (mocks panel and `rustman-cli mock`). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -48,7 +48,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | MK1 | `rustman-serve` crate and mock engine | DONE | MK2-MK4, CP1 | G1, G2 |
-| MK2 | Dynamic responses: templates and request echo | NOT STARTED | none | MK1 |
+| MK2 | Dynamic responses: templates and request echo | DONE | none | MK1 |
 | MK3 | Mocks panel in the app, `rustman-cli mock` | NOT STARTED | none | MK1 |
 | MK4 | Mock from OpenAPI schemas | NOT STARTED | none | MK1, TA3 |
 
@@ -524,14 +524,20 @@ Exit criteria:
 
 ## Phase MK2: Dynamic responses
 
-Status: NOT STARTED · Blocks: none · Depends on: MK1 · Est: 2 days
+Status: DONE · Blocks: none · Depends on: MK1 · Est: 2 days
 
-- [ ] MK2.1 Example bodies and headers are templates: `{{$guid}}` and other dynamic variables (`crates/rustman-core/src/dynamic.rs`), `{{request.path.<name>}}`, `{{request.query.<name>}}`, `{{request.header.<name>}}`, `{{request.body.<jsonpath>}}`.
-- [ ] MK2.2 Example field `mock_match`: optional body JSONPath equals value, so different bodies pick different examples.
-- [ ] MK2.3 Optional status override per example; template errors return 500 with the reason.
+- [x] MK2.1 Example bodies and headers are templates: `{{$guid}}` and other dynamic variables (`crates/rustman-core/src/dynamic.rs`), `{{request.path.<name>}}`, `{{request.query.<name>}}`, `{{request.header.<name>}}`, `{{request.body.<jsonpath>}}`.
+- [x] MK2.2 Example field `mock.when` (`SavedExample.mock`, written only when set): optional body JSONPath equals value, so different bodies pick different examples.
+- [x] MK2.3 Optional status override per example; template errors return 500 with the reason.
+
+Notes:
+- In a JSON body a value inside quotes is escaped and one outside is written as a JSON value, so `{"id": {{request.path.id}}}` answers `{"id": 7}`. A part the call does not have is empty text, or `null` outside quotes in JSON. Placeholders that are neither `$dynamic` nor `request.…` are left as written.
+- `request.body.<JSONPath>` takes the first value found; `$.` may be left out.
+- Examples with a condition are tried first, in order; the unconditional ones answer the rest. When every example has a condition and none holds, the answer is a 501.
+- The condition and the status override are edited in the app in MK3.
 
 Exit criteria:
-- [ ] Tests: path param echoed, body field echoed, `$guid` differs per hit.
+- [x] Tests: path param echoed, body field echoed, `$guid` differs per hit.
 
 ## Phase MK3: Mocks panel and CLI
 
@@ -809,7 +815,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | MK1 | this commit | `rustman-core::mock` (routes, example choice, options), new crate `rustman-serve` (loopback listener, mock server), migration 17 `mocks`. No way to start a mock yet: that is MK3. |
+| 2026-12-22 | MK2 | this commit | Templates in example headers and bodies, body conditions and status override on examples. |
+| 2026-12-22 | MK1 | `809d24c` | `rustman-core::mock` (routes, example choice, options), new crate `rustman-serve` (loopback listener, mock server), migration 17 `mocks`. No way to start a mock yet: that is MK3. |
 | 2026-12-22 | SV3 | `2552b1f` | Secret hygiene: masked history, leak warnings at send, masked script logs, export scan, migration 16. Not looked at in the running app. |
 | 2026-12-22 | SV2 | `ef0a2bb` | Protected environments: migration 15, confirmation on send with a 10-minute snooze, tick for runs, load tests and comparisons, `--allow-protected`, coloured band and chip. Full workspace run: 1353 tests pass; the two failures are the known `rustman-git` identity and `rustman-http` proxy tests. |
 | 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |

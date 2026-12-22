@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::template::{Call, plain, render};
 use super::{Incoming, MockOptions, Route, RouteTable, Routed};
 use crate::domain::collection::SavedRequest;
 use crate::example::SavedExample;
@@ -74,13 +75,16 @@ impl MockEngine {
             };
         }
         let (mut response, matched) = match self.table.route(call) {
-            Routed::To { route, .. } => match pick(route, call) {
-                Ok(example) => (
-                    from_example(example),
-                    Some((route.request_id.clone(), example.id.clone())),
-                ),
-                Err(problem) => (problem, None),
-            },
+            Routed::To { route, path } => {
+                let call = Call::new(call, &path);
+                match pick(route, &call) {
+                    Ok(example) => (
+                        from_example(example, &call),
+                        Some((route.request_id.clone(), example.id.clone())),
+                    ),
+                    Err(problem) => (problem, None),
+                }
+            }
             Routed::Nowhere { nearest } => (not_found(call, &nearest), None),
         };
         if self.options.cors {
@@ -126,9 +130,10 @@ fn preflight(call: &Incoming) -> MockResponse {
     }
 }
 
-/// The example `call` asks for by header, else the first successful one,
-/// else the first.
-fn pick<'a>(route: &'a Route, call: &Incoming) -> Result<&'a SavedExample, MockResponse> {
+/// The example `call` asks for by header, else the first whose condition its
+/// body meets, else the first successful one without a condition, else the
+/// first without one.
+fn pick<'a>(route: &'a Route, call: &Call<'_>) -> Result<&'a SavedExample, MockResponse> {
     let asked = |found: Option<&'a SavedExample>, what: &str| {
         found.ok_or_else(|| {
             let names: Vec<_> = route
@@ -144,7 +149,7 @@ fn pick<'a>(route: &'a Route, call: &Incoming) -> Result<&'a SavedExample, MockR
             )
         })
     };
-    if let Some(name) = call.header(CALLER_NAME) {
+    if let Some(name) = call.incoming.header(CALLER_NAME) {
         let name = name.trim();
         let found = route
             .examples
@@ -152,30 +157,72 @@ fn pick<'a>(route: &'a Route, call: &Incoming) -> Result<&'a SavedExample, MockR
             .find(|example| example.name.eq_ignore_ascii_case(name));
         return asked(found, &format!("the name {name}"));
     }
-    if let Some(code) = call.header(CALLER_CODE) {
+    if let Some(code) = call.incoming.header(CALLER_CODE) {
         let code = code.trim();
         let found = route
             .examples
             .iter()
-            .find(|example| example.status.to_string() == code);
+            .find(|example| status_of(example).to_string() == code);
         return asked(found, &format!("the status {code}"));
     }
-    route
-        .examples
-        .iter()
-        .find(|example| (200..300).contains(&example.status))
-        .or_else(|| route.examples.first())
+    for example in &route.examples {
+        let Some(when) = &example.mock.when else {
+            continue;
+        };
+        match call.body_value(&when.path) {
+            Ok(Some(value)) if plain(value) == when.equals => return Ok(example),
+            Ok(_) => {}
+            Err(error) => return Err(broken(example, &error)),
+        }
+    }
+    let unconditional = || {
+        route
+            .examples
+            .iter()
+            .filter(|example| example.mock.when.is_none())
+    };
+    unconditional()
+        .find(|example| (200..300).contains(&status_of(example)))
+        .or_else(|| unconditional().next())
         .ok_or_else(|| {
+            let error = if route.examples.is_empty() {
+                format!("“{}” has no saved example to answer with", route.name)
+            } else {
+                format!("No example of “{}” is for this body", route.name)
+            };
             problem(
                 501,
-                &format!("“{}” has no saved example to answer with", route.name),
+                &error,
                 "request",
                 json!(format!("{} {}", route.method, route.path)),
             )
         })
 }
 
-fn from_example(example: &SavedExample) -> MockResponse {
+/// A 1xx is not a final answer, and 0 is an example never received.
+fn status_of(example: &SavedExample) -> u16 {
+    let status = example.mock.status.unwrap_or(example.status);
+    if (200..=599).contains(&status) {
+        status
+    } else {
+        200
+    }
+}
+
+fn broken(example: &SavedExample, error: &str) -> MockResponse {
+    problem(
+        500,
+        &format!("The example “{}” can't be used: {error}", example.name),
+        "example",
+        json!(example.name),
+    )
+}
+
+fn from_example(example: &SavedExample, call: &Call<'_>) -> MockResponse {
+    fill(example, call).unwrap_or_else(|error| broken(example, &error))
+}
+
+fn fill(example: &SavedExample, call: &Call<'_>) -> Result<MockResponse, String> {
     let mut headers: Vec<(String, String)> = example
         .headers
         .iter()
@@ -184,29 +231,27 @@ fn from_example(example: &SavedExample) -> MockResponse {
                 .iter()
                 .any(|carrier| name.eq_ignore_ascii_case(carrier))
         })
-        .cloned()
-        .collect();
-    let typed = headers
+        .map(|(name, value)| Ok((name.clone(), render(value, call, false)?)))
+        .collect::<Result<_, String>>()?;
+    let declared = headers
         .iter()
-        .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
-    if !typed && !example.body.is_empty() {
-        let kind = if is_json_document(&example.body) {
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.to_ascii_lowercase().contains("json"));
+    let is_json = declared.unwrap_or_else(|| example.body.trim_start().starts_with(['{', '[']));
+    let body = render(&example.body, call, is_json)?;
+    if declared.is_none() && !body.is_empty() {
+        let kind = if is_json_document(&body) {
             "application/json"
         } else {
             "text/plain; charset=utf-8"
         };
         headers.push(pair("content-type", kind));
     }
-    MockResponse {
-        // A 1xx is not a final answer, and 0 is an example never received.
-        status: if (200..=599).contains(&example.status) {
-            example.status
-        } else {
-            200
-        },
+    Ok(MockResponse {
+        status: status_of(example),
         headers,
-        body: example.body.clone(),
-    }
+        body,
+    })
 }
 
 fn not_found(call: &Incoming, nearest: &[&Route]) -> MockResponse {
@@ -236,6 +281,7 @@ fn problem(status: u16, error: &str, key: &str, detail: serde_json::Value) -> Mo
 mod tests {
     use super::*;
     use crate::domain::request::HttpMethod;
+    use crate::example::{BodyMatch, ExampleMock};
 
     fn example(name: &str, status: u16, headers: &[(&str, &str)], body: &str) -> SavedExample {
         SavedExample {
@@ -246,6 +292,7 @@ mod tests {
             headers: headers.iter().map(|(k, v)| pair(k, v)).collect(),
             body: body.into(),
             saved_at: 0,
+            mock: ExampleMock::default(),
         }
     }
 
@@ -334,6 +381,70 @@ mod tests {
                 pair("access-control-expose-headers", "*"),
             ]
         );
+    }
+
+    #[test]
+    fn the_body_picks_an_example_before_the_unconditional_ones() {
+        let when = |path: &str, equals: &str, example: SavedExample| SavedExample {
+            mock: ExampleMock {
+                when: Some(BodyMatch {
+                    path: path.into(),
+                    equals: equals.into(),
+                }),
+                status: None,
+            },
+            ..example
+        };
+        let admin = when("$.user.role", "admin", example("admin", 200, &[], "{}"));
+        let two = when("count", "2", example("two", 200, &[], "{}"));
+        let engine_with = |examples| engine(examples, MockOptions::default());
+        let mocked = engine_with(vec![
+            admin.clone(),
+            two.clone(),
+            example("plain", 200, &[], "{}"),
+        ]);
+        let mut call = call(&[]);
+        for (body, expected) in [
+            (r#"{"user":{"role":"admin"}}"#, "ex-admin"),
+            (r#"{"count":2}"#, "ex-two"),
+            (r#"{"count":3}"#, "ex-plain"),
+            ("not json", "ex-plain"),
+        ] {
+            call.body = body.into();
+            let (_, id) = mocked.answer(&call, 0).matched.unwrap();
+            assert_eq!(id, expected, "{body}");
+        }
+        let only_admin = engine_with(vec![admin]);
+        assert_eq!(only_admin.answer(&call, 0).response.status, 501);
+        let broken = engine_with(vec![when("$[", "x", example("bad", 200, &[], ""))]);
+        assert_eq!(broken.answer(&call, 0).response.status, 500);
+    }
+
+    #[test]
+    fn an_example_echoes_the_call_with_its_own_status() {
+        let mut echo = example(
+            "echo",
+            200,
+            &[("Location", "/users/{{request.path.id}}")],
+            r#"{"id":{{request.path.id}},"trace":"{{$guid}}"}"#,
+        );
+        echo.mock.status = Some(202);
+        let mocked = engine(vec![echo], MockOptions::default());
+        let first = mocked.answer(&call(&[]), 0).response;
+        assert_eq!(first.status, 202);
+        assert_eq!(first.headers[0], pair("Location", "/users/1"));
+        assert!(first.body.starts_with(r#"{"id":1,"trace":""#));
+        assert!(
+            first
+                .headers
+                .contains(&pair("content-type", "application/json"))
+        );
+        assert_ne!(first.body, mocked.answer(&call(&[]), 0).response.body);
+
+        let bad = example("bad", 200, &[], "{{request.nothing}}");
+        let bad = engine(vec![bad], MockOptions::default()).answer(&call(&[]), 0);
+        assert_eq!(bad.response.status, 500);
+        assert!(bad.response.body.contains("request.nothing"));
     }
 
     #[test]
