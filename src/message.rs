@@ -1106,6 +1106,14 @@ pub enum SettingsMsg {
     NetworkBrowse(crate::state::network::NetworkField),
     NetworkApplied,
     NetworkReverted,
+    VaultRecoveryShown,
+    VaultRecoveryLoaded(Result<Option<crate::state::vault::RecoveryText>, String>),
+    VaultRecoveryHidden,
+    VaultRecoveryCopied,
+    VaultImportEdited(String),
+    VaultImported,
+    VaultImportDone(Result<(), String>),
+    VaultRequireToggled,
 }
 
 /// The Cookies dialog. Indexes point into its list as last read.

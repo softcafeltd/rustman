@@ -26,6 +26,7 @@ mod schema;
 mod session;
 mod sqlite;
 mod thread;
+pub mod vault;
 
 use std::borrow::Cow;
 

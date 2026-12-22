@@ -34,6 +34,27 @@ pub mod storage {
     use crate::state::session::AppSession;
 
     pub fn load_session(conn: &Connection) -> Result<Option<AppSession>, String> {
-        rustman_store::load_session(conn)
+        let mut session: Option<AppSession> = rustman_store::load_session(conn)?;
+        if let Some(session) = session.as_mut() {
+            rustman_store::vault::unseal_values(
+                conn,
+                session
+                    .tabs
+                    .iter_mut()
+                    .flat_map(crate::state::tabs::TabSnapshot::credentials),
+            );
+        }
+        Ok(session)
+    }
+
+    pub fn save_sealed_session(conn: &Connection, session: &mut AppSession) -> Result<(), String> {
+        rustman_store::vault::seal_values(
+            conn,
+            session
+                .tabs
+                .iter_mut()
+                .flat_map(crate::state::tabs::TabSnapshot::credentials),
+        )?;
+        rustman_store::save_session(conn, session)
     }
 }

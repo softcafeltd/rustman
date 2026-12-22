@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use iced::Task;
 use rustman_core::store::{Workspace, WorkspaceStore};
 use rustman_store::SqliteStore;
+use rustman_store::vault::{KeyStore, MemoryKeyStore, OsKeyring, VaultStatus};
 
 use crate::{
     domain::collection::SavedRequest,
@@ -27,7 +29,11 @@ pub(crate) fn init() -> (AppState, Task<Message>) {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("rustman");
 
-    let mut state = load(data_dir);
+    let keys: Arc<dyn KeyStore> = match OsKeyring::for_data_dir(&data_dir) {
+        Ok(keys) => Arc::new(keys),
+        Err(e) => Arc::new(MemoryKeyStore::unavailable(&e.0)),
+    };
+    let mut state = load_with(data_dir, keys);
     state.splash = crate::ui::splash::Splash::Waiting;
 
     let boot_task = Task::batch([
@@ -52,7 +58,15 @@ pub(crate) fn init() -> (AppState, Task<Message>) {
 /// Build the app state from everything persisted under `data_dir`: the
 /// database (collections, history, environments, session) and the git repo
 /// registry. Separate from `init` so tests can boot against a scratch dir.
+#[cfg(test)]
 pub(crate) fn load(data_dir: PathBuf) -> AppState {
+    load_with(
+        data_dir,
+        Arc::new(MemoryKeyStore::unavailable("tests use no OS keyring")),
+    )
+}
+
+pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState {
     // Another running Rustman, or data from a newer one, opens read-only:
     // two writers would each overwrite the other's session.
     let (db, mut storage_error, data_lock) = match storage::open_app_data(&data_dir) {
@@ -69,7 +83,18 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
             None,
         ),
     };
-    let writable = db.is_some() && storage_error.is_none();
+    let mut writable = db.is_some() && storage_error.is_none();
+    let vault_status = db.as_ref().map(|db| {
+        storage::vault::unlock(db.connection(), &data_dir, keys.as_ref(), writable).unwrap_or_else(
+            |e| VaultStatus::Plaintext {
+                reason: format!("encrypting them failed ({e})."),
+            },
+        )
+    });
+    if let Some(locked @ VaultStatus::Locked(_)) = &vault_status {
+        storage_error.get_or_insert_with(|| locked.to_string());
+        writable = false;
+    }
 
     // Read before the store thread starts, in one snapshot: the first frame
     // waits on it either way.
@@ -121,6 +146,24 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
             Err(e) => status_message = Some(keep_unreadable_session(conn, &e)),
         }
     }
+    let require_vault = session.as_ref().is_some_and(|s| s.require_vault);
+    if require_vault && writable && matches!(vault_status, Some(VaultStatus::Plaintext { .. })) {
+        storage_error = Some(
+            "Require encryption is on, but secrets can't be encrypted here, so nothing is saved."
+                .to_owned(),
+        );
+        writable = false;
+    }
+    let newly_sealed = matches!(
+        vault_status,
+        Some(VaultStatus::Sealed {
+            newly_sealed: true,
+            ..
+        })
+    );
+    let sealed = db
+        .as_ref()
+        .and_then(|db| storage::vault::sealed_count(db.connection()).ok());
     let store = db.and_then(|db| {
         Store::spawn(db, writable)
             .map_err(|e| {
@@ -244,7 +287,8 @@ pub(crate) fn load(data_dir: PathBuf) -> AppState {
         network: crate::state::network::NetworkSettings::default(),
         network_draft: crate::state::network::NetworkSettings::default(),
         network_error: None,
-        session_dirty: false,
+        vault: crate::state::vault::VaultPanel::new(keys, vault_status, require_vault, sealed),
+        session_dirty: newly_sealed,
         session_changed_at: std::time::Instant::now(),
         keyboard_modifiers: iced::keyboard::Modifiers::default(),
     };

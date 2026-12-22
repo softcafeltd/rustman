@@ -66,8 +66,78 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
             state.network_draft = state.network.clone();
             state.network_error = None;
         }
+        SettingsMsg::VaultRecoveryShown => return show_recovery_key(state),
+        SettingsMsg::VaultRecoveryLoaded(loaded) => match loaded {
+            Ok(Some(text)) => state.vault.recovery_shown = Some(text),
+            Ok(None) => {
+                state.vault.outcome = Some(Err(
+                    "There is no vault key yet, so there is nothing to recover.".to_owned(),
+                ));
+            }
+            Err(e) => state.vault.outcome = Some(Err(e)),
+        },
+        SettingsMsg::VaultRecoveryHidden => state.vault.recovery_shown = None,
+        SettingsMsg::VaultRecoveryCopied => {
+            if let Some(text) = &state.vault.recovery_shown {
+                return iced::clipboard::write::<Message>(text.0.as_str().to_owned());
+            }
+        }
+        SettingsMsg::VaultImportEdited(text) => {
+            *state.vault.import_text = text;
+            state.vault.outcome = None;
+        }
+        SettingsMsg::VaultImported => return import_recovery_key(state),
+        SettingsMsg::VaultImportDone(done) => {
+            state.vault.importing = false;
+            if done.is_ok() {
+                state.vault.import_text.clear();
+            }
+            state.vault.outcome = Some(done.map(|()| {
+                "Recovery key imported. Restart Rustman to unlock your data.".to_owned()
+            }));
+        }
+        SettingsMsg::VaultRequireToggled => state.vault.require = !state.vault.require,
     }
     Task::none()
+}
+
+fn show_recovery_key(state: &mut AppState) -> Task<Message> {
+    state.vault.outcome = None;
+    let keys = state.vault.keys.clone();
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                crate::services::storage::vault::export_recovery_key(keys.as_ref()).map(|key| {
+                    key.map(|text| crate::state::vault::RecoveryText(std::sync::Arc::new(text)))
+                })
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()))
+        },
+        |loaded| Message::Settings(SettingsMsg::VaultRecoveryLoaded(loaded)),
+    )
+}
+
+fn import_recovery_key(state: &mut AppState) -> Task<Message> {
+    if state.vault.importing || state.vault.import_text.trim().is_empty() {
+        return Task::none();
+    }
+    state.vault.importing = true;
+    state.vault.outcome = None;
+    let keys = state.vault.keys.clone();
+    let data_dir = state.data_dir.clone();
+    let text = state.vault.import_text.clone();
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                let conn = crate::services::storage::open(&data_dir).map_err(|e| e.to_string())?;
+                crate::services::storage::vault::import_recovery_key(&conn, keys.as_ref(), &text)
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()))
+        },
+        |done| Message::Settings(SettingsMsg::VaultImportDone(done)),
+    )
 }
 
 /// Uses the edited network settings once a client builds with them; a
@@ -159,6 +229,56 @@ mod tests {
         let _ = send(&mut state, SettingsMsg::AppearanceAutomatic);
         assert!(state.appearance_auto);
         crate::ui::theme::Palette::set_theme_idx(crate::ui::theme::DEFAULT_THEME);
+    }
+
+    #[test]
+    fn require_encryption_survives_a_restart_and_imports_report_their_outcome() {
+        let (mut state, dir) = app();
+        let _ = send(&mut state, SettingsMsg::VaultRequireToggled);
+        assert!(state.vault.require);
+        assert!(state.session_dirty);
+
+        let _ = send(&mut state, SettingsMsg::VaultImportEdited("abc".into()));
+        let _ = send(
+            &mut state,
+            SettingsMsg::VaultImportDone(Err("This recovery key does not open this data.".into())),
+        );
+        assert_eq!(
+            state.vault.import_text.as_str(),
+            "abc",
+            "a refused key stays to fix"
+        );
+        let _ = send(&mut state, SettingsMsg::VaultImportDone(Ok(())));
+        assert!(state.vault.import_text.is_empty());
+        assert!(matches!(&state.vault.outcome, Some(Ok(m)) if m.contains("Restart")));
+
+        crate::app::session::persist_session(&mut state);
+        drop(state);
+        let state = crate::app::boot::load(dir.path().to_path_buf());
+        assert!(state.vault.require);
+    }
+
+    #[test]
+    fn the_security_page_renders_for_every_vault_state() {
+        use rustman_store::vault::{Locked, VaultStatus};
+        let (mut state, _dir) = app();
+        let _ = send(&mut state, SettingsMsg::PageSelected(Page::Security));
+        for status in [
+            VaultStatus::Sealed {
+                keyring: "memory".into(),
+                newly_sealed: false,
+            },
+            VaultStatus::Plaintext {
+                reason: "no OS keyring is available.".into(),
+            },
+            VaultStatus::Locked(Locked::KeyMismatch),
+        ] {
+            state.vault.status = Some(status);
+            state.vault.recovery_shown = Some(crate::state::vault::RecoveryText(
+                std::sync::Arc::new(rustman_store::vault::Zeroizing::new("key".into())),
+            ));
+            std::hint::black_box(crate::ui::settings::view(&state));
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@ use rustman_core::domain::collection::SavedRequest;
 
 use crate::error::DbError;
 use crate::rows::{decode, readable};
+use crate::vault::Sealer;
 
 const COLUMNS: &str = "data, group_id, sort_order, collection_id";
 
@@ -15,7 +16,10 @@ pub(crate) fn in_collection(
         "SELECT {COLUMNS} FROM requests WHERE collection_id=?1 ORDER BY sort_order ASC, rowid ASC"
     ))?;
     let rows = stmt.query_map(params![collection_id], request_row)?;
-    Ok(rows.filter_map(|row| readable(row, "request")).collect())
+    Ok(opened(
+        conn,
+        rows.filter_map(|row| readable(row, "request")),
+    ))
 }
 
 /// Every request, by manual order then insertion order.
@@ -24,7 +28,20 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<SavedRequest>, DbError> {
         "SELECT {COLUMNS} FROM requests ORDER BY sort_order ASC, rowid ASC"
     ))?;
     let rows = stmt.query_map([], request_row)?;
-    Ok(rows.filter_map(|row| readable(row, "request")).collect())
+    Ok(opened(
+        conn,
+        rows.filter_map(|row| readable(row, "request")),
+    ))
+}
+
+fn opened(conn: &Connection, requests: impl Iterator<Item = SavedRequest>) -> Vec<SavedRequest> {
+    let sealer = Sealer::for_connection(conn);
+    requests
+        .map(|mut request| {
+            sealer.open_request(&mut request);
+            request
+        })
+        .collect()
 }
 
 fn request_row(r: &Row<'_>) -> rusqlite::Result<Option<SavedRequest>> {
@@ -50,7 +67,7 @@ fn request_row(r: &Row<'_>) -> rusqlite::Result<Option<SavedRequest>> {
 
 /// Inserts `req`, or replaces the request with its id.
 pub(crate) fn upsert(conn: &Connection, req: &SavedRequest) -> Result<(), DbError> {
-    let data = serde_json::to_string(req)?;
+    let data = Sealer::for_connection(conn).request_json(req)?;
     conn.execute(
         "INSERT INTO requests (id, collection_id, group_id, sort_order, data) \
          VALUES (?1, ?2, ?3, ?4, ?5) \

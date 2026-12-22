@@ -4,6 +4,10 @@ All notable changes to Rustman are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Secrets are encrypted at rest. Every credential field (request and folder auth, cookie rows, credential headers, secret variables, and the same fields of open tabs) is sealed with XChaCha20-Poly1305 before it is written to `rustman.db`; the key is kept in the OS keyring (Windows Credential Manager, macOS Keychain, Secret Service). The first start copies the database to `rustman.db.pre-vault`, encrypts it, and deletes the copy at the next start. **Settings > Security** shows the status, shows and copies the recovery key, imports one on a new computer, and has **Require encryption**, which saves nothing when no keyring is available. Without a keyring, secrets stay unencrypted and the status bar says so. A wrong or missing key opens the data read-only. `rustman-cli` reads the same key; `--no-vault` refuses encrypted data.
+
 ## [0.5.0] - 2026-12-17
 
 First changes by SoftCafe IT Solution Ltd since the fork from [rust-man-org/rustman](https://github.com/rust-man-org/rustman) at commit `d47e1df`.

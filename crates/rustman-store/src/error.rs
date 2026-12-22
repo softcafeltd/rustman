@@ -8,6 +8,8 @@ pub(crate) enum DbError {
     Sql(#[from] rusqlite::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Vault(#[from] crate::vault::VaultError),
 }
 
 fn sql_message(error: &rusqlite::Error) -> String {

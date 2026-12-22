@@ -134,6 +134,14 @@ pub(super) fn status_bar<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, 
     if let Some(error) = &state.storage_error {
         left = left.push(status_line(error, Tone::Error, t));
     }
+    if let Some(warning) = state
+        .vault
+        .warning
+        .as_deref()
+        .filter(|w| state.storage_error.as_deref() != Some(*w))
+    {
+        left = left.push(status_line(warning, Tone::Warning, t));
+    }
     if let Some(msg) = state
         .status_message
         .as_deref()

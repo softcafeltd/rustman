@@ -38,6 +38,8 @@ Options:
   --out <FILE>       Write the reporter named just before it to this file
   --json             Print the results as JSON
   --data-dir <DIR>   Where the app keeps its data [default: the app's]
+  --no-vault         Don't read the vault key from the OS keyring; fails if the
+                     saved data is encrypted
   -h, --help         Print this help
   -V, --version      Print the version
 
@@ -87,6 +89,7 @@ pub(crate) struct RunOptions {
     pub(crate) strict: bool,
     pub(crate) json: bool,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) vault: bool,
     pub(crate) data: Option<PathBuf>,
     pub(crate) iterations: Option<usize>,
     pub(crate) spec: Option<PathBuf>,
@@ -188,6 +191,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         strict: false,
         json: false,
         data_dir: None,
+        vault: true,
         data: None,
         iterations: None,
         spec: None,
@@ -246,6 +250,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--proxy" => options.proxy = Some(value()?),
             "--no-proxy" => options.no_proxy = value()?,
             "--no-scripts" => options.scripts = false,
+            "--no-vault" => options.vault = false,
             "--strict" => options.strict = true,
             "--spec" => options.spec = Some(PathBuf::from(value()?)),
             "--no-contract" => options.contract = false,

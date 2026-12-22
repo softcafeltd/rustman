@@ -1601,6 +1601,28 @@ fn default_jwt_algo() -> String {
     "HS256".to_owned()
 }
 
+impl TabSnapshot {
+    pub fn credentials(&mut self) -> impl Iterator<Item = &mut String> {
+        rustman_core::secrets::credential_values(
+            [
+                &mut self.bearer_token,
+                &mut self.basic_pass,
+                &mut self.api_key_value,
+                &mut self.jwt_secret,
+                &mut self.cookie_string,
+                &mut self.oauth2.access_token,
+                &mut self.oauth2.client_secret,
+                &mut self.oauth2.password,
+                &mut self.digest.pass,
+                &mut self.aws_sigv4.secret_key,
+                &mut self.aws_sigv4.session_token,
+            ],
+            &mut self.cookies,
+            &mut self.headers,
+        )
+    }
+}
+
 impl From<&RequestTabState> for TabSnapshot {
     fn from(t: &RequestTabState) -> Self {
         Self {

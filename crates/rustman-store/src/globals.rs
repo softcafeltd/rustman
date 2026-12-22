@@ -2,6 +2,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use rustman_core::domain::variable::Variable;
 
 use crate::error::DbError;
+use crate::vault::Sealer;
 
 pub(crate) fn load(conn: &Connection) -> Result<Vec<Variable>, DbError> {
     let json: Option<String> = conn
@@ -9,16 +10,18 @@ pub(crate) fn load(conn: &Connection) -> Result<Vec<Variable>, DbError> {
             r.get(0)
         })
         .optional()?;
-    Ok(json.map_or_else(Vec::new, |json| {
+    let mut variables = json.map_or_else(Vec::new, |json| {
         serde_json::from_str(&json).unwrap_or_else(|e| {
             eprintln!("rustman: the global variables are unreadable: {e}");
             Vec::new()
         })
-    }))
+    });
+    Sealer::for_connection(conn).open_variables(&mut variables);
+    Ok(variables)
 }
 
 pub(crate) fn save(conn: &Connection, variables: &[Variable]) -> Result<(), DbError> {
-    let json = serde_json::to_string(variables)?;
+    let json = Sealer::for_connection(conn).variables_json(variables)?;
     conn.execute(
         "INSERT INTO globals (id, variables_json) VALUES (1, ?1)
          ON CONFLICT(id) DO UPDATE SET variables_json = excluded.variables_json",

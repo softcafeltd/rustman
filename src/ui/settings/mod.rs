@@ -6,6 +6,7 @@ mod general;
 pub(crate) use general::script as script_editor;
 mod git;
 pub mod network;
+mod security;
 mod shortcuts;
 
 use iced::widget::{Space, Text, column, container, row, text, toggler};
@@ -33,16 +34,18 @@ pub enum Page {
     General,
     Appearance,
     Network,
+    Security,
     Git,
     Shortcuts,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
         Page::General,
         Page::Appearance,
         Page::Network,
+        Page::Security,
         Page::Git,
         Page::Shortcuts,
         Page::About,
@@ -53,6 +56,7 @@ impl Page {
             Page::General => "General",
             Page::Appearance => "Appearance",
             Page::Network => "Network & TLS",
+            Page::Security => "Security",
             Page::Git => "Git",
             Page::Shortcuts => "Shortcuts",
             Page::About => "About",
@@ -64,6 +68,7 @@ impl Page {
             Page::General => icons::settings(),
             Page::Appearance => icons::palette(),
             Page::Network => icons::network(),
+            Page::Security => icons::lock(),
             Page::Git => icons::git_branch(),
             Page::Shortcuts => icons::keyboard(),
             Page::About => icons::info(),
@@ -178,6 +183,7 @@ fn body<'a>(state: &'a AppState, t: &'static Tokens, page: Page) -> Element<'a, 
         Page::General => general::view(state, t),
         Page::Appearance => appearance::view(state, t),
         Page::Network => network::view(state, t),
+        Page::Security => security::view(state, t),
         Page::Git => git::view(state, t),
         Page::Shortcuts => shortcuts::view(t),
         Page::About => about::view(t),

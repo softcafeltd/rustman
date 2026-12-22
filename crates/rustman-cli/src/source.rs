@@ -10,6 +10,7 @@ use rustman_core::domain::model::Scripts;
 use rustman_core::store::{Change, SessionStore, Workspace, WorkspaceStore};
 use rustman_formats::import::import_collection;
 use rustman_store::SqliteStore;
+use rustman_store::vault::{self, KeyStore, MemoryKeyStore, OsKeyring, VaultStatus};
 use serde::Deserialize;
 
 use crate::args::RunOptions;
@@ -40,7 +41,7 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
     let saved = if from_file && options.env.is_none() {
         None
     } else {
-        Some(saved_data(&data_dir(options))?)
+        Some(saved_data(&data_dir(options), options.vault)?)
     };
     let workspace = saved.as_ref().map(|(ws, _)| ws);
     let (collections, global) = match &saved {
@@ -183,7 +184,7 @@ fn data_dir(options: &RunOptions) -> PathBuf {
 
 /// The app's saved workspace and global scripts. A directory without the
 /// app's database is an error rather than a new, empty one.
-fn saved_data(data_dir: &Path) -> Result<(Workspace, Scripts), String> {
+fn saved_data(data_dir: &Path, use_vault: bool) -> Result<(Workspace, Scripts), String> {
     /// The session fields that hold the global scripts.
     #[derive(Deserialize)]
     struct Session {
@@ -199,6 +200,7 @@ fn saved_data(data_dir: &Path) -> Result<(Workspace, Scripts), String> {
         ));
     }
     let store = SqliteStore::open(data_dir).map_err(|e| e.to_string())?;
+    open_vault(&store, data_dir, use_vault)?;
     let workspace = store.load_workspace().map_err(|e| e.to_string())?;
     let global = match store.load_session::<Session>() {
         Ok(Some(session)) => Scripts {
@@ -212,6 +214,29 @@ fn saved_data(data_dir: &Path) -> Result<(Workspace, Scripts), String> {
         }
     };
     Ok((workspace, global))
+}
+
+fn open_vault(store: &SqliteStore, data_dir: &Path, use_vault: bool) -> Result<(), String> {
+    let conn = store.connection();
+    let sealed = vault::is_vault_sealed(conn)?;
+    if !use_vault {
+        return if sealed {
+            Err(format!(
+                "the saved data in {} is encrypted; run without --no-vault so its key can be read from the OS keyring",
+                data_dir.display()
+            ))
+        } else {
+            Ok(())
+        };
+    }
+    let keys: Box<dyn KeyStore> = match OsKeyring::for_data_dir(data_dir) {
+        Ok(keys) => Box::new(keys),
+        Err(e) => Box::new(MemoryKeyStore::unavailable(&e.0)),
+    };
+    match vault::unlock(conn, data_dir, keys.as_ref(), false)? {
+        VaultStatus::Locked(locked) => Err(locked.to_string()),
+        VaultStatus::Sealed { .. } | VaultStatus::Plaintext { .. } => Ok(()),
+    }
 }
 
 fn saved_collection(ws: &Workspace, name: &str) -> Result<ImportedCollection, String> {

@@ -7,9 +7,9 @@
 
 Location: `docs/plan/advanced-users.md`.
 
-Last updated: 2026-12-17
-Overall: 12 / 34 phases done (TA1-TA6, PF1, PF2, PE1-PE3, FL1). PF3 and PF4 are IN REVIEW: all tasks are done, PF3 has one exit criterion that needs the running app (UI frame time under load).
-Next: close PF3 (manual frame-time check), then SV1. Nothing of TA6 and PF1-PF4 is committed yet; commit each phase on its own (see Progress log).
+Last updated: 2026-12-22
+Overall: 14 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: SV2 (protected environments). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -33,13 +33,13 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | PF1 | Timing waterfall (DNS, connect+TLS, TTFB, download) | DONE | PF2 | G1 |
 | PF2 | Load engine (`core::load` + `rustman-load`) | DONE | PF3, PF4 | PF1 |
 | PF3 | Load panel in the app with live charts | IN REVIEW | none | PF2 |
-| PF4 | `rustman-cli load` with thresholds | IN REVIEW | none | PF2, TA5 |
+| PF4 | `rustman-cli load` with thresholds | DONE | none | PF2, TA5 |
 
 ### Track SV: Secrets vault and safety
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| SV1 | Secrets encrypted at rest, key in OS keyring | NOT STARTED | CP2 | G1, G2, G3, G4 |
+| SV1 | Secrets encrypted at rest, key in OS keyring | DONE | CP2 | G1, G2, G3, G4 |
 | SV2 | Protected environments | NOT STARTED | none | G1 |
 | SV3 | Secret hygiene: redaction and leak warnings | NOT STARTED | none | SV1 |
 
@@ -74,7 +74,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | PE1 | Workspace find and replace | DONE | none | G1 |
-| PE2 | Multi-select and bulk actions in the tree | NOT STARTED | none | G1 |
+| PE2 | Multi-select and bulk actions in the tree | DONE | none | G1 |
 | PE3 | Compare across environments; variable matrix | DONE | none | G1 |
 | PE4 | HAR import and export | NOT STARTED | CP3 | G1 |
 
@@ -95,8 +95,8 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`); SV1, FL1, PR0 pending |
-| G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | not met |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`); PR0 pending |
+| G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | SV1 met (2026-12-22); CP2 pending |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
 ### Cross-track dependencies
@@ -132,7 +132,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
 - `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
 - No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
-- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 12: 9 contracts, 10 baselines, 11 runs, 12 load_runs.
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 13: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows.
 
 ## Decisions log
 
@@ -143,7 +143,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
 | 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
 | 5 | Load testing in app and CLI, one engine shared by both (model and metrics in `rustman-core`, executor in `rustman-load`, see 23) | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05), implemented in PF2-PF4 |
-| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-12 |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-13; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
@@ -152,8 +152,10 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 12 | Timings measured with reqwest `dns_resolver` and `connector_layer` wrappers; reused connections report DNS/connect as `None`; TLS is included in connect (reqwest does not expose it apart) | No fork of reqwest; honest about pooling | AGREED (2026-12-17), implemented in PF1 |
 | 13 | Load engine uses a fixed log-bucket histogram in core (no dep), at most 0.8 % relative error | Small, deterministic, testable, integer only | AGREED (2026-12-17), implemented in PF2 |
 | 23 | The load executor lives in a new crate `rustman-load` (depends on core, tokio), model and metrics stay in `core::load` | Core has no async runtime; keeps core I/O-free | AGREED (2026-12-17), implemented in PF2 |
-| 14 | Keyring unavailable (headless Linux without Secret Service): secrets stay plaintext, a persistent warning shows, setting "Require vault" refuses to start instead | Never lose data; user chooses strictness | PROPOSED |
-| 15 | Vault migration copies `rustman.db` to `rustman.db.pre-vault` before encrypting in one savepoint | Recoverable if the keyring entry is lost mid-migration | PROPOSED |
+| 14 | Keyring unavailable (headless Linux without Secret Service): secrets stay plaintext, a persistent warning shows, setting "Require vault" refuses to start instead | Never lose data; user chooses strictness | AGREED (2026-12-22); in the app "refuses to start" is implemented as opening read-only with the reason, and the setting is labelled "Require encryption" |
+| 15 | Vault migration copies `rustman.db` to `rustman.db.pre-vault` before encrypting in one savepoint | Recoverable if the keyring entry is lost mid-migration | AGREED (2026-12-22) |
+| 24 | SV1 also seals the credential fields of tabs saved in the session; history snapshots stay for SV3.1 | Unsaved drafts hold the same tokens as saved requests | AGREED (2026-12-22) |
+| 25 | The vault binds to the database file (a process-wide registry keyed by the path SQLite reports), not to a connection; `keyring` 3.6 rather than 4.x | Every `&Connection` reader (git jobs, tests, the CLI) then seals and opens the same way without changing their signatures; 3.6 is one crate with the features named in SV1.1, 4.x splits stores into separate crates | AGREED (2026-12-22) |
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | PROPOSED |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
@@ -397,7 +399,7 @@ Exit criteria:
 
 ## Phase PF4: `rustman-cli load`
 
-Status: IN REVIEW · Blocks: none · Depends on: PF2, TA5 · Est: 2 days
+Status: DONE · Blocks: none · Depends on: PF2, TA5 · Est: 2 days
 
 - [x] PF4.1 `rustman-cli load <SOURCE> [--request NAME] (--vus N [--duration 30s] | --stages 10:30s,50:1m | --rps N [--duration 1m] [--max-vus N]) [--think 200ms] [--threshold EXPR]... [--reporter json|junit|html --out FILE]`; the `run` options for environment, variables, TLS, proxy and scripts carry over. Exactly one of `--vus`, `--stages`, `--rps`; options that do not belong to the chosen profile are refused by name.
 - [x] PF4.2 One line a second on stderr (rewritten in place on a TTY, plain lines otherwise), then a summary with a pass or FAIL line per threshold. Exit 0 when every threshold passed, 1 when one failed, 2 when nothing could run (bad flag, bad threshold, no such request). Ctrl-C stops early and still reports.
@@ -416,28 +418,37 @@ Exit criteria:
 
 ## Phase SV1: Secrets encrypted at rest
 
-Status: NOT STARTED · Blocks: CP2, SV3 · Depends on: G1, G2, G3, G4 · Est: 5 days
+Status: DONE · Blocks: CP2, SV3 · Depends on: G1, G2, G3, G4 · Est: 5 days
 
 ### 1. Backend architecture
-- [ ] SV1.1 New module `rustman-store::vault`: `Vault::open(service = "rustman", account = <data-dir hash>)` reads or creates a 32-byte key in the OS keyring (`keyring` with `windows-native`, `apple-native`, `linux-native-sync-persistent` features); `seal(&str) -> String` as `enc:v1:<base64(nonce24 || ciphertext)>`, `open(&str) -> Result<String, VaultError>`; plain values pass through `open` unchanged.
-- [ ] SV1.2 Sealing happens at the store boundary: every write of a field that `rustman_core::secrets` classifies (request auth secrets, credential headers, OAuth tokens and client secrets, secret-kind environment and collection variables, client-cert key passphrase) is sealed; every read opens. Core stays I/O-free.
-- [ ] SV1.3 Git store keeps stripping secrets as today; ciphertext never reaches git files or exports.
-- [ ] SV1.4 Keyring unavailable: decision 14 (plaintext + warning, or refuse with "Require vault").
-- [ ] SV1.5 Recovery: Settings "Export recovery key" (shown once, base64) and "Import recovery key" for a new machine or a wiped keyring.
-- [ ] SV1.6 `rustman-cli` opens the same vault; `--no-vault` fails clearly if values are sealed.
+- [x] SV1.1 New module `rustman-store::vault`: `Vault::open(service = "rustman", account = <data-dir hash>)` reads or creates a 32-byte key in the OS keyring (`keyring` with `windows-native`, `apple-native`, `linux-native-sync-persistent` features); `seal(&str) -> String` as `enc:v1:<base64(nonce24 || ciphertext)>`, `open(&str) -> Result<String, VaultError>`; plain values pass through `open` unchanged.
+- [x] SV1.2 Sealing happens at the store boundary: every write of a field that `rustman_core::secrets` classifies (request auth secrets, credential headers, OAuth tokens and client secrets, secret-kind environment and collection variables, client-cert key passphrase) is sealed; every read opens. Core stays I/O-free.
+- [x] SV1.3 Git store keeps stripping secrets as today; ciphertext never reaches git files or exports.
+- [x] SV1.4 Keyring unavailable: decision 14 (plaintext + warning, or refuse with "Require vault").
+- [x] SV1.5 Recovery: Settings "Export recovery key" (shown once, base64) and "Import recovery key" for a new machine or a wiped keyring.
+- [x] SV1.6 `rustman-cli` opens the same vault; `--no-vault` fails clearly if values are sealed.
 
 ### 2. Database schema and migrations
-- [ ] SV1.7 Migration 13 `vault_meta(key TEXT PK, value TEXT)` holding `key_check` (sealed known text) and `sealed_at`. A one-time Rust step after the SQL migration seals existing secrets inside one savepoint, after copying the DB to `rustman.db.pre-vault` (decision 15); the copy is deleted after the next clean start.
-- [ ] SV1.8 Wrong key (check fails): open read-only and show "Vault key does not match this data; import the recovery key".
+- [x] SV1.7 Migration 14 (13 is FL1 `flows`) `vault_meta(key TEXT PK, value TEXT)` holding `key_check` (sealed known text) and `sealed_at`. A one-time Rust step after the SQL migration seals existing secrets inside one savepoint, after copying the DB to `rustman.db.pre-vault` (decision 15); the copy is deleted after the next clean start.
+- [x] SV1.8 Wrong key (check fails): open read-only and show "Vault key does not match this data; import the recovery key".
 
 ### 3. Frontend integration
-- [ ] SV1.9 Settings > Security: vault status (OS keyring name, sealed count), export/import recovery key, "Require vault".
+- [x] SV1.9 Settings > Security: vault status (OS keyring name, sealed count), export/import recovery key, "Require vault".
+
+Notes:
+- `rustman-store::vault` names the read side `unseal`, not `open`, to keep it apart from opening a database. Sealing happens in the store modules through `Sealer`, which looks up the vault bound to the connection's database file (decision 25).
+- `rustman_core::secrets` gained `request_credentials`, `auth_credentials`, `variable_credentials` and `credential_values`; `strip_*` use them, so stripping and sealing cover the same fields. The session's `TabSnapshot::credentials` uses `credential_values` too.
+- There is no client-certificate passphrase in the model (Settings, Network holds file paths only), so SV1.2 has nothing to seal there.
+- After the migration's savepoint commits, the WAL is checkpointed and the file vacuumed, so plaintext pages do not survive in `rustman.db` or its WAL (test reads both files).
+- Unopenable sealed values read as empty strings, so ciphertext is never sent.
+- Recovery import takes effect at the next start ("Restart Rustman to unlock your data").
+- Not checked by hand yet: the real OS keyrings (tests use an in-memory key store; the CLI tests only read the Windows Credential Manager) and the Linux build with vendored libdbus. See the smoke checklist.
 
 Exit criteria:
-- [ ] A secret written in the app is ciphertext in `rustman.db` (test reads the raw row).
-- [ ] A pre-vault database migrates and every secret still sends correctly; the backup exists until the next clean start.
-- [ ] Wrong key opens read-only; recovery key import restores.
-- [ ] G4 security review written; G3 goldens unchanged (export formats never hold ciphertext).
+- [x] A secret written in the app is ciphertext in `rustman.db` (test reads the raw row): `a_secret_written_after_unlock_is_ciphertext_in_the_file`, `an_open_tab_s_token_is_sealed_in_the_session_and_restored`.
+- [x] A pre-vault database migrates and every secret still sends correctly; the backup exists until the next clean start: `the_first_unlock_seals_every_secret_and_keeps_a_backup`, `the_next_start_unlocks_with_the_stored_key_and_drops_the_backup` (secrets read back from the store; the send path reads the same domain values).
+- [x] Wrong key opens read-only; recovery key import restores: `a_wrong_or_missing_key_locks_and_the_recovery_key_restores`, `a_wrong_key_opens_read_only_and_says_how_to_recover`, CLI `encrypted_saved_data_needs_its_key`.
+- [x] G4 security review written (`docs/SECURITY_AUDIT.md`, "Review: secrets at rest with the OS keyring"); G3 goldens unchanged except the additive `vault_meta` table in `db_schema.json` (legacy copy `db_schema_2026_12_sv1.json`); no export golden changed.
 
 ## Phase SV2: Protected environments
 
@@ -747,7 +758,7 @@ Exit criteria:
 - [ ] Waterfall tooltip on first and reused connection (hover the time in the response header).
 - [ ] Load test 50 VUs 1 min from a collection, a folder and one request: charts move every second, thresholds pass and fail, Stop mid-run shows "Stopped early", past run opens and compares, HTML report opens offline. Watch the UI stay smooth at 100 VUs for 30 s (PF3 exit criterion).
 - [ ] `rustman-cli load` in a terminal (live line) and piped (plain lines); Ctrl-C stops and reports.
-- [ ] Vault: fresh install, migration from current DB, recovery key on a second user account.
+- [ ] Vault: fresh install, migration from current DB, recovery key on a second user account. Also check each OS keyring for real (Windows Credential Manager entry `rustman`, macOS Keychain, GNOME Keyring/KWallet), a Linux build with vendored libdbus, and a headless Linux start showing the plaintext warning.
 - [ ] Protected environment blocks POST until confirmed.
 - [ ] Mock: start, hit from curl, unmatched → create example.
 - [ ] Proxy: capture `curl -x`, HTTPS with exported CA, breakpoint edit, HAR export.
@@ -764,7 +775,7 @@ Exit criteria:
 | 2026-12-06 | TA3 | d9b225e | JSON Schema checks, API specs and contract checks landed; import "keep spec" split out as TA3.11. |
 | 2026-12-06 | TA4 | 3951804 | Baselines landed: core compare, `Batch` record/check, migration 10, runner UI, `--baseline`. Request saves now upsert so they keep baselines. |
 | 2026-12-06 | TA5 | c673d2c | JUnit, HTML and JSON reports from `rustman-cli --reporter/--out` and the runner; `docs/github-action.md`. |
-| 2026-12-08 | TA6 | uncommitted | Retries per request, saved runs (migration 11), past runs and rerun of a saved run's failures in the runner. 2026-12-17: goldens `db_schema` and `saved_request_variants` blessed after review (additive: `runs`, `run_items`, `req-retry`); runner test helper now persists its collection (the `runs` foreign key rejected the write). |
+| 2026-12-08 | TA6 | `0b47e4a` | Retries per request, saved runs (migration 11), past runs and rerun of a saved run's failures in the runner. 2026-12-17: goldens `db_schema` and `saved_request_variants` blessed after review (additive: `runs`, `run_items`, `req-retry`); runner test helper now persists its collection (the `runs` foreign key rejected the write). |
 | 2026-12-17 | PF1 | `0b47e4a` | Timings on responses, `pm.response.timings`, timing tooltip. TLS time is inside connect (reqwest does not split it). |
 | 2026-12-17 | PF2 | `0b47e4a` | Load model, histogram, metrics and thresholds in `core::load`; executor crate `rustman-load`; migration 12 `load_runs`; `db_schema` golden blessed (legacy copy `db_schema_2026_12_pf2.json`). |
 | 2026-12-17 | PF3 | `0b47e4a` | Load panel: form, live canvas charts, saved runs, compare, JSON and HTML export; entry points in the sidebar menus and palette. The 100-user frame-time criterion is not measured. |
@@ -772,6 +783,7 @@ Exit criteria:
 | 2026-12-17 | PE1 | `4abf0ff` | `core::search` (`Haystack`, `find`, `replace`), find panel and undo. Searches no auth fields (nothing non-secret to search); Ctrl+Shift+F no longer aliases the palette. TA6 and PF1-PF4 landed together in `0b47e4a`. |
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
+| 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
 | 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 
 ## Known issues
@@ -779,9 +791,11 @@ Exit criteria:
 | Issue | Where | Effect | Owner |
 |---|---|---|---|
 | `the_identity_is_the_one_git_itself_would_commit_with` fails | `crates/rustman-git/tests/vcs.rs:743`, `:764` | `cargo test --workspace` is red on this machine; not caused by this plan; likely the machine's git identity config | open, not investigated |
+| `cargo deny check advisories` fails on `serde_json` (RUSTSEC-2026-0649, -0650, -0659) | `Cargo.lock` | G2 cannot be fully met until `serde_json` is updated or the advisories are assessed; fails the same way without SV1 | open |
+| `cargo clippy -p rustman-core -- -D warnings` fails | `batch.rs`, `bulk.rs`, `contract.rs`, `flow/`, `matrix.rs`, `retry.rs`, `script.rs`, `script_chain.rs`, `domain/` | Lints of the current toolchain; none in files SV1 changed | open |
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
 | `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |
-| `crates/rustman-http/src/cookies.rs` and `tests/wire.rs` show formatting-only changes | working tree | A blanket `cargo fmt -p rustman-http` during PF1 reformatted two files this plan does not touch; the revert was blocked, so the diff is still there and should be dropped (`git checkout -- <both files>`) or committed on its own before the PF1 commit | open |
+| `crates/rustman-http/src/cookies.rs` and `tests/wire.rs` show formatting-only changes | working tree | A blanket `cargo fmt -p rustman-http` during PF1 reformatted two files this plan does not touch; the revert was blocked, so the diff is still there and should be dropped (`git checkout -- <both files>`) or committed on its own before the PF1 commit | resolved: tree clean at `51c1138` |
 | A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 
 ## Critical files

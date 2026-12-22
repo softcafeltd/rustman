@@ -225,6 +225,7 @@ pub fn full_session() -> AppSession {
         tls_force_tls12: true,
         tls_force_tls13: true,
         auto_check_updates: true,
+        require_vault: false,
         ..AppSession::default()
     }
 }

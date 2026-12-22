@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use rustman_core::store::SessionStore;
-
 use crate::message::{AppMsg, Message};
 use crate::services::http::TlsPin;
 use crate::state::session::AppSession;
@@ -23,9 +21,12 @@ pub(crate) fn persist_session(state: &mut AppState) {
     let Some(store) = state.store.as_ref().filter(|store| store.writable()) else {
         return;
     };
-    let session = session_from_state(state);
+    let mut session = session_from_state(state);
     store.write_with(
-        move |store| store.save_session(&session),
+        move |store| {
+            crate::services::storage::save_sealed_session(store.connection(), &mut session)
+                .map_err(rustman_core::store::StoreError::new)
+        },
         |e| Message::App(AppMsg::StoreFailed(e)),
     );
 }
@@ -75,6 +76,7 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         tls_force_tls13: state.tls_options.pin == TlsPin::Tls13,
         network: state.network.clone(),
         auto_check_updates: false,
+        require_vault: state.vault.require,
     }
 }
 
@@ -543,5 +545,101 @@ mod network_tests {
         super::restore_settings(&mut restored, &session);
         assert_eq!(restored.network.proxy_url, "http://127.0.0.1:3128");
         assert_eq!(restored.network_draft, restored.network);
+    }
+}
+
+#[cfg(test)]
+mod vault_tests {
+    use std::sync::Arc;
+
+    use rustman_store::vault::{KeyStore, MemoryKeyStore, VaultStatus};
+
+    use super::*;
+    use crate::test_support::TempDir;
+
+    const TAB_TOKEN: &str = "tab-draft-token-81";
+
+    fn raw_session(state: &AppState) -> String {
+        state
+            .db()
+            .query_row("SELECT data FROM session WHERE key='current'", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn an_open_tab_s_token_is_sealed_in_the_session_and_restored() {
+        let dir = TempDir::new("vault-session");
+        let keys: Arc<dyn KeyStore> = Arc::new(MemoryKeyStore::default());
+        let mut state = crate::app::boot::load_with(dir.path().to_path_buf(), keys.clone());
+        assert!(matches!(
+            state.vault.status,
+            Some(VaultStatus::Sealed {
+                newly_sealed: true,
+                ..
+            })
+        ));
+        assert!(state.session_dirty, "the first sealing saves the session");
+        assert!(state.vault.warning.is_none());
+        let tab = state
+            .tabs
+            .tabs
+            .first_mut()
+            .expect("a fresh start opens a tab");
+        tab.bearer_token = TAB_TOKEN.to_owned();
+
+        persist_session(&mut state);
+        let raw = raw_session(&state);
+        assert!(!raw.contains(TAB_TOKEN));
+        assert!(raw.contains(rustman_store::vault::SEALED_PREFIX));
+        drop(state);
+
+        let restored = crate::app::boot::load_with(dir.path().to_path_buf(), keys);
+        assert_eq!(restored.tabs.tabs[0].bearer_token, TAB_TOKEN);
+        assert!(!restored.session_dirty);
+    }
+
+    #[test]
+    fn a_wrong_key_opens_read_only_and_says_how_to_recover() {
+        let dir = TempDir::new("vault-locked");
+        drop(crate::app::boot::load_with(
+            dir.path().to_path_buf(),
+            Arc::new(MemoryKeyStore::default()),
+        ));
+
+        let state = crate::app::boot::load_with(
+            dir.path().to_path_buf(),
+            Arc::new(MemoryKeyStore::default()),
+        );
+
+        assert!(state.store.as_ref().is_some_and(|s| !s.writable()));
+        assert!(
+            state
+                .storage_error
+                .as_deref()
+                .is_some_and(|e| e.contains("import the recovery key"))
+        );
+    }
+
+    #[test]
+    fn require_vault_without_a_keyring_saves_nothing() {
+        let dir = TempDir::new("vault-require");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        assert!(state.vault.warning.is_some(), "plaintext is always flagged");
+        state.vault.require = true;
+        persist_session(&mut state);
+        drop(state);
+
+        let state = crate::app::boot::load(dir.path().to_path_buf());
+
+        assert!(state.vault.require);
+        assert!(state.store.as_ref().is_some_and(|s| !s.writable()));
+        assert!(
+            state
+                .storage_error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("Require encryption is on"))
+        );
     }
 }

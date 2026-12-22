@@ -12,3 +12,4 @@ pub mod session;
 pub mod sidebar;
 pub mod tabs;
 pub mod var_card;
+pub mod vault;

@@ -87,6 +87,8 @@ pub struct AppSession {
     /// sessions that predate the setting get the new quiet behavior too.
     #[serde(default)]
     pub auto_check_updates: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_vault: bool,
 }
 
 fn default_timeout_ms() -> u64 {

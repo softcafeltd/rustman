@@ -5,6 +5,7 @@ use rustman_core::domain::environment::AppEnvironment;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{DbError, atomically};
+use crate::vault::Sealer;
 
 /// The `variable_flags` column: names only, the values live in `variables`.
 #[derive(Default, Serialize, Deserialize)]
@@ -19,9 +20,11 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT id, name, variables, is_active, variable_flags FROM environments ORDER BY name ASC",
     )?;
+    let sealer = Sealer::for_connection(conn);
     let rows = stmt.query_map([], |r| {
         let id: String = r.get(0)?;
         let mut variables = variables(r.get_ref(2)?.as_str()?, &id);
+        sealer.unseal_all(variables.values_mut());
         let flags = flags(r.get_ref(4)?.as_str()?, &id);
         let disabled = flags
             .disabled
@@ -63,7 +66,16 @@ fn variables(json: &str, env_id: &str) -> HashMap<String, String> {
 /// back keeps the stored text, so a rename or an activation can't destroy
 /// what is still there to be repaired.
 pub(crate) fn save(conn: &Connection, env: &AppEnvironment) -> Result<(), DbError> {
-    let all: HashMap<&String, &String> = env.all_values().collect();
+    let sealer = Sealer::for_connection(conn);
+    let mut all: HashMap<&String, String> = env
+        .all_values()
+        .map(|(name, value)| (name, value.clone()))
+        .collect();
+    sealer.seal_all(
+        all.iter_mut()
+            .filter(|(name, _)| env.secret.contains(name.as_str()))
+            .map(|(_, value)| value),
+    )?;
     let variables = serde_json::to_string(&all)?;
     let flags = serde_json::to_string(&Flags {
         disabled: env

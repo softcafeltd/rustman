@@ -24,6 +24,7 @@ const MIGRATIONS: &[Migration] = &[
     past_runs,
     load_runs,
     flows,
+    crate::vault::vault_meta_table,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its

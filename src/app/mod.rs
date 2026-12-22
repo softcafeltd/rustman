@@ -194,6 +194,7 @@ pub struct AppState {
     pub session_changed_at: std::time::Instant,
     /// Current keyboard modifiers (see `Message::ModifiersChanged`).
     pub keyboard_modifiers: iced::keyboard::Modifiers,
+    pub vault: crate::state::vault::VaultPanel,
 }
 
 /// A state booted from an empty data dir, for tests that render views.

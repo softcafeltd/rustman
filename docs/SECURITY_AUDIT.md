@@ -20,7 +20,7 @@ Static review of the app, the workspace crates and the two vendored dependencies
 | F8 | `rustman-engine` source | No network, process or file-system APIs. | None | Verified |
 | F9 | `iced-code-editor` fork | Contains an LSP client that spawns `rust-analyzer`, behind cargo feature `lsp-process`, which the app does not enable. | None while disabled | Verified |
 | F10 | Dependency advisories | `cargo audit` found 30 vulnerabilities (zip, zstd, quinn, cookie, url, libsqlite3-sys, and others). After updating the lockfile, calamine 0.39, rusqlite 0.41 and zip 9, 2 remain: `quick-xml` 0.39.4, used only by the `wayland-scanner` build script on bundled protocol XML. | Was High, now None at runtime | Fixed; remaining 2 and 2 unmaintained-crate notices are ignored in `deny.toml` with reasons |
-| F11 | Secrets at rest | Auth secrets are stored in plaintext in the local SQLite database. The data directory is created 0700 and files 0600 on Unix (`crates/rustman-store/src/data_dir.rs`); on Windows it relies on the user profile ACL. Secrets are stripped from Git commits and exports unless "Include secrets" is chosen. | Medium on a shared machine | Decided: no encryption now (S1.7), see below |
+| F11 | Secrets at rest | Until SV1, auth secrets were stored in plaintext in the local SQLite database, protected only by file permissions (0700/0600 on Unix, the profile ACL on Windows). SV1 seals every credential field with XChaCha20-Poly1305 under a key held in the OS keyring; see "Review: secrets at rest with the OS keyring (SV1, G4)". Secrets are still stripped from Git commits and exports unless "Include secrets" is chosen. | Low; residual risks listed in the review | Changed by SV1 (decision S1.7 reversed) |
 | F12 | TLS | A setting accepts invalid certificates. The status bar shows a "TLS checks off" chip while it is on. | Low | Accepted: explicit and visible |
 | F13 | Redirects | Redirects are followed manually, capped at 10. Leaving the origin drops every header the user supplied, including `Authorization`, and the body for non-resending methods (`crates/rustman-http/src/redirect.rs`). | None | Verified (S1.8) |
 | F14 | Cookies | The HTTP client keeps one in-memory cookie store for the process, shared by all requests, like a browser jar. | Low | Accepted |
@@ -32,7 +32,38 @@ Static review of the app, the workspace crates and the two vendored dependencies
 
 ## Decision: secrets at rest (S1.7)
 
+Superseded by advanced-users decision 3 (2026-12-05) and implemented in SV1; the review below replaces it. The original reasoning is kept for the record.
+
 Encrypting the SQLite file with a key stored beside it adds little. A key held in the OS vault (Windows Credential Manager, macOS Keychain, Secret Service) would help, but it adds a platform-specific dependency and, on Linux, a desktop-session service that may be missing on minimal systems. Postman also stores local data unencrypted. The current protection is restrictive file permissions plus keeping secrets out of exports and commits. Revisit if the tool is used on shared machines.
+
+## Review: secrets at rest with the OS keyring (SV1, G4)
+
+Reviewed 2026-12-22 against `crates/rustman-store/src/vault.rs`, its callers in the store modules, `src/app/boot.rs`, `src/services/mod.rs` and `crates/rustman-cli/src/source.rs`.
+
+**Threat model.** The vault protects secrets in a copied or stolen `rustman.db` (backups, synced folders, a disk image, another user account reading a misconfigured profile). It does not protect against code running as the same user: such code can ask the OS keyring for the key, as Rustman does. On Linux the Secret Service collection is usually unlocked at login, so the same holds there.
+
+**What is sealed.** Every field `rustman_core::secrets` classifies as a credential: request auth fields (bearer token, Basic and Digest passwords, API key value, JWT secret, Cookie auth string, OAuth 2.0 access token, client secret and password, AWS secret key and session token), cookie rows, the values of credential headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, `Api-Key`, `X-Auth-Token`), collection and folder auth, the initial and current values of secret-kind collection and global variables, the values of environment variables marked secret, and the same request fields of the tabs saved in the session. A value that is empty or only `{{references}}` is left as it is. Names, URLs, bodies and every other field stay plaintext, so search, rename (`json_set`) and the git store work unchanged.
+
+**Cryptography.** XChaCha20-Poly1305 (`chacha20poly1305` 0.11, RustCrypto, pure Rust) with a random 256-bit key from the OS generator (`getrandom`) and a fresh random 192-bit nonce for every value, so nonce reuse is not a practical risk. A sealed value is `enc:v1:` followed by base64 of nonce and ciphertext with its tag; the version tag leaves room for a later format. No associated data binds a value to its row or field: someone who can write the database could move one sealed value into another field of the same data. That needs write access to the file, which already allows far worse, so it is accepted.
+
+**Key handling.** The key is stored with `keyring` 3.6 as service `rustman`, account the first 16 bytes of SHA-256 of the canonical data directory path in hex, so two data directories never share a key: Windows Credential Manager, macOS Keychain, or Secret Service through `dbus-secret-service` (libdbus built from source, `crypto-rust` for the session encryption). A new key is written and read back before anything is sealed with it, so a keyring that drops writes is caught. In memory the key is held in `Zeroizing` buffers and wiped on drop; plaintext values, once opened, live in ordinary strings like any other request data. The database stores only `key_check`, a sealed known text, so a wrong key is told apart from a right one without storing anything derived from the key in the clear.
+
+**Migration.** The first start with a keyring and a writable data directory copies the database with `VACUUM INTO` to `rustman.db.pre-vault` (0600 on Unix), seals every secret and writes `key_check` in one savepoint, then checkpoints the WAL and runs `VACUUM`, so the old plaintext pages do not stay behind in the file or the WAL. On failure nothing is sealed and the data stays plaintext. The copy is deleted at the next start that unlocks the vault (decision 15). Until then a plaintext copy of the secrets is on disk; this is the agreed price of recovering from a keyring lost mid-migration.
+
+**Failure modes.**
+- No keyring (decision 14): secrets stay plaintext and the status bar says so on every start. With **Require encryption** on, the app opens read-only instead of saving plaintext.
+- Keyring holds no key, or the wrong key, for sealed data: the app opens read-only with "Vault key does not match this data; import the recovery key". Sealed values that cannot be opened are read as empty strings, so ciphertext is never sent as a credential.
+- Keyring unreachable for sealed data: read-only with the keyring's own error.
+- `rustman-cli` reads the same key and never seals or writes secrets; `--no-vault` refuses sealed data, and a missing or wrong key fails with exit code 2.
+
+**Recovery key.** Settings, Security shows the key as base64 on request, with Copy and Hide. Copying puts it on the system clipboard, where clipboard history tools can keep it; the page says what the key unlocks. Import checks the key against `key_check` before writing it to the keyring, and the data unlocks at the next start.
+
+**Residual risks and follow-ups.**
+- History keeps a plaintext copy of each sent request, credentials included; masking is SV3.1.
+- A proxy URL with `user:password@` in Settings, Network is stored plaintext in the session.
+- A plaintext value that happens to start with `enc:v1:` is treated as sealed and read as empty.
+- The vault binds to the database file by the path string SQLite reports; connections opened on another spelling of the same path would not find it. Every opener in the app and the CLI builds the path the same way.
+- New dependencies: `chacha20poly1305`, `keyring` (with `dbus`, `libdbus-sys`, `dbus-secret-service`, `linux-keyutils` on Linux, `security-framework` on macOS, `windows-sys` on Windows) and `zeroize`. `cargo deny check` passes for bans, licenses and sources; the advisories check fails on three `serde_json` advisories (RUSTSEC-2026-0649, -0650, -0659) that fail the same way without SV1.
 
 ## Guards
 

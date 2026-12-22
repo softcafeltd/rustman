@@ -3,6 +3,7 @@
 use crate::domain::collection::SavedRequest;
 use crate::domain::group::{ImportedCollection, ImportedGroup};
 use crate::domain::model::AuthSettings;
+use crate::domain::request::KeyValue;
 use crate::domain::variable::{Variable, VariableKind};
 use crate::template::is_only_placeholders;
 
@@ -23,46 +24,47 @@ pub const CREDENTIAL_HEADERS: [&str; 6] = [
     "X-Auth-Token",
 ];
 
-/// Blanks every credential [`is_secret_value`] flags in `request`: the
-/// bearer token, Basic password, API key value, JWT secret and Cookie auth
-/// string whichever auth is active, every cookie row's value, and the value
-/// of each [`CREDENTIAL_HEADERS`] row. Names, enabled flags and row order
-/// stay. Params are left alone: a credential can't be told from their names.
-pub fn strip_secrets(request: &mut SavedRequest) {
-    let auth = [
-        &mut request.bearer_token,
-        &mut request.basic_pass,
-        &mut request.api_key_value,
-        &mut request.jwt_secret,
-        &mut request.cookie_string,
-        &mut request.oauth2.access_token,
-        &mut request.oauth2.client_secret,
-        &mut request.oauth2.password,
-        &mut request.digest.pass,
-        &mut request.aws_sigv4.secret_key,
-        &mut request.aws_sigv4.session_token,
-    ];
-    let cookies = request.cookies.iter_mut().map(|row| &mut row.value);
-    let headers = request
-        .headers
+pub fn credential_values<'a>(
+    auth: [&'a mut String; 11],
+    cookies: &'a mut [KeyValue],
+    headers: &'a mut [KeyValue],
+) -> impl Iterator<Item = &'a mut String> {
+    let cookies = cookies.iter_mut().map(|row| &mut row.value);
+    let headers = headers
         .iter_mut()
-        .filter(|row| {
-            CREDENTIAL_HEADERS
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(row.key.trim()))
-        })
+        .filter(|row| is_credential_header(&row.key))
         .map(|row| &mut row.value);
-    for value in auth.into_iter().chain(cookies).chain(headers) {
-        if is_secret_value(value) {
-            value.clear();
-        }
-    }
+    auth.into_iter().chain(cookies).chain(headers)
 }
 
-/// Blanks the credentials of every scheme `auth` holds, as [`strip_secrets`]
-/// does for a request.
-pub fn strip_auth_secrets(auth: &mut AuthSettings) {
-    let values = [
+fn is_credential_header(name: &str) -> bool {
+    CREDENTIAL_HEADERS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(name.trim()))
+}
+
+pub fn request_credentials(request: &mut SavedRequest) -> impl Iterator<Item = &mut String> {
+    credential_values(
+        [
+            &mut request.bearer_token,
+            &mut request.basic_pass,
+            &mut request.api_key_value,
+            &mut request.jwt_secret,
+            &mut request.cookie_string,
+            &mut request.oauth2.access_token,
+            &mut request.oauth2.client_secret,
+            &mut request.oauth2.password,
+            &mut request.digest.pass,
+            &mut request.aws_sigv4.secret_key,
+            &mut request.aws_sigv4.session_token,
+        ],
+        &mut request.cookies,
+        &mut request.headers,
+    )
+}
+
+pub fn auth_credentials(auth: &mut AuthSettings) -> impl Iterator<Item = &mut String> {
+    [
         &mut auth.bearer.token,
         &mut auth.basic.pass,
         &mut auth.api_key.value,
@@ -74,7 +76,33 @@ pub fn strip_auth_secrets(auth: &mut AuthSettings) {
         &mut auth.digest.pass,
         &mut auth.aws_sigv4.secret_key,
         &mut auth.aws_sigv4.session_token,
-    ];
+    ]
+    .into_iter()
+}
+
+pub fn variable_credentials(variables: &mut [Variable]) -> impl Iterator<Item = &mut String> {
+    variables
+        .iter_mut()
+        .filter(|variable| variable.kind == VariableKind::Secret)
+        .flat_map(|variable| std::iter::once(&mut variable.value).chain(variable.current.as_mut()))
+}
+
+/// Blanks every credential [`is_secret_value`] flags in `request`: the
+/// bearer token, Basic password, API key value, JWT secret and Cookie auth
+/// string whichever auth is active, every cookie row's value, and the value
+/// of each [`CREDENTIAL_HEADERS`] row. Names, enabled flags and row order
+/// stay. Params are left alone: a credential can't be told from their names.
+pub fn strip_secrets(request: &mut SavedRequest) {
+    blank_secrets(request_credentials(request));
+}
+
+/// Blanks the credentials of every scheme `auth` holds, as [`strip_secrets`]
+/// does for a request.
+pub fn strip_auth_secrets(auth: &mut AuthSettings) {
+    blank_secrets(auth_credentials(auth));
+}
+
+fn blank_secrets<'a>(values: impl Iterator<Item = &'a mut String>) {
     for value in values {
         if is_secret_value(value) {
             value.clear();
@@ -112,7 +140,6 @@ fn strip_group_secrets(group: &mut ImportedGroup) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::request::KeyValue;
 
     fn row(key: &str, value: &str, enabled: bool) -> KeyValue {
         KeyValue {

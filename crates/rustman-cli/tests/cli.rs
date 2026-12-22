@@ -418,6 +418,39 @@ fn a_saved_collection_runs_with_a_saved_environment() {
 }
 
 #[test]
+fn encrypted_saved_data_needs_its_key() {
+    let dir = TempDir::new("cli-vault");
+    let (base, _server) = serve();
+    saved_workspace(dir.path(), &base);
+    let store = SqliteStore::open(dir.path()).unwrap();
+    rustman_store::vault::unlock(
+        store.connection(),
+        dir.path(),
+        &rustman_store::vault::MemoryKeyStore::default(),
+        true,
+    )
+    .unwrap();
+    drop(store);
+    let data_dir = dir.path().to_string_lossy().into_owned();
+
+    let without_vault = cli(&["run", "Shop", "--data-dir", &data_dir, "--no-vault"]);
+    let foreign_key = cli(&["run", "Shop", "--data-dir", &data_dir]);
+
+    assert_eq!(without_vault.status.code(), Some(2));
+    assert!(
+        stderr(&without_vault).contains("is encrypted; run without --no-vault"),
+        "{}",
+        stderr(&without_vault)
+    );
+    assert_eq!(foreign_key.status.code(), Some(2));
+    let refusal = stderr(&foreign_key);
+    assert!(
+        refusal.contains("import the recovery key") || refusal.contains("OS keyring"),
+        "{refusal}"
+    );
+}
+
+#[test]
 fn nothing_to_run_is_a_usage_error() {
     let dir = TempDir::new("cli-errors");
     let data_dir = dir.path().to_string_lossy().into_owned();

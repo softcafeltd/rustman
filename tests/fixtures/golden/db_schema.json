@@ -493,5 +493,21 @@
       "default": "0",
       "primary_key": false
     }
+  ],
+  "vault_meta": [
+    {
+      "name": "key",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "value",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
   ]
 }
