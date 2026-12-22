@@ -16,6 +16,8 @@ use crate::state::tabs::RequestTabState;
 use crate::test_support::{TempDir, complete};
 use crate::test_window::TestWindow;
 
+mod mqtt;
+
 const PATIENCE: Duration = Duration::from_secs(10);
 
 fn scratch(name: &str) -> (AppState, TempDir) {

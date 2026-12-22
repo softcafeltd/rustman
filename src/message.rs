@@ -1,4 +1,5 @@
 use crate::services::http::HttpResult;
+use rustman_core::domain::mqtt::{MqttVersion, PayloadFormat, Qos};
 use rustman_core::domain::protocol::Protocol;
 use tokio::sync::mpsc;
 
@@ -254,6 +255,36 @@ pub enum LiveMsg {
         event: LiveEvent,
     },
     SocketIo(SocketIoEdit),
+    Mqtt(MqttEdit),
+}
+
+#[derive(Debug, Clone)]
+pub enum MqttEdit {
+    VersionSelected(MqttVersion),
+    ClientId(String),
+    Username(String),
+    Password(String),
+    CleanSession(bool),
+    KeepAlive(String),
+    WillToggled(bool),
+    Will(MessageEdit),
+    SubscriptionAdded,
+    SubscriptionRemoved(usize),
+    SubscriptionFilter(usize, String),
+    SubscriptionQos(usize, Qos),
+    SubscriptionToggled(usize),
+    SubscriptionSubmitted(usize),
+    Publish(MessageEdit),
+    Published,
+}
+
+#[derive(Debug, Clone)]
+pub enum MessageEdit {
+    Topic(String),
+    Payload(iced::widget::text_editor::Action),
+    FormatSelected(PayloadFormat),
+    QosSelected(Qos),
+    Retain(bool),
 }
 
 #[derive(Debug, Clone)]

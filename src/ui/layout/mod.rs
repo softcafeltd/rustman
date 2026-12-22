@@ -513,7 +513,9 @@ fn panes<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     if !protocol.is_http() {
         let editor = match protocol {
             Protocol::WebSocket => request::websocket::view(tab),
-            Protocol::SocketIo => crate::ui::live::view(tab, state.horizontal_layout, t),
+            Protocol::SocketIo | Protocol::Mqtt => {
+                crate::ui::live::view(tab, state.horizontal_layout, t)
+            }
             _ => crate::ui::widgets::kv_table::empty_state(&format!(
                 "This version of Rustman can't open {} requests.",
                 protocol.name()

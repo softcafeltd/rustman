@@ -1,6 +1,7 @@
 //! Connections that stay open: opening and closing them, what they bring,
 //! and what is sent on them.
 
+mod mqtt;
 mod socket_io;
 
 use iced::Task;
@@ -33,16 +34,22 @@ pub(super) fn handle(state: &mut AppState, msg: LiveMsg) -> Task<Message> {
             event,
         } => happened(state, &tab_id, session, event),
         LiveMsg::SocketIo(edit) => socket_io::edit(state, edit),
+        LiveMsg::Mqtt(edit) => mqtt::edit(state, edit),
     }
 }
 
 pub(super) fn connect(state: &mut AppState) -> Task<Message> {
     let env = state.effective_env();
+    let client = state.network.client_options(state.tls_options);
     let tab = state.tabs.active_tab_mut();
     if tab.live.is_open() {
         return Task::none();
     }
-    let address = resolve_url(&tab.url, env.as_ref());
+    let address = if tab.protocol == Protocol::Mqtt {
+        substitute(&tab.url, env.as_ref()).trim().to_owned()
+    } else {
+        resolve_url(&tab.url, env.as_ref())
+    };
     if address.is_empty() {
         tab.live.problem = Some("Type the server's address first.".to_owned());
         return Task::none();
@@ -54,7 +61,13 @@ pub(super) fn connect(state: &mut AppState) -> Task<Message> {
             socket_io::open(address, &tab.protocol_options.socket_io, env.as_ref(), stop)
                 .map(|events| run(tab, session.id, events))
         }
-        Protocol::Http | Protocol::WebSocket | Protocol::Mqtt | Protocol::Grpc => {
+        Protocol::Mqtt => client
+            .and_then(|client| {
+                let options = &tab.protocol_options.mqtt;
+                mqtt::open(address, options, env.as_ref(), client, stop)
+            })
+            .map(|events| run(tab, session.id, events)),
+        Protocol::Http | Protocol::WebSocket | Protocol::Grpc => {
             return Task::none();
         }
     };

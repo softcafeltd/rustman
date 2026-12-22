@@ -58,8 +58,8 @@ pub fn view<'a>(
     match protocol {
         Protocol::Http => bar = bar.push(send_or_cancel(tab, t)),
         Protocol::WebSocket => bar = bar.push(ws_action(tab, t)),
-        Protocol::SocketIo => bar = bar.push(live_action(tab, t)),
-        Protocol::Mqtt | Protocol::Grpc => {}
+        Protocol::SocketIo | Protocol::Mqtt => bar = bar.push(live_action(tab, t)),
+        Protocol::Grpc => {}
     }
     if protocol.is_http() {
         bar = bar.push(actions_menu(open_menu == Some(MenuId::UrlActions), t));

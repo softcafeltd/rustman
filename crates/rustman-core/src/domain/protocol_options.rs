@@ -1,11 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+use super::mqtt::MqttOptions;
+
 /// What a request needs beyond its URL when it isn't an HTTP one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProtocolOptions {
     #[serde(skip_serializing_if = "SocketIoOptions::is_default")]
     pub socket_io: SocketIoOptions,
+    #[serde(skip_serializing_if = "MqttOptions::is_default")]
+    pub mqtt: MqttOptions,
 }
 
 impl ProtocolOptions {
@@ -15,7 +19,7 @@ impl ProtocolOptions {
 
     /// The fields that hold credentials.
     pub fn credentials(&mut self) -> impl Iterator<Item = &mut String> {
-        [&mut self.socket_io.auth].into_iter()
+        [&mut self.socket_io.auth, &mut self.mqtt.password].into_iter()
     }
 }
 

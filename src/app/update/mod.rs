@@ -1,6 +1,6 @@
 use iced::Task;
 
-use crate::message::{CaptureMsg, LayoutMsg, LiveMsg, Message, SocketIoEdit};
+use crate::message::{CaptureMsg, LayoutMsg, LiveMsg, Message, MqttEdit, SocketIoEdit};
 
 use super::AppState;
 
@@ -160,6 +160,7 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | LiveMsg::Disconnected
                 | LiveMsg::Happened { .. }
                 | LiveMsg::SocketIo(SocketIoEdit::WantsAck(_) | SocketIoEdit::Emitted)
+                | LiveMsg::Mqtt(MqttEdit::Published)
         )
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient

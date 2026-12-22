@@ -10,12 +10,15 @@ mod digest;
 mod error;
 mod events;
 mod fetch;
+pub mod mqtt;
 mod redirect;
 mod request;
 mod response;
 mod sigv4;
 pub mod socketio;
 mod timing;
+#[cfg(feature = "mqtt")]
+mod tls;
 mod transport;
 pub mod websocket;
 

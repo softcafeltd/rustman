@@ -9,6 +9,7 @@ pub mod headers;
 pub mod history;
 pub mod ids;
 pub mod model;
+pub mod mqtt;
 pub mod oauth2;
 pub mod passthrough;
 pub mod protocol;

@@ -10,6 +10,9 @@ use rustman_core::domain::environment::AppEnvironment;
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
 use rustman_core::domain::history::HistoryEntry;
 use rustman_core::domain::model::{AuthSettings, AwsSigV4Auth, DigestAuth};
+use rustman_core::domain::mqtt::{
+    MqttMessage, MqttOptions, MqttSubscription, MqttVersion, PayloadFormat, Qos,
+};
 use rustman_core::domain::oauth2::{OAuth2Auth, OAuth2Grant};
 use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
@@ -509,6 +512,35 @@ pub fn request_variants() -> Vec<SavedRequest> {
 }
 
 /// One saved request per protocol other than HTTP.
+fn mqtt_options() -> MqttOptions {
+    MqttOptions {
+        version: MqttVersion::V5,
+        client_id: "storefront".into(),
+        username: "ada".into(),
+        password: "{{mqtt_password}}".into(),
+        clean_session: false,
+        keep_alive: 30,
+        will: Some(MqttMessage {
+            topic: "storefront/state".into(),
+            payload: "offline".into(),
+            retain: true,
+            ..MqttMessage::default()
+        }),
+        subscriptions: vec![MqttSubscription {
+            filter: "orders/+".into(),
+            qos: Qos::AtLeastOnce,
+            enabled: true,
+        }],
+        publish: MqttMessage {
+            topic: "orders/1".into(),
+            payload: "00ff".into(),
+            format: PayloadFormat::Hex,
+            qos: Qos::ExactlyOnce,
+            retain: false,
+        },
+    }
+}
+
 pub fn protocol_requests() -> Vec<SavedRequest> {
     use rustman_core::domain::protocol::Protocol;
     [
@@ -529,6 +561,9 @@ pub fn protocol_requests() -> Vec<SavedRequest> {
             options.listen = "news, message".into();
             options.emit_event = "message".into();
             options.emit_args = r#"[{"text": "hi"}]"#.into();
+        }
+        if protocol == Protocol::Mqtt {
+            request.protocol_options.mqtt = mqtt_options();
         }
         request
     })

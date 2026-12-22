@@ -176,7 +176,7 @@ fn build(
 }
 
 /// The bytes of the PEM file at `path`, or an error naming it as `what`.
-fn read_pem(path: &Path, what: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn read_pem(path: &Path, what: &str) -> Result<Vec<u8>, String> {
     const LIMIT: u64 = 1024 * 1024;
     let size = std::fs::metadata(path)
         .map_err(|e| format!("Can't read the {what} file {}: {e}", path.display()))?

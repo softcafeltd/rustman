@@ -75,6 +75,37 @@
     "sort_order": 0,
     "name": "MQTT",
     "protocol": "Mqtt",
+    "protocol_options": {
+      "mqtt": {
+        "version": "5",
+        "client_id": "storefront",
+        "username": "ada",
+        "password": "{{mqtt_password}}",
+        "clean_session": false,
+        "keep_alive": 30,
+        "will": {
+          "topic": "storefront/state",
+          "payload": "offline",
+          "format": "Text",
+          "qos": "AtMostOnce",
+          "retain": true
+        },
+        "subscriptions": [
+          {
+            "filter": "orders/+",
+            "qos": "AtLeastOnce",
+            "enabled": true
+          }
+        ],
+        "publish": {
+          "topic": "orders/1",
+          "payload": "00ff",
+          "format": "Hex",
+          "qos": "ExactlyOnce",
+          "retain": false
+        }
+      }
+    },
     "method": "Get",
     "url": "mqtt://localhost:1883",
     "headers": [],

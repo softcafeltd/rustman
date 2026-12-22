@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use iced::widget::text_editor;
 use rustman_core::domain::protocol_options::ProtocolOptions;
+use rustman_http::mqtt::MqttHandle;
 use rustman_http::socketio::SocketIoHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -12,6 +13,7 @@ use crate::state::message_log::{LogPhase, MessageLog};
 #[derive(Debug, Clone)]
 pub enum LiveHandle {
     SocketIo(SocketIoHandle),
+    Mqtt(MqttHandle),
 }
 
 pub struct LiveSession {
@@ -60,6 +62,8 @@ pub struct LivePanel {
     pub auth: text_editor::Content,
     pub args: text_editor::Content,
     pub wants_ack: bool,
+    pub will: text_editor::Content,
+    pub payload: text_editor::Content,
     /// Why the last Connect or Emit did nothing.
     pub problem: Option<String>,
     pub session: Option<LiveSession>,
@@ -67,9 +71,13 @@ pub struct LivePanel {
 
 impl LivePanel {
     pub fn of(options: &ProtocolOptions) -> Self {
+        let mqtt = &options.mqtt;
+        let will = mqtt.will.as_ref().map_or("", |will| &will.payload);
         Self {
             auth: text_editor::Content::with_text(&options.socket_io.auth),
             args: text_editor::Content::with_text(&options.socket_io.emit_args),
+            will: text_editor::Content::with_text(will),
+            payload: text_editor::Content::with_text(&mqtt.publish.payload),
             ..Self::default()
         }
     }

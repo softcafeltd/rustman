@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 30 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR2). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PR3 (MQTT). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 31 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR3). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PR4 (gRPC unary). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -85,7 +85,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | PR0 | Explicit request protocol field | DONE | PR1-PR5 | G1, G3 |
 | PR1 | Server-Sent Events stream view | DONE | none | PR0 |
 | PR2 | Socket.IO | DONE | none | PR0 |
-| PR3 | MQTT | NOT STARTED | none | PR0, G2 |
+| PR3 | MQTT | DONE | none | PR0, G2 |
 | PR4 | gRPC unary (proto files and reflection) | NOT STARTED | PR5 | PR0, G2 |
 | PR5 | gRPC streaming (server, client, bidi) | NOT STARTED | none | PR4 |
 
@@ -796,13 +796,13 @@ Exit criteria:
 
 ## Phase PR3: MQTT
 
-Status: NOT STARTED · Blocks: none · Depends on: PR0, G2 · Est: 4 days
+Status: DONE · Blocks: none · Depends on: PR0, G2 · Est: 4 days
 
-- [ ] PR3.1 `rumqttc` behind feature `mqtt` (decision 20): MQTT 3.1.1 and 5, TCP and TLS (reuse CA/client cert options), username/password, client id, clean session, keep-alive, last will.
-- [ ] PR3.2 Editor: subscriptions (topic filter, QoS), publish composer (topic, QoS, retain, payload text/JSON/hex), message log with topic filter.
+- [x] PR3.1 `rumqttc` behind feature `mqtt` (decision 20): MQTT 3.1.1 and 5, TCP and TLS (reuse CA/client cert options), username/password, client id, clean session, keep-alive, last will. Only its packets and acknowledgement state are used, with TLS features off: they depend on `rustls-webpki` 0.102, which fails G2. The connection, TLS and keep-alive are in `rustman_http::mqtt`.
+- [x] PR3.2 Editor: subscriptions (topic filter, QoS), publish composer (topic, QoS, retain, payload text/JSON/hex), message log with topic filter.
 
 Exit criteria:
-- [ ] Integration test against `rumqttd` dev-dependency broker or a minimal in-test broker; G2 met.
+- [x] Integration test against `rumqttd` dev-dependency broker or a minimal in-test broker; G2 met. `crates/rustman-http/tests/mqtt.rs` runs both versions against an in-test broker, and TLS; the packet parsers are fuzzed.
 
 ## Phase PR4: gRPC unary
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | PR2 | this commit | Socket.IO sessions; `protocol_options` and the live session view are what PR3 builds on. |
+| 2026-12-22 | PR3 | this commit | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |
+| 2026-12-22 | PR2 | `b35907a` | Socket.IO sessions; `protocol_options` and the live session view are what PR3 builds on. |
 | 2026-12-22 | PR1 | `4425bfc` | Event streams with a live log that PR2, PR3 and PR5 reuse. |
 | 2026-12-22 | PR0 | `fa00a35` | Requests store their protocol; new fixture only, no existing one changed. |
 | 2026-12-22 | FL3 | `f8dcc42` | `rustman-cli flow` with the options, output and reports of `run`. |
@@ -900,7 +901,7 @@ Exit criteria:
 | Issue | Where | Effect | Owner |
 |---|---|---|---|
 | `the_identity_is_the_one_git_itself_would_commit_with` fails | `crates/rustman-git/tests/vcs.rs:743`, `:764` | `cargo test --workspace` is red on this machine; not caused by this plan; likely the machine's git identity config | open, not investigated |
-| `cargo deny check advisories` fails on `serde_json` (RUSTSEC-2026-0649, -0650, -0659) | `Cargo.lock` | G2 cannot be fully met until `serde_json` is updated or the advisories are assessed; fails the same way without SV1 | open |
+| `cargo deny check advisories` fails on `serde_json` (RUSTSEC-2026-0649, -0650, -0659) | `Cargo.lock` | G2 cannot be fully met until `serde_json` is updated or the advisories are assessed; fails the same way without SV1 | closed: `serde_json` 1.0.157 |
 | `cargo clippy -p rustman-core -- -D warnings` fails | `batch.rs`, `bulk.rs`, `contract.rs`, `flow/`, `matrix.rs`, `retry.rs`, `script.rs`, `script_chain.rs`, `domain/` | Lints of the current toolchain; none in files SV1 changed | open |
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
 | `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |

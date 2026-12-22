@@ -1,5 +1,6 @@
 //! A connection that stays open: its settings beside its messages.
 
+mod mqtt;
 mod socket_io;
 
 use iced::widget::{checkbox, column, container, row, text, text_editor, text_input};
@@ -43,7 +44,8 @@ pub fn view<'a>(
         compose,
     } = match tab.effective_protocol() {
         Protocol::SocketIo => socket_io::form(tab, t),
-        Protocol::Http | Protocol::WebSocket | Protocol::Mqtt | Protocol::Grpc => Form {
+        Protocol::Mqtt => mqtt::form(tab, t),
+        Protocol::Http | Protocol::WebSocket | Protocol::Grpc => Form {
             connection: column![].into(),
             compose: column![].into(),
         },
@@ -129,7 +131,7 @@ fn labelled<'a>(
 
 fn input<'a>(
     placeholder: &'static str,
-    value: &'a str,
+    value: &str,
     edited: impl Fn(String) -> Message + 'a,
     t: &'a Tokens,
 ) -> text_input::TextInput<'a, Message> {
