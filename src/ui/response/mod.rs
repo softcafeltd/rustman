@@ -24,6 +24,9 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
     if tab.is_loading {
         return states::loading(tab, t);
     }
+    if !tab.leak_warning.is_empty() {
+        return states::held_back(tab, t);
+    }
     if tab.response.is_none() {
         return states::empty(t);
     }

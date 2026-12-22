@@ -2,11 +2,15 @@
 //! it is opened, off the UI thread.
 
 use iced::Task;
+use rustman_core::history_mask::restore_credentials;
 use rustman_core::store::StoreError;
 use rustman_core::text::human_size;
 
 use crate::app::AppState;
+use crate::domain::collection::SavedRequest;
+use crate::domain::group::inherited_auth;
 use crate::domain::history::{HistoryEntry, OmittedContent, OmittedPart};
+use crate::domain::model::Request;
 use crate::message::{Message, SidebarMsg};
 use crate::services::storage;
 use crate::state::tabs::RequestTabState;
@@ -31,17 +35,19 @@ pub(super) fn loaded(
 ) -> Task<Message> {
     let save = state.sidebar.history_save_pending.take();
     match result {
-        Ok(Some(entry)) => {
+        Ok(Some(mut entry)) => {
+            let live = entry
+                .source
+                .as_deref()
+                .and_then(|id| live_request(state, id));
+            let missing = restore_credentials(&mut entry.request, live.as_ref());
             open_as_draft(state, &entry);
-            if !entry.omitted.is_empty() {
-                state.status_message = Some(
-                    entry
-                        .omitted
-                        .iter()
-                        .map(omitted_note)
-                        .collect::<Vec<_>>()
-                        .join(" · "),
-                );
+            let mut notes: Vec<String> = entry.omitted.iter().map(omitted_note).collect();
+            if missing > 0 {
+                notes.push("Credentials aren't kept in history: enter them again".to_owned());
+            }
+            if !notes.is_empty() {
+                state.status_message = Some(notes.join(" · "));
             }
             if save.as_deref() == Some(entry.id.as_str()) {
                 return crate::app::update::save_dialog::save(state);
@@ -51,6 +57,19 @@ pub(super) fn loaded(
         Err(e) => state.status_message = Some(format!("Couldn't open the history entry: {e}")),
     }
     Task::none()
+}
+
+/// The saved request `id` as it is sent now, with the auth it inherits.
+fn live_request(state: &AppState, id: &str) -> Option<SavedRequest> {
+    let saved = state.requests.values().flatten().find(|r| r.id == id)?;
+    let collection = state
+        .collections
+        .iter()
+        .find(|c| c.id == saved.collection_id)?;
+    let parent = inherited_auth(collection, &state.groups, saved.group_id.as_deref());
+    let mut request = Request::from(saved.clone());
+    request.auth = request.auth.resolved_against(&parent);
+    Some(SavedRequest::from(request))
 }
 
 /// Drops one entry from the list and the database.

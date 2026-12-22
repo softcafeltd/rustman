@@ -173,6 +173,13 @@
       "not_null": false,
       "default": null,
       "primary_key": false
+    },
+    {
+      "name": "allowed_hosts",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
     }
   ],
   "flows": [

@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 15 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1, SV2, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: SV3 (secret hygiene). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 16 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: MK1 (`rustman-serve` and the mock engine). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -41,7 +41,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|---|---|
 | SV1 | Secrets encrypted at rest, key in OS keyring | DONE | CP2 | G1, G2, G3, G4 |
 | SV2 | Protected environments | DONE | none | G1 |
-| SV3 | Secret hygiene: redaction and leak warnings | NOT STARTED | none | SV1 |
+| SV3 | Secret hygiene: redaction and leak warnings | DONE | none | SV1 |
 
 ### Track MK: Local mock server
 
@@ -95,7 +95,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`); PR0 pending |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`); PR0 pending |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | SV1 met (2026-12-22); CP2 pending |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
@@ -132,7 +132,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
 - `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
 - No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
-- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 15: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows, 14 vault_meta, 15 environment protection.
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 15: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows, 14 vault_meta, 15 environment protection, 16 environment allowed hosts.
 
 ## Decisions log
 
@@ -143,7 +143,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
 | 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
 | 5 | Load testing in app and CLI, one engine shared by both (model and metrics in `rustman-core`, executor in `rustman-load`, see 23) | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05), implemented in PF2-PF4 |
-| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-15; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-16; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
@@ -472,15 +472,23 @@ Exit criteria:
 
 ## Phase SV3: Secret hygiene
 
-Status: NOT STARTED · Blocks: none · Depends on: SV1 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: SV1 · Est: 3 days
 
-- [ ] SV3.1 History: setting "Mask secrets in history" (default on) stores credential headers and auth values masked.
-- [ ] SV3.2 Leak warnings at send: a secret-kind variable's value in the URL query, or a request carrying an environment's secret to a host outside that environment's optional `allowed_hosts` list; warning banner with "Send anyway".
-- [ ] SV3.3 Console and script logs mask known secret values (exact match replace).
-- [ ] SV3.4 Exports (`ExportOptions.include_secrets = false` default) already strip; add a final scan that refuses an export containing a known secret value unless confirmed.
+- [x] SV3.1 History: setting "Mask secrets in history" (default on) stores credential headers and auth values masked.
+- [x] SV3.2 Leak warnings at send: a secret-kind variable's value in the URL query, or a request carrying an environment's secret to a host outside that environment's optional `allowed_hosts` list; warning in the response pane with "Send anyway".
+- [x] SV3.3 Console and script logs mask known secret values (exact match replace).
+- [x] SV3.4 Exports (`ExportOptions.include_secrets = false` default) already strip; add a final scan that refuses an export containing a known secret value unless confirmed.
+
+Notes:
+- Detection and masking live in `rustman-core::leaks` (`KnownSecrets`, `find_leaks`, `is_allowed_host`), history masking in `rustman-core::history_mask`.
+- Migration 16 adds `environments.allowed_hosts` as text (hosts separated by commas or spaces, `*.example.com` and ports allowed; empty allows any host).
+- A history entry remembers the saved request it came from (`history_source` inside `request_json`). Opening it restores masked credentials from that request, inherited auth included; one without a match is blanked, never sent as a mask. Entries recorded before SV3 are left as they were and age out at 100.
+- "Send anyway" covers later sends of the same tab while the warnings stay the same. It runs the pre-request scripts again.
+- Values shorter than 4 characters are not masked or searched for, since they match ordinary text.
+- Not checked for leaks: `pm.sendRequest`, OAuth token requests, WebSocket connections, redirects, the runner, load tests and `rustman-cli`. Test names and assertion messages are not masked.
 
 Exit criteria:
-- [ ] Tests for each warning; masked history entries still re-send correctly from the live request (values restored from the collection, not history).
+- [x] Tests for each warning; masked history entries still re-send correctly from the live request (values restored from the collection, not history): `a_secret_in_the_query_waits_for_an_answer_and_is_asked_about_once`, `a_secret_goes_to_another_host_only_after_send_anyway`, `a_masked_history_entry_sends_with_the_saved_request_s_credentials`, `logs_and_errors_mask_secrets_from_every_scope`, `an_export_that_still_holds_a_secret_waits_for_confirmation`.
 
 ---
 
@@ -768,6 +776,7 @@ Exit criteria:
 - [ ] `rustman-cli load` in a terminal (live line) and piped (plain lines); Ctrl-C stops and reports.
 - [ ] Vault: fresh install, migration from current DB, recovery key on a second user account. Also check each OS keyring for real (Windows Credential Manager entry `rustman`, macOS Keychain, GNOME Keyring/KWallet), a Linux build with vendored libdbus, and a headless Linux start showing the plaintext warning.
 - [ ] Protected environment blocks POST until confirmed.
+- [ ] Secret in a query and a host outside the allowed list show the warning; "Send anyway" sends; a history entry opens with its credentials; an export with a token typed in a body asks first.
 - [ ] Mock: start, hit from curl, unmatched → create example.
 - [ ] Proxy: capture `curl -x`, HTTPS with exported CA, breakpoint edit, HAR export.
 - [ ] Flow: login → list → for-each detail, branch on 401.
@@ -792,7 +801,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | SV2 | this commit | Protected environments: migration 15, confirmation on send with a 10-minute snooze, tick for runs, load tests and comparisons, `--allow-protected`, coloured band and chip. Full workspace run: 1353 tests pass; the two failures are the known `rustman-git` identity and `rustman-http` proxy tests. |
+| 2026-12-22 | SV3 | this commit | Secret hygiene: masked history, leak warnings at send, masked script logs, export scan, migration 16. Not looked at in the running app. |
+| 2026-12-22 | SV2 | `ef0a2bb` | Protected environments: migration 15, confirmation on send with a 10-minute snooze, tick for runs, load tests and comparisons, `--allow-protected`, coloured band and chip. Full workspace run: 1353 tests pass; the two failures are the known `rustman-git` identity and `rustman-http` proxy tests. |
 | 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 
 ## Known issues

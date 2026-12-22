@@ -18,7 +18,7 @@ struct Flags {
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, variables, is_active, variable_flags, protected, color
+        "SELECT id, name, variables, is_active, variable_flags, protected, color, allowed_hosts
          FROM environments ORDER BY name ASC",
     )?;
     let sealer = Sealer::for_connection(conn);
@@ -41,6 +41,7 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
             is_active: r.get(3)?,
             protected: r.get(5)?,
             color: r.get(6)?,
+            allowed_hosts: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -94,14 +95,16 @@ pub(crate) fn save(conn: &Connection, env: &AppEnvironment) -> Result<(), DbErro
             conn.execute("UPDATE environments SET is_active=0", [])?;
         }
         conn.execute(
-            "INSERT INTO environments (id, name, variables, is_active, variable_flags, protected, color)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO environments (id, name, variables, is_active, variable_flags, protected, color,
+                                       allowed_hosts)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  is_active = excluded.is_active,
                  variable_flags = excluded.variable_flags,
                  protected = excluded.protected,
                  color = excluded.color,
+                 allowed_hosts = excluded.allowed_hosts,
                  variables = CASE
                      WHEN excluded.variables = '{}' AND NOT json_valid(environments.variables)
                      THEN environments.variables
@@ -114,7 +117,8 @@ pub(crate) fn save(conn: &Connection, env: &AppEnvironment) -> Result<(), DbErro
                 env.is_active,
                 flags,
                 env.protected,
-                env.color
+                env.color,
+                env.allowed_hosts
             ],
         )?;
         Ok(())

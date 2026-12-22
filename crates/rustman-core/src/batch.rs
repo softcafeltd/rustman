@@ -119,6 +119,7 @@ impl Batch {
         let chain = |global: &str, listen| {
             let mut chain = build_chain(global, &current, groups, group_id, listen);
             chain.globals = variable_pairs(&self.globals);
+            chain.secrets.add_variables(&self.globals);
             chain.iteration.clone_from(&self.iteration);
             chain.fetch = self.fetch.clone();
             chain.contract = self.contracts.get(&current.id).cloned().unwrap_or_default();

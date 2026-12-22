@@ -429,10 +429,12 @@ fn an_environment_keeps_its_protection_and_color() {
     let mut env = environments().remove(0);
     env.protected = true;
     env.color = Some("#d13438".to_owned());
+    env.allowed_hosts = "api.test, *.example.com".to_owned();
     save_environment(&conn, &env).unwrap();
     let back = get_environments(&conn).unwrap().remove(0);
     assert!(back.protected);
     assert_eq!(back.color.as_deref(), Some("#d13438"));
+    assert_eq!(back.allowed_hosts, "api.test, *.example.com");
 
     env.protected = false;
     env.color = None;

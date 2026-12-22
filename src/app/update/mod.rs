@@ -429,6 +429,7 @@ mod open_cost {
             duration_ms: 2,
             request,
             omitted: Vec::new(),
+            source: None,
         }
     }
 

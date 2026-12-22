@@ -32,6 +32,7 @@ const ACTIONS: f32 = CONTROL_SM + SPACE_MD;
 /// buttons.
 const VARIABLE_ACTIONS: f32 = 2.0 * CONTROL_SM + SPACE_MD;
 const CHECKBOX: f32 = 14.0;
+const HOSTS_WIDTH: f32 = 130.0;
 const SWATCH: f32 = 12.0;
 const SWATCH_TARGET: f32 = 20.0;
 /// Share of a variable row given to the key.
@@ -330,6 +331,7 @@ fn variables<'a>(
     let mut table = column![
         protected_row(t, env),
         color_row(t, env),
+        allowed_hosts_row(t, env),
         container(columns)
             .height(CONTROL_SM)
             .align_y(Alignment::End)
@@ -412,6 +414,27 @@ fn protected_row<'a>(t: &'static Tokens, env: &'a AppEnvironment) -> Element<'a,
         t,
         row,
         "Ask before requests that can change data, runs and load tests",
+        None,
+    )
+}
+
+fn allowed_hosts_row<'a>(t: &'static Tokens, env: &'a AppEnvironment) -> Element<'a, Message> {
+    let id = env.id.clone();
+    let input = text_input("Any host", &env.allowed_hosts)
+        .on_input(move |hosts| {
+            Message::Sidebar(SidebarMsg::EnvironmentAllowedHostsChanged(
+                id.clone(),
+                hosts,
+            ))
+        })
+        .size(TEXT_SM)
+        .padding([2.0, SPACE_XS + 2.0])
+        .width(HOSTS_WIDTH)
+        .style(move |_, status| field::field(t, status));
+    tooltip::tooltip(
+        t,
+        setting(t, "Secrets go only to", input.into()),
+        "Warn before sending this environment's secrets to another host, like api.example.com, *.example.com",
         None,
     )
 }

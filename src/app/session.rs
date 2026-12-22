@@ -77,6 +77,7 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         network: state.network.clone(),
         auto_check_updates: false,
         require_vault: state.vault.require,
+        history_keeps_secrets: state.history_keeps_secrets,
     }
 }
 
@@ -117,6 +118,7 @@ pub(crate) fn restore_settings(state: &mut AppState, sess: &AppSession) {
         crate::state::session::default_ui_scale()
     };
     state.default_timeout_ms = sess.default_timeout_ms;
+    state.history_keeps_secrets = sess.history_keeps_secrets;
     state.default_timeout_text = sess.default_timeout_ms.to_string();
     state.global_pre_request_editor =
         iced::widget::text_editor::Content::with_text(&sess.global_pre_request_script);

@@ -995,6 +995,11 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
             }
         }
         RequestMsg::UnresolvedNoticeDismissed => tab.sent_unresolved.clear(),
+        RequestMsg::LeakAccepted => {
+            tab.accepted_leaks = std::mem::take(&mut tab.leak_warning);
+            return ask_or_send(state);
+        }
+        RequestMsg::LeakDismissed => tab.leak_warning.clear(),
         RequestMsg::FollowRedirectsToggled(follow) => {
             let wanted = (!follow).then_some(false);
             if tab.follow_redirects.unwrap_or(true) != follow {

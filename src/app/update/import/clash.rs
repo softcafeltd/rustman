@@ -172,6 +172,7 @@ mod tests {
             .collections
             .remove(0);
         import(&mut state, vec![original.clone()]);
+        drop(state.db());
 
         let reloaded = crate::app::boot::load(dir.path().to_path_buf());
         let stored = reloaded

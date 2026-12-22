@@ -63,6 +63,7 @@ fn entry_row(r: &Row<'_>) -> rusqlite::Result<Option<HistoryEntry>> {
     let Some(request) = decode(json, "history entry", &id) else {
         return Ok(None);
     };
+    let extras = extras(json);
     Ok(Some(HistoryEntry {
         id,
         timestamp: r.get(1)?,
@@ -71,7 +72,8 @@ fn entry_row(r: &Row<'_>) -> rusqlite::Result<Option<HistoryEntry>> {
         status: r.get(4)?,
         duration_ms: r.get(5)?,
         request,
-        omitted: omissions(json),
+        omitted: extras.history_omitted,
+        source: extras.history_source,
     }))
 }
 
@@ -83,20 +85,25 @@ struct StoredRequest<'a> {
     request: &'a SavedRequest,
     #[serde(skip_serializing_if = "<[OmittedPart]>::is_empty")]
     history_omitted: &'a [OmittedPart],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history_source: Option<&'a str>,
 }
 
-/// What [`add`] left out of a stored request. Only entries that lost
-/// something carry the key, so the rest skip the second parse.
-fn omissions(json: &str) -> Vec<OmittedPart> {
-    #[derive(Deserialize)]
-    struct Omissions {
-        #[serde(default)]
-        history_omitted: Vec<OmittedPart>,
+/// What [`StoredRequest`] adds to a request.
+#[derive(Default, Deserialize)]
+struct Extras {
+    #[serde(default)]
+    history_omitted: Vec<OmittedPart>,
+    #[serde(default)]
+    history_source: Option<String>,
+}
+
+/// Entries without either key skip the second parse.
+fn extras(json: &str) -> Extras {
+    if !json.contains("\"history_omitted\"") && !json.contains("\"history_source\"") {
+        return Extras::default();
     }
-    if !json.contains("\"history_omitted\"") {
-        return Vec::new();
-    }
-    serde_json::from_str::<Omissions>(json).map_or_else(|_| Vec::new(), |o| o.history_omitted)
+    serde_json::from_str(json).unwrap_or_default()
 }
 
 /// Records `entry` without request content over `limit` bytes, and drops
@@ -112,6 +119,7 @@ pub(crate) fn add(
     let request = serde_json::to_string(&StoredRequest {
         request: &entry.request,
         history_omitted: &entry.omitted,
+        history_source: entry.source.as_deref(),
     })?;
     atomically(conn, || {
         conn.execute(

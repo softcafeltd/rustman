@@ -32,6 +32,16 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
             Message::Settings(SettingsMsg::VaultRequireToggled),
         ),
     ));
+    items.push(setting_row(
+        t,
+        "Mask secrets in history",
+        "Keep passwords, tokens and cookies out of history. Opening an entry takes them from the saved request it was sent from.",
+        switch(
+            t,
+            !state.history_keeps_secrets,
+            Message::Settings(SettingsMsg::HistoryMaskToggled),
+        ),
+    ));
     let mut page = column![rows(t, items)].spacing(SPACE_MD);
     if let Some(outcome) = &vault.outcome {
         let (message, color) = match outcome {

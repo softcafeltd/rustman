@@ -25,6 +25,10 @@ pub struct AppEnvironment {
     pub protected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The hosts this environment's secrets may be sent to, as typed (see
+    /// [`is_allowed_host`](crate::leaks::is_allowed_host)). Empty allows any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub allowed_hosts: String,
 }
 
 impl AppEnvironment {

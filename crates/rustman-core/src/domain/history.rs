@@ -22,6 +22,9 @@ pub struct HistoryEntry {
     /// What was left out of `request` for its size.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<OmittedPart>,
+    /// The saved request this was sent from, to take masked credentials from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Request content left out of a history entry, and how large it was.
@@ -51,6 +54,7 @@ impl HistoryEntry {
             duration_ms,
             request,
             omitted: Vec::new(),
+            source: None,
         }
     }
 

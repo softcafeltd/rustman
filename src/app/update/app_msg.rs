@@ -238,6 +238,7 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             else {
                 return Task::none();
             };
+            let source = saved_as.as_ref().map(|(_, request_id)| request_id.clone());
             let has_tests = chain.scripts.iter().any(|s| !s.source.trim().is_empty())
                 || !request.scripts.test.trim().is_empty()
                 || !request.checks.is_empty();
@@ -262,11 +263,15 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             // every entry from one tab reopen that tab.
             let mut sent = SavedRequest::from(request);
             sent.id = uuid::Uuid::new_v4().to_string();
-            let entry = HistoryEntry::new(
+            if !state.history_keeps_secrets {
+                rustman_core::history_mask::mask_credentials(&mut sent);
+            }
+            let mut entry = HistoryEntry::new(
                 sent,
                 i32::from(status),
                 i64::try_from(duration_ms).unwrap_or(i64::MAX),
             );
+            entry.source = source;
             state.history.insert(0, entry.summary());
             if let Some(store) = &state.store {
                 store.write_with(

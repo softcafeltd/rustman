@@ -97,6 +97,9 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
             }));
         }
         SettingsMsg::VaultRequireToggled => state.vault.require = !state.vault.require,
+        SettingsMsg::HistoryMaskToggled => {
+            state.history_keeps_secrets = !state.history_keeps_secrets;
+        }
     }
     Task::none()
 }

@@ -10,10 +10,12 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::domain::collection::SavedRequest;
 use crate::domain::environment::AppEnvironment;
 use crate::domain::model::{BodyKind, Request};
 use crate::domain::request::{HttpMethod, KeyValue, reconcile_url_params};
 use crate::domain::response::HttpResponse;
+use crate::leaks::KnownSecrets;
 
 /// What a script can read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -177,6 +179,8 @@ pub struct ScriptChain {
     pub fetch: FetchHandle,
     /// Checked against the response by the test phase's last step.
     pub contract: crate::contract::ContractHandle,
+    /// Masked in what the scripts log.
+    pub secrets: crate::leaks::KnownSecrets,
 }
 
 impl ScriptChain {
@@ -192,6 +196,7 @@ impl ScriptChain {
             iteration: None,
             fetch: FetchHandle::default(),
             contract: crate::contract::ContractHandle::default(),
+            secrets: crate::leaks::KnownSecrets::default(),
         }
     }
 }
@@ -252,6 +257,21 @@ pub struct ScriptsOutcome {
 }
 
 impl ScriptsOutcome {
+    fn mask(&mut self, secrets: &KnownSecrets) {
+        for text in self.logs.iter_mut().chain(&mut self.error) {
+            *text = secrets.mask(text);
+        }
+    }
+
+    fn mask_credentials_of(&mut self, request: &Request) {
+        if self.logs.is_empty() && self.error.is_none() {
+            return;
+        }
+        let mut secrets = KnownSecrets::default();
+        secrets.add_request(&SavedRequest::from(request.clone()));
+        self.mask(&secrets);
+    }
+
     /// Sets the headers the scripts set on `request`, and makes the body
     /// they set the one it sends.
     fn apply_to(&self, request: &mut Request) {
@@ -402,7 +422,8 @@ pub fn prepare(
     request: &mut Request,
     env: Option<&mut AppEnvironment>,
 ) -> ScriptsOutcome {
-    let outcome = run_pre_request(host, chain, request, env);
+    let mut outcome = run_pre_request(host, chain, request, env);
+    outcome.mask_credentials_of(request);
     if outcome.error.is_none() {
         outcome.apply_to(request);
     }
@@ -443,6 +464,7 @@ pub fn run_tests(
     let mut outcome = run_scripts(host, &scripts, chain, env.as_deref_mut(), |_, env| {
         sent.input(request, env, response)
     });
+    outcome.mask_credentials_of(request);
     crate::checks::apply(&request.checks, response, env, &mut outcome);
     crate::contract::apply(
         &chain.contract,
@@ -465,6 +487,10 @@ fn run_scripts(
     mut input: impl FnMut(&ScriptsOutcome, Option<&AppEnvironment>) -> ScriptInput,
 ) -> ScriptsOutcome {
     let mut outcome = ScriptsOutcome::default();
+    let mut secrets = chain.secrets.clone();
+    if let Some(env) = env.as_deref() {
+        secrets.add_environment(env);
+    }
     for (label, source) in scripts.iter().filter(|(_, s)| !s.trim().is_empty()) {
         let mut script_input = input(&outcome, env.as_deref());
         script_input.collection_vars = vars_after(&chain.collection_vars, &outcome.collection_vars);
@@ -516,6 +542,10 @@ fn run_scripts(
             }
         }
     }
+    if let Some(env) = env.as_deref() {
+        secrets.add_environment(env);
+    }
+    outcome.mask(&secrets);
     outcome
 }
 
@@ -666,6 +696,41 @@ pub(crate) mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn logs_and_errors_mask_secrets_from_every_scope() {
+        let host = FakeHost {
+            effects: vec![
+                (
+                    "global",
+                    vec![
+                        Effect::Log("env-secret chain-secret typed-token".into()),
+                        set_env("token", "rotated-secret"),
+                        Effect::Log("now rotated-secret".into()),
+                    ],
+                ),
+                ("own", vec![Effect::Log("plain".into())]),
+            ],
+            ..FakeHost::default()
+        };
+        let mut chain = pre("global");
+        chain.secrets.add("api_key", "chain-secret");
+        let mut env = env();
+        env.variables.insert("token".into(), "env-secret".into());
+        env.secret.insert("token".into());
+        let mut sent = request("own", "");
+        sent.headers = vec![row("Authorization", "Bearer typed-token", true)];
+        let mask = crate::leaks::MASK;
+        assert_eq!(
+            prepare(&host, &chain, &mut sent, Some(&mut env)).logs,
+            [
+                format!("{mask} {mask} {mask}"),
+                format!("now {mask}"),
+                "plain".to_owned()
+            ]
+        );
+        assert_eq!(env.variables["token"], "rotated-secret", "only logs change");
     }
 
     /// `set_header` sets the header: every enabled row of that name, in any

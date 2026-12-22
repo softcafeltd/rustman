@@ -59,7 +59,7 @@ Reviewed 2026-12-22 against `crates/rustman-store/src/vault.rs`, its callers in 
 **Recovery key.** Settings, Security shows the key as base64 on request, with Copy and Hide. Copying puts it on the system clipboard, where clipboard history tools can keep it; the page says what the key unlocks. Import checks the key against `key_check` before writing it to the keyring, and the data unlocks at the next start.
 
 **Residual risks and follow-ups.**
-- History keeps a plaintext copy of each sent request, credentials included; masking is SV3.1.
+- History entries recorded before SV3, and all entries while **Mask secrets in history** is off, hold credentials in plaintext. With it on (the default), credential fields are masked before the entry is written; a secret typed into a URL, a param or a body is still stored as typed.
 - A proxy URL with `user:password@` in Settings, Network is stored plaintext in the session.
 - A plaintext value that happens to start with `enc:v1:` is treated as sealed and read as empty.
 - The vault binds to the database file by the path string SQLite reports; connections opened on another spelling of the same path would not find it. Every opener in the app and the CLI builds the path the same way.

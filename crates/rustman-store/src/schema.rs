@@ -26,6 +26,7 @@ const MIGRATIONS: &[Migration] = &[
     flows,
     crate::vault::vault_meta_table,
     environment_protection,
+    environment_allowed_hosts,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -196,6 +197,15 @@ fn environment_protection(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         "INTEGER NOT NULL DEFAULT 0",
     )?;
     add_column(tx, "environments", "color", "TEXT")
+}
+
+fn environment_allowed_hosts(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(
+        tx,
+        "environments",
+        "allowed_hosts",
+        "TEXT NOT NULL DEFAULT ''",
+    )
 }
 
 /// The OpenAPI or Swagger document a collection's responses are checked

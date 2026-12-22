@@ -69,6 +69,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         crate::ui::command_palette::view(state)
     } else if state.protection.pending.is_some() {
         dialogs::protected_send_dialog(state)
+    } else if state.pending_export.is_some() {
+        dialogs::held_export_dialog(state)
     } else if !state.close_confirm_tabs.is_empty() {
         dialogs::close_confirm_dialog(state)
     } else if state.git_restore_confirm.is_some() {

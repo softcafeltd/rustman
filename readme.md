@@ -80,6 +80,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 
 ### Collection runner
 
+- **Leak warnings.** A request that would put a secret variable in the URL's query, or send an environment's secret to a host outside its **Secrets go only to** list, waits for "Send anyway". Runs, load tests, WebSocket connections and calls a script makes itself are not checked.
 - **Protected environments.** Switch on **Protected** for an environment such as production and give it a color: a band names it while it is active, requests other than GET, HEAD and OPTIONS ask before they are sent, and runs and load tests wait until you tick that you mean it. Calls a script makes itself with `pm.sendRequest`, OAuth token requests and WebSocket connections are not asked about.
 - **Run…** in a collection's or folder's menu sends its requests in order, with the chosen environment, an optional delay, stop at first failure and a name filter. Each request shows its status, time and tests, and the selected one its response, console and undefined variables. Stop, run the failed ones again, and save the results as the same JSON `rustman-cli run --json` prints. What scripts set carries over to the next request and is kept after the run unless you turn that off.
 - **Data-driven runs.** Pick a CSV (header row, quoted fields) or a JSON array of objects as the data file and the runner sends the requests once per row, each column a variable for that pass that wins over the environment. Scripts read it with `pm.iterationData` and `pm.info.iteration`. The runner lists up to 1000 rows. `rustman-cli run --data rows.csv` has no row limit, and `-n 3` runs only the first three rows (or repeats the run three times without `--data`).
@@ -96,7 +97,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 ### Collections, history and Git
 
 - **Collections.** Folders, drag and drop, and Duplicate from a request's menu. Ctrl/Cmd+S saves a tab to its collection; a new tab asks where. Deleting a collection or folder asks first; deleting a request or an environment shows an Undo toast for 8 seconds. If the database can't be written, the status bar says so and the tab stays marked unsaved.
-- **History.** Each entry records the request as it was sent, and opens as a new draft.
+- **History.** Each entry records the request as it was sent, and opens as a new draft. Credentials are masked in it and taken from the saved request when it is opened; **Settings > Security** can turn that off.
 - **Git for collections.** The Source Control panel commits collections as JSON files, shows the log and the working diff, restores any commit, makes and switches branches, and handles several repos. Clone, fetch, pull and push go through your system git, so they use the SSH keys and logins you already have.
   - Tokens, passwords, API keys and cookies are stripped from the files Rustman commits and kept in the local database. A pull, branch switch or restore keeps your local values.
   - Commits use the name and email `git commit` would use in that repo, unless you set both in Settings → Git. Rustman never changes your git config.

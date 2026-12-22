@@ -122,6 +122,8 @@ pub struct AppState {
     pub env_compare: Option<crate::state::env_tools::EnvCompare>,
     pub env_matrix: bool,
     pub protection: crate::state::protection::Protection,
+    pub history_keeps_secrets: bool,
+    pub pending_export: Option<crate::state::export::PendingExport>,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
@@ -219,6 +221,7 @@ impl AppState {
     pub(crate) fn modal_open(&self) -> bool {
         self.palette_open
             || self.protection.pending.is_some()
+            || self.pending_export.is_some()
             || !self.close_confirm_tabs.is_empty()
             || self.git_restore_confirm.is_some()
             || self.export_dialog_collection.is_some()
@@ -306,6 +309,26 @@ impl AppState {
             collection_variables,
             self.active_env(),
         )
+    }
+
+    /// The secret variables in scope for `tab`.
+    pub(crate) fn secrets_for(
+        &self,
+        tab: &crate::state::tabs::RequestTabState,
+    ) -> rustman_core::leaks::KnownSecrets {
+        let mut secrets = rustman_core::leaks::KnownSecrets::default();
+        if let Some(env) = self.active_env() {
+            secrets.add_environment(env);
+        }
+        let collection = tab
+            .saved_as
+            .as_ref()
+            .and_then(|(id, _)| self.collections.iter().find(|c| &c.id == id));
+        if let Some(collection) = collection {
+            secrets.add_variables(&collection.variables);
+        }
+        secrets.add_variables(&self.globals);
+        secrets
     }
 
     pub(crate) fn defined_names(&self) -> std::collections::HashSet<String> {

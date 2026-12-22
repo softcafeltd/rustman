@@ -650,5 +650,6 @@ pub fn history_entry() -> HistoryEntry {
         duration_ms: 87,
         request,
         omitted: Vec::new(),
+        source: None,
     }
 }

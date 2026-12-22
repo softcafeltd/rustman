@@ -375,6 +375,7 @@ pub enum SidebarMsg {
     EnvironmentDuplicated(String),
     EnvironmentProtectedToggled(String),
     EnvironmentColorChosen(String, Option<String>),
+    EnvironmentAllowedHostsChanged(String, String),
     ToggleCollapsed,
     Bulk(BulkMsg),
 }
@@ -550,6 +551,8 @@ pub enum RequestMsg {
     Send,
     Abort,
     UnresolvedNoticeDismissed,
+    LeakAccepted,
+    LeakDismissed,
     /// The request's own timeout field, as typed.
     TimeoutChanged(String),
     FollowRedirectsToggled(bool),
@@ -965,6 +968,8 @@ pub enum ImportMsg {
     /// Save the environment with this id as a Postman environment file.
     /// An environment as a Postman file; `true` keeps secret values.
     ExportEnvironment(String, bool),
+    HeldExportConfirmed,
+    HeldExportCancelled,
     /// The answer to an imported collection whose ids are taken.
     ClashResolved(ClashChoice),
     ExportDone(String),
@@ -1128,6 +1133,7 @@ pub enum SettingsMsg {
     VaultImported,
     VaultImportDone(Result<(), String>),
     VaultRequireToggled,
+    HistoryMaskToggled,
 }
 
 /// The Cookies dialog. Indexes point into its list as last read.

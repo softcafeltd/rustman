@@ -89,6 +89,8 @@ pub struct AppSession {
     pub auto_check_updates: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub require_vault: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub history_keeps_secrets: bool,
 }
 
 fn default_timeout_ms() -> u64 {

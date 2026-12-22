@@ -8,7 +8,9 @@ use crate::message::{Message, RequestMsg, ResponseMsg};
 use crate::state::response_view::{Failure, FailureKind};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::Surface;
-use crate::ui::components::button::{Size, Variant, button_with_icon, button_with_trailing_icon};
+use crate::ui::components::button::{
+    Size, Variant, button, button_with_icon, button_with_trailing_icon,
+};
 use crate::ui::components::kbd::{KeyCap, kbd};
 use crate::ui::components::tab_bar::{Tab, TabBar};
 use crate::ui::components::{card, hairline, status_dot};
@@ -159,6 +161,44 @@ fn failure_card<'a>(
             .push(failure_details(failure, sent, t));
     }
     card::card(t, content).width(CARD_WIDTH).into()
+}
+
+/// A send that waits because it would expose a secret.
+pub fn held_back<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+    let mut content = column![
+        text("Not sent: this would expose a secret")
+            .size(TEXT_LG)
+            .line_height(line(LINE_MD))
+            .font(UI_FONT_MEDIUM)
+            .color(t.text)
+    ]
+    .spacing(SPACE_MD);
+    for leak in &tab.leak_warning {
+        content = content.push(
+            row![
+                icons::shield_alert().color(t.status.warning),
+                text(leak.to_string())
+                    .size(TEXT_MD)
+                    .line_height(line(LINE_MD))
+                    .color(t.text_muted)
+                    .width(Length::Fill),
+            ]
+            .spacing(SPACE_MD),
+        );
+    }
+    let actions = row![
+        button(t, "Send anyway", Variant::Secondary, Size::Large)
+            .on_press(Message::Request(RequestMsg::LeakAccepted)),
+        button(t, "Don't send", Variant::Ghost, Size::Large)
+            .on_press(Message::Request(RequestMsg::LeakDismissed)),
+    ]
+    .spacing(SPACE_MD);
+    content = content.push(Space::new().height(SPACE_XS)).push(actions);
+    column![
+        TabBar::new(t).tab(Tab::caption(CAPTION)),
+        centered(card::card(t, content).width(CARD_WIDTH))
+    ]
+    .into()
 }
 
 fn failure_icon(kind: FailureKind, t: &Tokens) -> Element<'_, Message> {

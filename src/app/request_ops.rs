@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use iced::Task;
+use rustman_core::leaks::{Leak, find_leaks};
 use rustman_core::run::{Runner, SendOptions};
 use rustman_core::script::{ScriptChain, ScriptsOutcome, prepare};
 use rustman_core::script_chain::{Listen, build_chain};
@@ -84,6 +85,7 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
     tab.is_loading = true;
     tab.response = None;
     tab.script_error = None;
+    tab.leak_warning.clear();
     tab.test_results.clear();
     let (generation, cancel) = tab.jobs.start(JobKind::Request);
     let tab_id = tab.id.clone();
@@ -176,6 +178,16 @@ pub(crate) fn finish_pre_request(
         state.protection.pending.get_or_insert(question);
         return Task::none();
     }
+    let leaks = state.leaks_in(tab_id, &model);
+    if let Some(tab) = state.tabs.get_mut(tab_id)
+        && !leaks.is_empty()
+        && tab.accepted_leaks != leaks
+    {
+        tab.set_script_logs(scripts.logs);
+        tab.is_loading = false;
+        tab.leak_warning = leaks;
+        return Task::none();
+    }
     let client = match state.http() {
         Ok(client) => client.clone(),
         Err(e) => {
@@ -234,6 +246,18 @@ pub(crate) fn send_options(
 }
 
 impl AppState {
+    fn leaks_in(&self, tab_id: &str, model: &Request) -> Vec<Leak> {
+        let Some(tab) = self.tabs.tabs.iter().find(|t| t.id == tab_id) else {
+            return Vec::new();
+        };
+        let env = self.effective_env_for(tab);
+        find_leaks(
+            &model.resolve(env.as_ref()),
+            &self.secrets_for(tab),
+            self.active_env(),
+        )
+    }
+
     /// The scripts that run before `tab`'s own in `listen`'s phase: the
     /// global one, then those of the collection and folders it is saved in.
     pub(crate) fn script_chain(&self, tab: &RequestTabState, listen: Listen) -> ScriptChain {
@@ -267,6 +291,7 @@ impl AppState {
             ScriptChain::single(label, &global)
         });
         chain.globals = rustman_core::script_chain::variable_pairs(&self.globals);
+        chain.secrets.add_variables(&self.globals);
         if let Ok(client) = self.http() {
             chain.fetch = rustman_http::TransportFetch::handle(client.clone());
         }
@@ -882,5 +907,140 @@ mod tests {
             "{wire}"
         );
         assert!(wire.contains("x-shared: environment"), "{wire}");
+    }
+
+    fn secret_env(allowed_hosts: &str) -> crate::domain::environment::AppEnvironment {
+        crate::domain::environment::AppEnvironment {
+            id: "prod".into(),
+            name: "production".into(),
+            variables: [("token".to_owned(), "s3cret-value".to_owned())].into(),
+            secret: ["token".to_owned()].into(),
+            is_active: true,
+            allowed_hosts: allowed_hosts.into(),
+            ..Default::default()
+        }
+    }
+
+    fn act(state: &mut crate::app::AppState, msg: crate::message::RequestMsg) {
+        let task = crate::app::update::update(state, crate::message::Message::Request(msg));
+        complete(state, task);
+    }
+
+    #[test]
+    fn a_secret_in_the_query_waits_for_an_answer_and_is_asked_about_once() {
+        use crate::message::RequestMsg;
+        let dir = TempDir::new("leak-query");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.environments = vec![secret_env("")];
+        state.tabs.active_tab_mut().url = "http://127.0.0.1:1/x?key={{token}}".into();
+        act(&mut state, RequestMsg::Send);
+        let tab = state.tabs.active_tab();
+        assert!(tab.response.is_none() && !tab.is_loading);
+        assert_eq!(tab.leak_warning.len(), 1);
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        act(&mut state, RequestMsg::LeakDismissed);
+        assert!(state.tabs.active_tab().leak_warning.is_empty());
+        assert!(state.tabs.active_tab().response.is_none());
+
+        act(&mut state, RequestMsg::Send);
+        act(&mut state, RequestMsg::LeakAccepted);
+        assert!(state.tabs.active_tab().response.is_some());
+
+        state.tabs.active_tab_mut().response = None;
+        act(&mut state, RequestMsg::Send);
+        assert!(state.tabs.active_tab().response.is_some());
+    }
+
+    #[test]
+    fn a_secret_goes_to_another_host_only_after_send_anyway() {
+        use crate::message::RequestMsg;
+        let dir = TempDir::new("leak-host");
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.environments = vec![secret_env("api.example.com")];
+        let (url, server) = serve_once();
+        let tab = state.tabs.active_tab_mut();
+        tab.url = url;
+        tab.headers = vec![crate::domain::request::KeyValue {
+            key: "X-Token".into(),
+            value: "{{token}}".into(),
+            ..crate::domain::request::KeyValue::new_empty()
+        }];
+        act(&mut state, RequestMsg::Send);
+        assert!(matches!(
+            state.tabs.active_tab().leak_warning.as_slice(),
+            [rustman_core::leaks::Leak::OutsideAllowedHosts { .. }]
+        ));
+        act(&mut state, RequestMsg::LeakAccepted);
+        assert!(server.join().unwrap().contains("s3cret-value"));
+
+        state.environments[0].allowed_hosts = "127.0.0.1".into();
+        let (url, server) = serve_once();
+        let tab = state.tabs.active_tab_mut();
+        tab.url = url;
+        tab.accepted_leaks.clear();
+        act(&mut state, RequestMsg::Send);
+        assert!(server.join().unwrap().contains("s3cret-value"));
+    }
+
+    #[test]
+    fn a_masked_history_entry_sends_with_the_saved_request_s_credentials() {
+        use crate::message::{Message, RequestMsg, SettingsMsg, SidebarMsg};
+        let dir = TempDir::new("history-mask");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let collection = crate::domain::collection::Collection::new("Shop".into());
+        let mut saved =
+            crate::domain::collection::SavedRequest::new_in(collection.id.clone(), "Orders".into());
+        let (url, server) = serve_once();
+        saved.url = url;
+        saved.headers = vec![crate::domain::request::KeyValue {
+            key: "Authorization".into(),
+            value: "Bearer s3cret-value".into(),
+            ..crate::domain::request::KeyValue::new_empty()
+        }];
+        let source = saved.id.clone();
+        state.collections = vec![collection.clone()];
+        state
+            .requests
+            .insert(collection.id.clone(), vec![saved.clone()]);
+        let mut tab = RequestTabState::from_saved(&saved);
+        tab.saved_as = Some((collection.id, source.clone()));
+        state.tabs.tabs.push(tab);
+        state.tabs.active = state.tabs.tabs.len() - 1;
+        act(&mut state, RequestMsg::Send);
+        assert!(server.join().unwrap().contains("Bearer s3cret-value"));
+
+        let id = state.history[0].id.clone();
+        let stored = crate::services::storage::history_entry(&state.db(), &id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.source.as_deref(), Some(source.as_str()));
+        assert!(!serde_json::to_string(&stored).unwrap().contains("s3cret"));
+
+        let task = crate::app::update::update(
+            &mut state,
+            Message::Sidebar(SidebarMsg::HistoryEntryOpened(id.clone())),
+        );
+        complete(&mut state, task);
+        assert_eq!(state.status_message, None);
+        let (url, server) = serve_once();
+        state.tabs.active_tab_mut().url = url;
+        act(&mut state, RequestMsg::Send);
+        assert!(server.join().unwrap().contains("Bearer s3cret-value"));
+
+        state.requests.clear();
+        let task = crate::app::update::update(
+            &mut state,
+            Message::Sidebar(SidebarMsg::HistoryEntryOpened(id)),
+        );
+        complete(&mut state, task);
+        assert_eq!(state.tabs.active_tab().headers[0].value, "");
+        assert!(state.status_message.is_some());
+
+        let _ = crate::app::update::update(
+            &mut state,
+            Message::Settings(SettingsMsg::HistoryMaskToggled),
+        );
+        assert!(crate::app::session::session_from_state(&state).history_keeps_secrets);
     }
 }

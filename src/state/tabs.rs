@@ -262,6 +262,11 @@ pub struct RequestTabState {
     /// `{{names}}` the last send went out with as written, because nothing
     /// in scope defined them after the pre-request scripts ran.
     pub sent_unresolved: Vec<String>,
+    /// What held the last send back, until answered.
+    pub leak_warning: Vec<rustman_core::leaks::Leak>,
+    /// Leaks answered with "Send anyway", not asked about again while the
+    /// tab keeps causing the same ones.
+    pub accepted_leaks: Vec<rustman_core::leaks::Leak>,
     /// The `{{name}}` being typed, offered completions under the URL bar.
     pub completion: Option<Completion>,
     /// `print(...)` calls from the last pre-request + test script run,
@@ -612,6 +617,8 @@ impl RequestTabState {
             test_results: Vec::new(),
             script_error: None,
             sent_unresolved: Vec::new(),
+            leak_warning: Vec::new(),
+            accepted_leaks: Vec::new(),
             completion: None,
             script_logs: Vec::new(),
             console_editor: text_editor::Content::new(),
@@ -1018,6 +1025,8 @@ impl RequestTabState {
         self.test_results = old.test_results;
         self.script_error = old.script_error;
         self.sent_unresolved = old.sent_unresolved;
+        self.leak_warning = old.leak_warning;
+        self.accepted_leaks = old.accepted_leaks;
         self.script_logs = old.script_logs;
         self.console_editor = old.console_editor;
         self.ws = old.ws;

@@ -69,6 +69,9 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) {
         SidebarMsg::EnvironmentColorChosen(id, color) => {
             change_and_save(state, &id, |env| env.color = color)
         }
+        SidebarMsg::EnvironmentAllowedHostsChanged(id, hosts) => {
+            change_and_save(state, &id, |env| env.allowed_hosts = hosts)
+        }
         _ => {}
     }
 }

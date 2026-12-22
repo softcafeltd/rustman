@@ -4,27 +4,29 @@
       "id": "env-dev",
       "name": "Development",
       "variables": {
-        "base_url": "http://localhost:8080",
-        "token": "dev-token"
+        "token": "dev-token",
+        "base_url": "http://localhost:8080"
       },
       "is_active": 0,
       "variable_flags": "{}",
       "protected": 0,
-      "color": null
+      "color": null,
+      "allowed_hosts": ""
     },
     {
       "id": "env-prod",
       "name": "Production",
       "variables": {
-        "token": "{{vault_token}}",
         "legacy_url": "https://api.example.com/v0",
+        "token": "{{vault_token}}",
         "empty": "",
         "base_url": "https://api.example.com"
       },
       "is_active": 1,
       "variable_flags": "{\"disabled\":[\"legacy_url\"],\"secret\":[\"token\"]}",
       "protected": 0,
-      "color": null
+      "color": null,
+      "allowed_hosts": ""
     }
   ]
 }

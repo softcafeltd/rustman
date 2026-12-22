@@ -176,7 +176,10 @@ pub fn build_chain(
             });
         }
     }
+    let mut secrets = crate::leaks::KnownSecrets::default();
+    secrets.add_variables(&collection.variables);
     ScriptChain {
+        secrets,
         scripts,
         collection_vars: variable_pairs(&collection.variables),
         globals: Vec::new(),

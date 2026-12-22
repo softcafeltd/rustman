@@ -67,7 +67,8 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         | SidebarMsg::EnvironmentVarRevealToggled(..)
         | SidebarMsg::EnvironmentDuplicated(_)
         | SidebarMsg::EnvironmentProtectedToggled(_)
-        | SidebarMsg::EnvironmentColorChosen(..) => environments::handle(state, msg),
+        | SidebarMsg::EnvironmentColorChosen(..)
+        | SidebarMsg::EnvironmentAllowedHostsChanged(..) => environments::handle(state, msg),
         tree_msg => return tree::handle(state, tree_msg),
     }
     Task::none()

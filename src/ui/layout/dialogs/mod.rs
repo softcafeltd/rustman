@@ -22,6 +22,7 @@ use crate::ui::theme::{
 mod auth;
 mod cookies;
 mod locations;
+mod held_export;
 mod protected_send;
 mod script_help;
 mod scripts;
@@ -30,6 +31,7 @@ mod variables;
 pub(super) use auth::auth_dialog;
 pub(super) use cookies::cookies_dialog;
 pub(super) use locations::{folder_dialog, save_dialog};
+pub(super) use held_export::held_export_dialog;
 pub(super) use protected_send::protected_send_dialog;
 pub(super) use script_help::script_help_dialog;
 pub(super) use scripts::scripts_dialog;

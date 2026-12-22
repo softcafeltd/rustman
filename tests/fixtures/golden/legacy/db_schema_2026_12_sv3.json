@@ -1,0 +1,527 @@
+{
+  "api_specs": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "format",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "source",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "imported_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "baselines": [
+    {
+      "name": "request_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "env_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": true
+    },
+    {
+      "name": "recorded_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "snapshot_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "collections": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "created_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "variables_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'[]'",
+      "primary_key": false
+    },
+    {
+      "name": "passthrough_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    },
+    {
+      "name": "auth_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
+    },
+    {
+      "name": "baseline_rules_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    }
+  ],
+  "environments": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "variables",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    },
+    {
+      "name": "is_active",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "variable_flags",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    },
+    {
+      "name": "protected",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "color",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "flows": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "flow_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "sort_order",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "globals": [
+    {
+      "name": "id",
+      "type": "INTEGER",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "variables_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'[]'",
+      "primary_key": false
+    }
+  ],
+  "groups": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "parent_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "parent_is_collection",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "name",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "sort_order",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "auth_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
+    }
+  ],
+  "history": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "timestamp",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "method",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "url",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "status",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "duration",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    },
+    {
+      "name": "request_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    }
+  ],
+  "load_runs": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "started_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "plan_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "summary_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "series_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "requests": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "data",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    },
+    {
+      "name": "group_id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "sort_order",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    }
+  ],
+  "run_items": [
+    {
+      "name": "run_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "seq",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "request_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "iteration",
+      "type": "INTEGER",
+      "not_null": false,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "outcome_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "runs": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "env_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "''",
+      "primary_key": false
+    },
+    {
+      "name": "started_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "finished_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "summary_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
+  "session": [
+    {
+      "name": "key",
+      "type": "TEXT",
+      "not_null": false,
+      "default": "'current'",
+      "primary_key": true
+    },
+    {
+      "name": "data",
+      "type": "TEXT",
+      "not_null": true,
+      "default": "'{}'",
+      "primary_key": false
+    },
+    {
+      "name": "saved_at",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    }
+  ],
+  "vault_meta": [
+    {
+      "name": "key",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "value",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ]
+}
