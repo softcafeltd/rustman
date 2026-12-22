@@ -18,6 +18,7 @@ pub enum Message {
     Load(LoadMsg),
     Find(FindMsg),
     Env(EnvMsg),
+    Protection(ProtectionMsg),
     VarCard(VarCardMsg),
     Layout(LayoutMsg),
     Window(WindowMsg),
@@ -149,6 +150,7 @@ pub enum RunnerMsg {
     KeepChangesToggled,
     FilterChanged(String),
     /// An environment id; empty runs without one.
+    ProtectionAcknowledged,
     EnvironmentChosen(String),
     ExportRequested(ReportFormat),
     Exported(Result<String, String>),
@@ -163,12 +165,21 @@ pub enum RunnerMsg {
 }
 
 #[derive(Debug, Clone)]
+pub enum ProtectionMsg {
+    Confirmed,
+    Cancelled,
+    SnoozeToggled,
+    AskAgain(String),
+}
+
+#[derive(Debug, Clone)]
 pub enum EnvMsg {
     CompareOpened,
     CompareOpenedFor(String),
     CompareClosed,
     LeftChosen(String),
     RightChosen(String),
+    CompareAcknowledged,
     CompareRun,
     CompareDone {
         tab_id: String,
@@ -216,6 +227,7 @@ pub enum LoadMsg {
     MaxUsersChanged(String),
     ThinkChanged(String),
     ScriptsToggled,
+    ProtectionAcknowledged,
     EnvironmentChosen(String),
     ThresholdsChanged(String),
     Event {
@@ -361,6 +373,8 @@ pub enum SidebarMsg {
     EnvironmentVarSecretToggled(String, usize),
     EnvironmentVarRevealToggled(String, usize),
     EnvironmentDuplicated(String),
+    EnvironmentProtectedToggled(String),
+    EnvironmentColorChosen(String, Option<String>),
     ToggleCollapsed,
     Bulk(BulkMsg),
 }

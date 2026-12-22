@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+use super::request::HttpMethod;
 use super::variable::{Variable, VariableKind};
 
 /// A named set of `{{variable}}` values.
@@ -20,9 +21,17 @@ pub struct AppEnvironment {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub secret: BTreeSet<String>,
     pub is_active: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 impl AppEnvironment {
+    pub fn needs_confirmation_for(&self, method: &HttpMethod) -> bool {
+        self.protected && !method.is_read_only()
+    }
+
     /// The stored value of `name`, enabled or not.
     pub fn value_of(&self, name: &str) -> Option<&String> {
         self.variables.get(name).or_else(|| self.disabled.get(name))
@@ -213,6 +222,26 @@ pub fn set_current_value_as(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_protected_environment_asks_before_methods_that_change_data() {
+        let open = environment(&[]);
+        let protected = AppEnvironment {
+            protected: true,
+            ..environment(&[])
+        };
+        let asked: Vec<&str> = HttpMethod::all()
+            .iter()
+            .filter(|method| protected.needs_confirmation_for(method))
+            .map(HttpMethod::as_str)
+            .collect();
+        assert_eq!(asked, ["POST", "PUT", "PATCH", "DELETE"]);
+        assert!(
+            !HttpMethod::all()
+                .iter()
+                .any(|method| open.needs_confirmation_for(method))
+        );
+    }
 
     #[test]
     fn lookup_names_the_scope_a_value_comes_from_in_precedence_order() {

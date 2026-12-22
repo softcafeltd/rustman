@@ -418,6 +418,43 @@ fn a_saved_collection_runs_with_a_saved_environment() {
 }
 
 #[test]
+fn a_protected_environment_needs_the_flag_for_runs_and_load_tests() {
+    let dir = TempDir::new("cli-protected");
+    let (base, server) = serve();
+    saved_workspace(dir.path(), &base);
+    let mut store = SqliteStore::open(dir.path()).unwrap();
+    let mut env = store.load_workspace().unwrap().environments.remove(0);
+    env.protected = true;
+    store.apply(&[Change::PutEnvironment(env)]).unwrap();
+    drop(store);
+    let data_dir = dir.path().to_string_lossy().into_owned();
+    let target = [
+        "Shop",
+        "--data-dir",
+        &data_dir,
+        "--env",
+        "Staging",
+        "--request",
+        "Healthy",
+    ];
+
+    let run = cli(&[&["run"][..], &target].concat());
+    let load = cli(&[&["load", "--vus", "1", "--duration", "1s"][..], &target].concat());
+    for refused in [run, load] {
+        assert_eq!(refused.status.code(), Some(2));
+        assert!(
+            stderr(&refused).contains("'Staging' is protected; pass --allow-protected"),
+            "{}",
+            stderr(&refused)
+        );
+    }
+
+    let allowed = cli(&[&["run", "--allow-protected"][..], &target].concat());
+    assert_eq!(allowed.status.code(), Some(0), "{}", stderr(&allowed));
+    assert_eq!(heads(&server).len(), 1, "the refused runs sent nothing");
+}
+
+#[test]
 fn encrypted_saved_data_needs_its_key() {
     let dir = TempDir::new("cli-vault");
     let (base, _server) = serve();

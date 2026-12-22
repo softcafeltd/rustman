@@ -32,6 +32,10 @@ impl HttpMethod {
         }
     }
 
+    pub fn is_read_only(&self) -> bool {
+        matches!(self, Self::Get | Self::Head | Self::Options)
+    }
+
     /// Every method, in menu order.
     pub fn all() -> &'static [HttpMethod] {
         &[

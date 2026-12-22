@@ -423,6 +423,26 @@ fn groups_round_trip() {
 }
 
 #[test]
+fn an_environment_keeps_its_protection_and_color() {
+    let dir = TempDir::new("env-protection");
+    let conn = open(dir.path()).unwrap();
+    let mut env = environments().remove(0);
+    env.protected = true;
+    env.color = Some("#d13438".to_owned());
+    save_environment(&conn, &env).unwrap();
+    let back = get_environments(&conn).unwrap().remove(0);
+    assert!(back.protected);
+    assert_eq!(back.color.as_deref(), Some("#d13438"));
+
+    env.protected = false;
+    env.color = None;
+    save_environment(&conn, &env).unwrap();
+    let back = get_environments(&conn).unwrap().remove(0);
+    assert!(!back.protected);
+    assert_eq!(back.color, None);
+}
+
+#[test]
 fn environments_round_trip_with_one_active() {
     let (_dir, conn) = db();
     for env in environments() {

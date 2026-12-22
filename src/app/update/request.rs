@@ -141,7 +141,18 @@ fn duplicate_tab(state: &mut AppState, id: &str) {
 }
 
 fn send(state: &mut AppState) -> Task<Message> {
-    if state.tabs.active_tab().url.trim().is_empty() {
+    let tab_id = state.tabs.active_tab().id.clone();
+    state.protection.forget_confirmation(&tab_id);
+    ask_or_send(state)
+}
+
+pub(super) fn ask_or_send(state: &mut AppState) -> Task<Message> {
+    let tab = state.tabs.active_tab();
+    if tab.url.trim().is_empty() {
+        return Task::none();
+    }
+    if let Some(question) = state.protection_question(&tab.id, &tab.method) {
+        state.protection.pending = Some(question);
         return Task::none();
     }
     let task = send_request(state);

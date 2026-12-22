@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod dialogs;
+mod protected_band;
 mod status_bar;
 mod style;
 mod tab_bar;
@@ -54,6 +55,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         frame = frame.push(title_bar::view(state, t));
     }
     frame = frame
+        .push(protected_band::view(state))
         .push(body)
         .push(hairline(t))
         .push(status_bar::status_bar(state, t));
@@ -65,6 +67,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
 
     let modal = if state.palette_open {
         crate::ui::command_palette::view(state)
+    } else if state.protection.pending.is_some() {
+        dialogs::protected_send_dialog(state)
     } else if !state.close_confirm_tabs.is_empty() {
         dialogs::close_confirm_dialog(state)
     } else if state.git_restore_confirm.is_some() {

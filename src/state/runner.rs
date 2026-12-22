@@ -44,6 +44,7 @@ pub struct RunOptions {
     pub filter: String,
     /// The environment the run uses; `None` runs without one.
     pub env_id: Option<String>,
+    pub acknowledged_env: Option<String>,
     /// Runs the requests once per row of this file.
     pub data: Option<DataFile>,
     pub baseline: rustman_core::batch::BaselineMode,

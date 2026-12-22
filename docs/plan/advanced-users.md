@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 14 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: SV2 (protected environments). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 15 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1, SV2, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: SV3 (secret hygiene). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -40,7 +40,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | SV1 | Secrets encrypted at rest, key in OS keyring | DONE | CP2 | G1, G2, G3, G4 |
-| SV2 | Protected environments | NOT STARTED | none | G1 |
+| SV2 | Protected environments | DONE | none | G1 |
 | SV3 | Secret hygiene: redaction and leak warnings | NOT STARTED | none | SV1 |
 
 ### Track MK: Local mock server
@@ -95,7 +95,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`); PR0 pending |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`); PR0 pending |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | SV1 met (2026-12-22); CP2 pending |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
@@ -132,7 +132,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
 - `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
 - No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
-- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 13: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows.
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 15: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows, 14 vault_meta, 15 environment protection.
 
 ## Decisions log
 
@@ -143,7 +143,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
 | 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
 | 5 | Load testing in app and CLI, one engine shared by both (model and metrics in `rustman-core`, executor in `rustman-load`, see 23) | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05), implemented in PF2-PF4 |
-| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-13; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-15; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
 | 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
@@ -452,15 +452,23 @@ Exit criteria:
 
 ## Phase SV2: Protected environments
 
-Status: NOT STARTED · Blocks: none · Depends on: G1 · Est: 2 days
+Status: DONE · Blocks: none · Depends on: G1 · Est: 2 days
 
-- [ ] SV2.1 `AppEnvironment.protected: bool` and `color: Option<String>` (new columns via migration 14 `ALTER TABLE environments ADD COLUMN protected INTEGER NOT NULL DEFAULT 0, ADD color TEXT`).
-- [ ] SV2.2 Send with a protected environment: confirm dialog for methods other than GET/HEAD/OPTIONS ("Send POST to production?") with "Don't ask for 10 minutes".
-- [ ] SV2.3 Runner, load, flows: refuse unless "I understand this targets <env>" is ticked; CLI needs `--allow-protected`.
-- [ ] SV2.4 UI: coloured top band and environment chip in the protected colour.
+- [x] SV2.1 `AppEnvironment.protected: bool` and `color: Option<String>` (new columns via migration 15, since SV1 took 14: `ALTER TABLE environments ADD COLUMN protected INTEGER NOT NULL DEFAULT 0, ADD color TEXT`).
+- [x] SV2.2 Send with a protected environment: confirm dialog for methods other than GET/HEAD/OPTIONS ("Send POST to production?") with "Don't ask for 10 minutes".
+- [x] SV2.3 Runner, load, flows: refuse unless "I understand this targets <env>" is ticked; CLI needs `--allow-protected`.
+- [x] SV2.4 UI: coloured top band and environment chip in the protected colour.
+
+Notes:
+- "Send in two environments" (PE3) is gated as well: it sends the same request, so it would have been a way around SV2.2. It asks only for methods that can change data.
+- A pre-request script can change the method after the first check, so `finish_pre_request` checks again. Confirming then runs the pre-request scripts a second time.
+- Not asked about: `pm.sendRequest` calls made by a script, OAuth token requests and WebSocket connections.
+- Flows have no entry point yet. FL2.4 (run in the app) and FL3.1 (`rustman-cli flow`) must apply the same tick and `--allow-protected`; `state::protection::is_unacknowledged` and `source::load` are there for it.
+- The snooze is per environment, lasts 10 minutes, is kept in memory only, and can be ended from the band ("Ask again").
+- Protection is a local setting: Postman environment exports do not carry it.
 
 Exit criteria:
-- [ ] Each entry point blocks without confirmation (reducer tests); CLI exits 2 without the flag.
+- [x] Each entry point blocks without confirmation (reducer tests); CLI exits 2 without the flag: `a_post_waits_for_the_answer_and_a_cancel_sends_nothing`, `a_script_that_turns_a_get_into_a_post_is_stopped_until_confirmed`, `comparing_a_post_with_a_protected_environment_needs_the_tick`, `a_protected_environment_blocks_a_run_until_it_is_acknowledged`, `a_protected_environment_blocks_a_load_test_until_it_is_acknowledged`, CLI `a_protected_environment_needs_the_flag_for_runs_and_load_tests`. Flows have no entry point yet (see Notes).
 
 ## Phase SV3: Secret hygiene
 
@@ -610,7 +618,7 @@ Status: NOT STARTED · Blocks: none · Depends on: FL1 · Est: 6 days
 - [ ] FL2.1 Sidebar: flows listed under their collection; new, rename, duplicate, delete with undo (`src/ui/sidebar/undo.rs`).
 - [ ] FL2.2 Canvas (iced `canvas`): pan/zoom, drag nodes, drag from port to port to connect, delete with Del, snap to grid; request nodes dragged from the tree.
 - [ ] FL2.3 Inspector for the selected node; validation problems listed and highlighted.
-- [ ] FL2.4 Run: nodes colour by state live; click a node to see its request/response; variables panel shows values after each step.
+- [ ] FL2.4 Run (with the protected-environment tick of SV2.3): nodes colour by state live; click a node to see its request/response; variables panel shows values after each step.
 - [ ] FL2.5 Keyboard reachable: Tab through nodes, arrows move, Enter opens inspector.
 
 Exit criteria:
@@ -620,7 +628,7 @@ Exit criteria:
 
 Status: NOT STARTED · Blocks: none · Depends on: FL1, TA5 · Est: 1 day
 
-- [ ] FL3.1 `rustman-cli flow <SOURCE> --flow <NAME|ID> [--env] [--var] [--reporter ...]`; exit 1 when the flow ends through a `fail` path with no handler or a step fails.
+- [ ] FL3.1 `rustman-cli flow <SOURCE> --flow <NAME|ID> [--env] [--allow-protected] [--var] [--reporter ...]`; exit 1 when the flow ends through a `fail` path with no handler or a step fails.
 
 Exit criteria:
 - [ ] Integration test on the FL1 fixture.
@@ -784,6 +792,7 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
+| 2026-12-22 | SV2 | this commit | Protected environments: migration 15, confirmation on send with a 10-minute snooze, tick for runs, load tests and comparisons, `--allow-protected`, coloured band and chip. Full workspace run: 1353 tests pass; the two failures are the known `rustman-git` identity and `rustman-http` proxy tests. |
 | 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 
 ## Known issues
@@ -796,6 +805,7 @@ Exit criteria:
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
 | `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |
 | `crates/rustman-http/src/cookies.rs` and `tests/wire.rs` show formatting-only changes | working tree | A blanket `cargo fmt -p rustman-http` during PF1 reformatted two files this plan does not touch; the revert was blocked, so the diff is still there and should be dropped (`git checkout -- <both files>`) or committed on its own before the PF1 commit | resolved: tree clean at `51c1138` |
+| Linking the app's tests with full debug info can fail with `LNK1102` (out of memory; the linker needs over 5 GB) | local builds on Windows | Build tests with `CARGO_PROFILE_DEV_DEBUG=0` and a separate `CARGO_TARGET_DIR` | workaround |
 | A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 
 ## Critical files

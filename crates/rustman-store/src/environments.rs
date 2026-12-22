@@ -18,7 +18,8 @@ struct Flags {
 
 pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, variables, is_active, variable_flags FROM environments ORDER BY name ASC",
+        "SELECT id, name, variables, is_active, variable_flags, protected, color
+         FROM environments ORDER BY name ASC",
     )?;
     let sealer = Sealer::for_connection(conn);
     let rows = stmt.query_map([], |r| {
@@ -38,6 +39,8 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<AppEnvironment>, DbError> {
             id,
             name: r.get(1)?,
             is_active: r.get(3)?,
+            protected: r.get(5)?,
+            color: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -91,18 +94,28 @@ pub(crate) fn save(conn: &Connection, env: &AppEnvironment) -> Result<(), DbErro
             conn.execute("UPDATE environments SET is_active=0", [])?;
         }
         conn.execute(
-            "INSERT INTO environments (id, name, variables, is_active, variable_flags)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO environments (id, name, variables, is_active, variable_flags, protected, color)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  is_active = excluded.is_active,
                  variable_flags = excluded.variable_flags,
+                 protected = excluded.protected,
+                 color = excluded.color,
                  variables = CASE
                      WHEN excluded.variables = '{}' AND NOT json_valid(environments.variables)
                      THEN environments.variables
                      ELSE excluded.variables
                  END",
-            params![env.id, env.name, variables, env.is_active, flags],
+            params![
+                env.id,
+                env.name,
+                variables,
+                env.is_active,
+                flags,
+                env.protected,
+                env.color
+            ],
         )?;
         Ok(())
     })

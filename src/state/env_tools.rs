@@ -3,6 +3,7 @@ pub struct EnvCompare {
     pub left: Option<String>,
     pub right: Option<String>,
     pub error: Option<String>,
+    pub acknowledged: bool,
 }
 
 impl EnvCompare {
@@ -16,6 +17,7 @@ impl EnvCompare {
             left,
             right,
             error: None,
+            acknowledged: false,
         }
     }
 

@@ -2,7 +2,7 @@
 //! the open one's variables as a two-column table.
 
 use iced::widget::{Space, checkbox, column, container, hover, row, stack, text, text_input};
-use iced::{Alignment, Background, Element, Length, Padding};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 
 use crate::app::AppState;
 use crate::domain::environment::AppEnvironment;
@@ -12,12 +12,14 @@ use crate::ui::components::button::{self, Size, Variant, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button, icon_button_toggled};
 use crate::ui::components::kv_table::checkbox_style;
 use crate::ui::components::menu::{self, Align, Entry, Item};
-use crate::ui::components::{field, hairline, scroll, tooltip};
+use crate::ui::components::protection::{ENVIRONMENT_COLORS, marker};
+use crate::ui::components::{field, hairline, scroll, status_dot, tooltip};
 use crate::ui::icons;
+use crate::ui::settings::switch;
 use crate::ui::theme::{
-    CONTROL_SM, HAIRLINE, ICON_LG, ICON_SM, LINE_MD, LINE_SM, MONO, ROW_HEIGHT, SPACE_LG, SPACE_MD,
-    SPACE_XL, SPACE_XS, TAB_INDICATOR, TAB_STRIP_HEIGHT, TEXT_CAPTION, TEXT_LG, TEXT_MD, TEXT_SM,
-    Tokens, UI_FONT, UI_FONT_MEDIUM, line,
+    CONTROL_SM, FOCUS_RING, HAIRLINE, ICON_LG, ICON_SM, LINE_MD, LINE_SM, MONO, RADIUS_PILL,
+    ROW_HEIGHT, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TAB_INDICATOR, TAB_STRIP_HEIGHT,
+    TEXT_CAPTION, TEXT_LG, TEXT_MD, TEXT_SM, Tokens, UI_FONT, UI_FONT_MEDIUM, line,
 };
 
 /// The chevron box in front of each name, as in the collections tree.
@@ -30,6 +32,8 @@ const ACTIONS: f32 = CONTROL_SM + SPACE_MD;
 /// buttons.
 const VARIABLE_ACTIONS: f32 = 2.0 * CONTROL_SM + SPACE_MD;
 const CHECKBOX: f32 = 14.0;
+const SWATCH: f32 = 12.0;
+const SWATCH_TARGET: f32 = 20.0;
 /// Share of a variable row given to the key.
 const KEY_PORTION: u16 = 2;
 const VALUE_PORTION: u16 = 3;
@@ -118,7 +122,6 @@ fn environment_row<'a>(
         container(chevron.size(ICON_SM).color(t.text_muted))
             .center_x(DISCLOSURE)
             .center_y(DISCLOSURE),
-        Space::new().width(SPACE_XS),
         text(env.name.as_str())
             .size(TEXT_MD)
             .font(if env.is_active {
@@ -130,7 +133,17 @@ fn environment_row<'a>(
             .width(Length::Fill)
             .wrapping(iced_core::text::Wrapping::None),
     ]
+    .spacing(SPACE_XS)
     .align_y(Alignment::Center);
+    content = content.push(
+        marker(t, env)
+            .filter(|_| !env.protected)
+            .map(status_dot::dot::<Message>),
+    );
+    content = content.push(
+        env.protected
+            .then(|| icons::lock().size(ICON_SM).color(t.text_muted)),
+    );
     if env.is_active {
         content = content.push(
             text("Active")
@@ -315,6 +328,8 @@ fn variables<'a>(
     ]
     .spacing(SPACE_MD);
     let mut table = column![
+        protected_row(t, env),
+        color_row(t, env),
         container(columns)
             .height(CONTROL_SM)
             .align_y(Alignment::End)
@@ -361,6 +376,98 @@ fn variables<'a>(
         )
         .push(Space::new().height(SPACE_XS))
         .into()
+}
+
+fn setting<'a>(
+    t: &'static Tokens,
+    label: &'static str,
+    control: Element<'a, Message>,
+) -> Element<'a, Message> {
+    container(
+        row![
+            text(label).size(TEXT_SM).color(t.text_muted),
+            Space::new().width(Length::Fill),
+            control
+        ]
+        .align_y(Alignment::Center),
+    )
+    .height(ROW_HEIGHT)
+    .align_y(Alignment::Center)
+    .padding(Padding {
+        left: INSET,
+        right: SPACE_MD,
+        ..Padding::ZERO
+    })
+    .into()
+}
+
+fn protected_row<'a>(t: &'static Tokens, env: &'a AppEnvironment) -> Element<'a, Message> {
+    let toggle = switch(
+        t,
+        env.protected,
+        Message::Sidebar(SidebarMsg::EnvironmentProtectedToggled(env.id.clone())),
+    );
+    let row = setting(t, "Protected", toggle);
+    tooltip::tooltip(
+        t,
+        row,
+        "Ask before requests that can change data, runs and load tests",
+        None,
+    )
+}
+
+fn color_row<'a>(t: &'static Tokens, env: &'a AppEnvironment) -> Element<'a, Message> {
+    let mut swatches = row![].align_y(Alignment::Center);
+    for (name, hex) in ENVIRONMENT_COLORS {
+        swatches = swatches.push(swatch(t, env, name, hex));
+    }
+    setting(t, "Color", swatches.into())
+}
+
+fn swatch<'a>(
+    t: &'static Tokens,
+    env: &AppEnvironment,
+    name: &'static str,
+    hex: &'static str,
+) -> Element<'a, Message> {
+    let chosen = env.color.as_deref() == Some(hex);
+    let fill = hex.parse().unwrap_or(t.border_strong);
+    let disc = container(Space::new())
+        .width(SWATCH)
+        .height(SWATCH)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: RADIUS_PILL.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    let choice = iced::widget::button(container(disc).center(Length::Fill))
+        .on_press(Message::Sidebar(SidebarMsg::EnvironmentColorChosen(
+            env.id.clone(),
+            (!chosen).then(|| hex.to_owned()),
+        )))
+        .width(SWATCH_TARGET)
+        .height(SWATCH_TARGET)
+        .padding(0)
+        .style(move |_, status| {
+            use iced::widget::button::Status;
+            let hovered = matches!(status, Status::Hovered | Status::Pressed);
+            iced::widget::button::Style {
+                border: Border {
+                    color: match (chosen, hovered) {
+                        (true, _) => t.text,
+                        (false, true) => t.border_strong,
+                        (false, false) => Color::TRANSPARENT,
+                    },
+                    width: FOCUS_RING,
+                    radius: RADIUS_PILL.into(),
+                },
+                ..Default::default()
+            }
+        });
+    tooltip::tooltip(t, choice, if chosen { "Remove color" } else { name }, None)
 }
 
 #[derive(Debug, Clone, Copy, Default)]

@@ -16,6 +16,7 @@ collection saved in the app.
 Options:
   --request <NAME>   Send only the requests with this name or id
   --env <NAME>       Expand {{variables}} from this saved environment (name or id)
+  --allow-protected  Run against --env even if it is marked protected in the app
   --var <KEY=VALUE>  Set a variable, over --env; repeatable
   --timeout <MS>     Timeout per request, in milliseconds [default: 30000]
   --insecure         Accept invalid TLS certificates
@@ -90,6 +91,7 @@ pub(crate) struct RunOptions {
     pub(crate) json: bool,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) vault: bool,
+    pub(crate) allow_protected: bool,
     pub(crate) data: Option<PathBuf>,
     pub(crate) iterations: Option<usize>,
     pub(crate) spec: Option<PathBuf>,
@@ -192,6 +194,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
         json: false,
         data_dir: None,
         vault: true,
+        allow_protected: false,
         data: None,
         iterations: None,
         spec: None,
@@ -251,6 +254,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
             "--no-proxy" => options.no_proxy = value()?,
             "--no-scripts" => options.scripts = false,
             "--no-vault" => options.vault = false,
+            "--allow-protected" => options.allow_protected = true,
             "--strict" => options.strict = true,
             "--spec" => options.spec = Some(PathBuf::from(value()?)),
             "--no-contract" => options.contract = false,

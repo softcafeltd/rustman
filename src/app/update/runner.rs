@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::app::AppState;
 use crate::message::{Message, ReportFormat, RunChanges, RunnerMsg};
 use crate::services::http::ReqwestTransport;
+use crate::state::protection::{acknowledgement_needed, is_unacknowledged};
 use crate::state::runner::{
     BODY_KEPT, DataFile, MAX_DATA_ROWS, RunItem, RunOptions, RunPhase, RunResult, RunnerState,
 };
@@ -69,6 +70,10 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
             {
                 cancel.cancel();
             }
+        }
+        RunnerMsg::Started | RunnerMsg::FailedRerun if protected_env(state).is_some() => {
+            state.status_message =
+                protected_env(state).map(|env| acknowledgement_needed(&env.name));
         }
         RunnerMsg::Started => {
             edit_runner(state, RunnerState::relist);
@@ -150,9 +155,16 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         }
         RunnerMsg::KeepChangesToggled => edit_options(state, |o| o.keep_changes = !o.keep_changes),
         RunnerMsg::FilterChanged(text) => edit_options(state, |o| o.filter = text),
-        RunnerMsg::EnvironmentChosen(id) => {
-            edit_options(state, |o| o.env_id = (!id.is_empty()).then_some(id))
-        }
+        RunnerMsg::EnvironmentChosen(id) => edit_options(state, |o| {
+            o.env_id = (!id.is_empty()).then_some(id);
+            o.acknowledged_env = None;
+        }),
+        RunnerMsg::ProtectionAcknowledged => edit_options(state, |o| {
+            o.acknowledged_env = match o.acknowledged_env {
+                Some(_) => None,
+                None => o.env_id.clone(),
+            }
+        }),
         RunnerMsg::ExportRequested(format) => return export(state, format),
         RunnerMsg::DataPick => {
             if state.runner.as_ref().is_some_and(|r| !r.is_running()) {
@@ -191,6 +203,13 @@ pub(super) fn handle(state: &mut AppState, msg: RunnerMsg) -> Task<Message> {
         }
     }
     Task::none()
+}
+
+fn protected_env(state: &AppState) -> Option<&AppEnvironment> {
+    let options = &state.runner.as_ref()?.options;
+    let env_id = options.env_id.as_ref()?;
+    let env = state.environments.iter().find(|e| &e.id == env_id)?;
+    is_unacknowledged(env, options.acknowledged_env.as_deref()).then_some(env)
 }
 
 /// The runner, when its current run is `generation`.
@@ -361,6 +380,7 @@ fn open(state: &mut AppState, target: AuthTarget) -> Option<String> {
             keep_changes: true,
             filter: String::new(),
             env_id: state.active_env().map(|e| e.id.clone()),
+            acknowledged_env: None,
             data: None,
             baseline: BaselineMode::Off,
         },
@@ -481,6 +501,7 @@ fn show_past_run(state: &mut AppState, run: StoredRun) {
         return;
     };
     runner.options.env_id = env_id;
+    runner.options.acknowledged_env = None;
     runner.options.data = summary.data_row_count.map(|count| DataFile {
         name: summary.data_name.clone().unwrap_or_default(),
         rows: (0..count)
@@ -1370,6 +1391,39 @@ mod tests {
             .unwrap();
         assert_eq!(stored.items[0].outcome.attempts, 3);
         std::hint::black_box(crate::ui::layout::view(&state));
+    }
+
+    #[test]
+    fn a_protected_environment_blocks_a_run_until_it_is_acknowledged() {
+        let (base, server) = serve(&[200]);
+        let collection = Collection::new("Shop".into());
+        let id = collection.id.clone();
+        let one = request(&collection, "One", "/one", 0);
+        let (mut state, _dir) = state_with(&base, vec![one], collection);
+        state.environments[0].protected = true;
+        send(&mut state, RunnerMsg::Opened(AuthTarget::Collection(id)));
+
+        for blocked in [RunnerMsg::Started, RunnerMsg::FailedRerun] {
+            state.status_message = None;
+            send(&mut state, blocked);
+            assert_eq!(statuses(&state), [None]);
+            assert!(state.status_message.is_some());
+        }
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        send(&mut state, RunnerMsg::ProtectionAcknowledged);
+        send(&mut state, RunnerMsg::EnvironmentChosen("env".into()));
+        send(&mut state, RunnerMsg::Started);
+        assert_eq!(
+            statuses(&state),
+            [None],
+            "choosing an environment asks again"
+        );
+
+        send(&mut state, RunnerMsg::ProtectionAcknowledged);
+        send(&mut state, RunnerMsg::Started);
+        assert_eq!(server.join().unwrap().len(), 1);
+        assert_eq!(statuses(&state), [Some(200)]);
     }
 
     #[test]

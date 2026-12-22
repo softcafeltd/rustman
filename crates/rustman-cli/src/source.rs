@@ -51,7 +51,7 @@ pub(crate) fn load(options: &RunOptions) -> Result<Loaded, String> {
         _ => (collections_in(file)?, Scripts::default()),
     };
     let mut env = match (&options.env, workspace) {
-        (Some(name), Some(ws)) => saved_env(ws, name)?,
+        (Some(name), Some(ws)) => allowed(saved_env(ws, name)?, options)?,
         _ => AppEnvironment {
             id: "rustman-cli".to_owned(),
             name: "rustman-cli".to_owned(),
@@ -252,6 +252,16 @@ fn saved_collection(ws: &Workspace, name: &str) -> Result<ImportedCollection, St
         &ws.groups,
         &requests,
     ))
+}
+
+fn allowed(env: AppEnvironment, options: &RunOptions) -> Result<AppEnvironment, String> {
+    if env.protected && !options.allow_protected {
+        return Err(format!(
+            "the environment '{}' is protected; pass --allow-protected to run against it",
+            env.name
+        ));
+    }
+    Ok(env)
 }
 
 fn saved_env(ws: &Workspace, name: &str) -> Result<AppEnvironment, String> {

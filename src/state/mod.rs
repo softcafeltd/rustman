@@ -5,6 +5,7 @@ pub mod find;
 pub mod git;
 pub mod load;
 pub mod network;
+pub mod protection;
 pub mod response_filter;
 pub mod response_view;
 pub mod runner;

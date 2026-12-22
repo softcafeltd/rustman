@@ -13,6 +13,7 @@ use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::hover_box::focus_box;
 use crate::ui::components::icon_button::{IconSize, icon_button_toggled};
 use crate::ui::components::menu::{self, Align, Entry, Item};
+use crate::ui::components::protection::marker;
 use crate::ui::components::tooltip::shortcut;
 use crate::ui::components::{Surface, field, status_dot, tooltip};
 use crate::ui::icons;
@@ -365,13 +366,21 @@ fn env_menu<'a>(
     open: bool,
     t: &'a Tokens,
 ) -> Element<'a, Message> {
+    let color = env.and_then(|e| marker(t, e));
     let (dot, name) = match env {
-        Some(e) => (t.status.success, e.name.as_str()),
+        Some(e) => (color.unwrap_or(t.status.success), e.name.as_str()),
         None => (t.text_subtle, "No environment"),
     };
+    let protected = env.is_some_and(|e| e.protected);
+    let lead: Element<'a, Message> = if protected {
+        icons::lock().size(TEXT_SM).color(t.text).into()
+    } else {
+        status_dot::dot(dot)
+    };
+    let outline = color.filter(|_| protected).unwrap_or(t.border);
     let trigger = iced::widget::button(
         row![
-            status_dot::dot(dot),
+            lead,
             text(name).size(TEXT_SM),
             icons::chevron_down().size(TEXT_SM).color(t.text_muted),
         ]
@@ -386,8 +395,8 @@ fn env_menu<'a>(
         right: SPACE_MD,
         ..Padding::ZERO
     })
-    .style(move |_, status| env_chip_style(t, status, open));
-    let panel = open.then(|| menu::panel(t, env_entries(env, environments), MENU_WIDTH));
+    .style(move |_, status| env_chip_style(t, status, open, outline));
+    let panel = open.then(|| menu::panel(t, env_entries(t, env, environments), MENU_WIDTH));
     tooltip(
         t,
         menu::popover(
@@ -405,6 +414,7 @@ fn env_chip_style(
     t: &Tokens,
     status: iced::widget::button::Status,
     open: bool,
+    outline: Color,
 ) -> iced::widget::button::Style {
     use iced::widget::button::Status;
     let lit = open || matches!(status, Status::Hovered | Status::Pressed);
@@ -412,7 +422,7 @@ fn env_chip_style(
         background: lit.then_some(Background::Color(t.hover)),
         text_color: t.text,
         border: Border {
-            color: t.border,
+            color: outline,
             width: 1.0,
             radius: RADIUS_PILL.into(),
         },
@@ -421,6 +431,7 @@ fn env_chip_style(
 }
 
 fn env_entries<'a>(
+    t: &Tokens,
     active: Option<&AppEnvironment>,
     environments: &'a [AppEnvironment],
 ) -> Vec<Entry<'a, Message>> {
@@ -430,6 +441,7 @@ fn env_entries<'a>(
         .map(|e| {
             Item::new(e.name.as_str(), select(&e.id))
                 .checked(active.is_some_and(|a| a.id == e.id))
+                .dot(marker(t, e))
                 .into()
         })
         .collect();
@@ -641,6 +653,9 @@ mod tests {
     #[test]
     fn the_environment_menu_lists_each_environment_then_none_and_manage() {
         let envs = [env("a", "Local"), env("b", "Staging")];
-        assert_eq!(env_entries(Some(&envs[0]), &envs).len(), 6);
+        assert_eq!(
+            env_entries(Tokens::for_theme(0), Some(&envs[0]), &envs).len(),
+            6
+        );
     }
 }

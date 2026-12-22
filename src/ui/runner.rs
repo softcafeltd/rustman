@@ -11,11 +11,14 @@ use rustman_core::diff::Change;
 use rustman_core::past_run::RunHeader;
 
 use crate::app::AppState;
+use crate::domain::environment::AppEnvironment;
 use crate::message::{Message, ReportFormat, RunnerMsg};
+use crate::state::protection::{acknowledgement_label, is_unacknowledged};
 use crate::state::runner::{RunItem, RunPhase, RunResult, RunnerState};
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::icon_button::{IconSize, icon_button};
 use crate::ui::components::menu::panel_style;
+use crate::ui::components::protection::confirmation_checkbox;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::settings::switch;
@@ -120,7 +123,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
             head,
             options_bar(state, runner, t),
             baseline_rules_bar(state, runner, t),
-            actions_bar(runner, t),
+            protection_bar(state, runner, t),
+            actions_bar(runner, protected_env(state, runner).is_none(), t),
             row![list(runner, t), detail(runner, t)]
                 .spacing(SPACE_LG)
                 .height(Length::Fill),
@@ -318,6 +322,29 @@ fn baseline_rules_bar<'a>(
     .into()
 }
 
+fn protected_env<'a>(state: &'a AppState, runner: &RunnerState) -> Option<&'a AppEnvironment> {
+    let env_id = runner.options.env_id.as_ref()?;
+    let env = state.environments.iter().find(|e| &e.id == env_id)?;
+    is_unacknowledged(env, runner.options.acknowledged_env.as_deref()).then_some(env)
+}
+
+fn protection_bar<'a>(
+    state: &'a AppState,
+    runner: &'a RunnerState,
+    t: &'static Tokens,
+) -> Option<Element<'a, Message>> {
+    let env = state
+        .environments
+        .iter()
+        .find(|e| e.protected && runner.options.env_id.as_ref() == Some(&e.id))?;
+    Some(confirmation_checkbox(
+        t,
+        acknowledgement_label(&env.name),
+        !is_unacknowledged(env, runner.options.acknowledged_env.as_deref()),
+        send(RunnerMsg::ProtectionAcknowledged),
+    ))
+}
+
 fn summary(runner: &RunnerState) -> String {
     let shown = runner.shown().len();
     let (sent, failed) = runner.counts();
@@ -339,7 +366,11 @@ fn summary(runner: &RunnerState) -> String {
     format!("{state}: {sent} sent, {failed} failed{note}")
 }
 
-fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, Message> {
+fn actions_bar<'a>(
+    runner: &'a RunnerState,
+    allowed: bool,
+    t: &'static Tokens,
+) -> Element<'a, Message> {
     let (_, failed) = runner.counts();
     let has_results = runner.items.iter().any(|i| i.result.is_some());
     let can_export = has_results && !runner.is_running();
@@ -356,7 +387,9 @@ fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, M
     } else {
         let label = if has_results { "Run again" } else { "Run" };
         button_on(t, Surface::Raised, label, Variant::Primary, Size::Regular)
-            .on_press_maybe((!runner.shown().is_empty()).then_some(send(RunnerMsg::Started)))
+            .on_press_maybe(
+                (allowed && !runner.shown().is_empty()).then_some(send(RunnerMsg::Started)),
+            )
             .into()
     };
     row![
@@ -382,7 +415,7 @@ fn actions_bar<'a>(runner: &'a RunnerState, t: &'static Tokens) -> Element<'a, M
             Size::Regular
         )
         .on_press_maybe(
-            (failed > 0 && !runner.is_running()).then_some(send(RunnerMsg::FailedRerun))
+            (allowed && failed > 0 && !runner.is_running()).then_some(send(RunnerMsg::FailedRerun))
         ),
         main,
     ]

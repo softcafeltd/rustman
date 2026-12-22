@@ -631,6 +631,7 @@ pub fn environments() -> Vec<AppEnvironment> {
             disabled: vars(&[("legacy_url", "https://api.example.com/v0")]),
             secret: ["token".to_owned()].into(),
             is_active: true,
+            ..AppEnvironment::default()
         },
     ]
 }

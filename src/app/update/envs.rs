@@ -12,6 +12,7 @@ use crate::message::{EnvMsg, Message, ResponseTab};
 use crate::services::http::ReqwestTransport;
 use crate::state::comparison::Comparison;
 use crate::state::env_tools::EnvCompare;
+use crate::state::protection::acknowledgement_needed;
 
 pub(super) fn handle(state: &mut AppState, msg: EnvMsg) -> Task<Message> {
     match msg {
@@ -31,6 +32,12 @@ pub(super) fn handle(state: &mut AppState, msg: EnvMsg) -> Task<Message> {
         EnvMsg::CompareClosed => state.env_compare = None,
         EnvMsg::LeftChosen(id) => choose(state, |compare| compare.left = Some(id)),
         EnvMsg::RightChosen(id) => choose(state, |compare| compare.right = Some(id)),
+        EnvMsg::CompareAcknowledged => {
+            if let Some(compare) = &mut state.env_compare {
+                compare.acknowledged = !compare.acknowledged;
+                compare.error = None;
+            }
+        }
         EnvMsg::CompareRun => return run_compare(state),
         EnvMsg::CompareDone {
             tab_id,
@@ -62,6 +69,7 @@ fn choose(state: &mut AppState, change: impl FnOnce(&mut EnvCompare)) {
     if let Some(compare) = &mut state.env_compare {
         change(compare);
         compare.error = None;
+        compare.acknowledged = false;
     }
 }
 
@@ -100,6 +108,14 @@ fn run_compare(state: &mut AppState) -> Task<Message> {
         set_error(state, "An environment is gone");
         return Task::none();
     };
+    if let Some(env) = [&left_env, &right_env]
+        .into_iter()
+        .find(|env| env.needs_confirmation_for(&model.method))
+        && !state.env_compare.as_ref().is_some_and(|c| c.acknowledged)
+    {
+        set_error(state, &acknowledgement_needed(&env.name));
+        return Task::none();
+    }
     let client = match state.http() {
         Ok(client) => client.clone(),
         Err(e) => {
@@ -229,6 +245,26 @@ mod tests {
         assert_eq!(
             state.env_compare.as_ref().unwrap().error.as_deref(),
             Some("Pick two different environments")
+        );
+    }
+
+    #[test]
+    fn comparing_a_post_with_a_protected_environment_needs_the_tick() {
+        let (mut state, _dir) = app();
+        state.environments[1].protected = true;
+        let tab = state.tabs.active_tab_mut();
+        tab.url = "http://127.0.0.1:1/orders".into();
+        tab.method = crate::domain::request::HttpMethod::Post;
+        let _ = handle(&mut state, EnvMsg::CompareOpened);
+        let _ = handle(&mut state, EnvMsg::CompareRun);
+        assert!(state.env_compare.as_ref().unwrap().error.is_some());
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        let _ = handle(&mut state, EnvMsg::CompareAcknowledged);
+        let _ = handle(&mut state, EnvMsg::CompareRun);
+        assert!(
+            state.env_compare.is_none(),
+            "the dialog closes and it sends"
         );
     }
 

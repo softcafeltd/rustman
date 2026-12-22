@@ -5,9 +5,11 @@ use rustman_core::matrix::{Cell, Matrix, build};
 use crate::app::AppState;
 use crate::message::{EnvMsg, Message};
 use crate::state::env_tools::EnvCompare;
+use crate::state::protection::acknowledgement_label;
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::icon_button::{IconSize, icon_button};
 use crate::ui::components::menu::panel_style;
+use crate::ui::components::protection::confirmation_checkbox;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::styles;
@@ -140,6 +142,19 @@ fn compare_view<'a>(
         ),
     ]
     .spacing(SPACE_LG);
+    let method = &state.tabs.active_tab().method;
+    let guarded = state.environments.iter().find(|env| {
+        env.needs_confirmation_for(method)
+            && [&compare.left, &compare.right].contains(&&Some(env.id.clone()))
+    });
+    if let Some(env) = guarded {
+        body = body.push(confirmation_checkbox(
+            t,
+            acknowledgement_label(&env.name),
+            compare.acknowledged,
+            send(EnvMsg::CompareAcknowledged),
+        ));
+    }
     if let Some(error) = &compare.error {
         body = body.push(
             text(error.as_str())

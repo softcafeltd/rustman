@@ -30,6 +30,7 @@ pub struct LoadForm {
     pub think: String,
     pub scripts: bool,
     pub env_id: Option<String>,
+    pub acknowledged_env: Option<String>,
     pub thresholds: String,
 }
 
@@ -45,6 +46,7 @@ impl Default for LoadForm {
             think: "0".to_owned(),
             scripts: false,
             env_id: None,
+            acknowledged_env: None,
             thresholds: "p95<500ms, error_rate<1%".to_owned(),
         }
     }

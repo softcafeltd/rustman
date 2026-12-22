@@ -10,6 +10,7 @@ pub mod kbd;
 pub mod kv_table;
 pub mod menu;
 pub mod progress;
+pub mod protection;
 pub mod scroll;
 pub mod segmented;
 pub mod status_dot;

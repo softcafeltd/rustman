@@ -161,6 +161,21 @@ pub(crate) fn finish_pre_request(
         }
         return Task::none();
     }
+    if let Some(question) = state.protection_question(tab_id, &model.method) {
+        if let Some(tab) = state.tabs.get_mut(tab_id) {
+            tab.set_script_logs(scripts.logs);
+            fail_before_sending(
+                tab,
+                format!(
+                    "Not sent: {} is protected and this {} was not confirmed",
+                    question.env_name, question.method
+                ),
+                timeout_ms,
+            );
+        }
+        state.protection.pending.get_or_insert(question);
+        return Task::none();
+    }
     let client = match state.http() {
         Ok(client) => client.clone(),
         Err(e) => {

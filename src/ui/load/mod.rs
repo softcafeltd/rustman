@@ -7,11 +7,14 @@ use iced::{Alignment, Element, Length};
 use rustman_core::load::{LoadSummary, StoredLoadRun};
 
 use crate::app::AppState;
+use crate::domain::environment::AppEnvironment;
 use crate::message::{LoadMsg, Message, ReportFormat};
 use crate::state::load::{LoadPhase, LoadState, ProfileKind};
+use crate::state::protection::{acknowledgement_label, is_unacknowledged};
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::icon_button::{IconSize, icon_button};
 use crate::ui::components::menu::panel_style;
+use crate::ui::components::protection::confirmation_checkbox;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::settings::switch;
@@ -139,7 +142,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
             head,
             profile_bar(state, load, t),
             limits_bar(load, t),
-            actions_bar(load, t),
+            protection_bar(state, load, t),
+            actions_bar(load, is_allowed(state, load), t),
             results(load, t)
         ]
         .spacing(SPACE_LG),
@@ -323,6 +327,30 @@ fn limits_bar<'a>(load: &'a LoadState, t: &'static Tokens) -> Element<'a, Messag
     .into()
 }
 
+fn chosen_env<'a>(state: &'a AppState, load: &LoadState) -> Option<&'a AppEnvironment> {
+    let env_id = load.form.env_id.as_ref()?;
+    state.environments.iter().find(|e| &e.id == env_id)
+}
+
+fn is_allowed(state: &AppState, load: &LoadState) -> bool {
+    !chosen_env(state, load)
+        .is_some_and(|env| is_unacknowledged(env, load.form.acknowledged_env.as_deref()))
+}
+
+fn protection_bar<'a>(
+    state: &'a AppState,
+    load: &'a LoadState,
+    t: &'static Tokens,
+) -> Option<Element<'a, Message>> {
+    let env = chosen_env(state, load).filter(|env| env.protected)?;
+    Some(confirmation_checkbox(
+        t,
+        acknowledgement_label(&env.name),
+        is_allowed(state, load),
+        send(LoadMsg::ProtectionAcknowledged),
+    ))
+}
+
 fn status_line(load: &LoadState) -> String {
     if let Some(error) = &load.error {
         return error.clone();
@@ -344,7 +372,7 @@ fn status_line(load: &LoadState) -> String {
     }
 }
 
-fn actions_bar<'a>(load: &'a LoadState, t: &'static Tokens) -> Element<'a, Message> {
+fn actions_bar<'a>(load: &'a LoadState, allowed: bool, t: &'static Tokens) -> Element<'a, Message> {
     let can_export = load.summary.is_some() && !load.is_running();
     let main: Element<'a, Message> = if load.is_running() {
         button_on(
@@ -363,7 +391,7 @@ fn actions_bar<'a>(load: &'a LoadState, t: &'static Tokens) -> Element<'a, Messa
             "Run"
         };
         button_on(t, Surface::Raised, label, Variant::Primary, Size::Regular)
-            .on_press(send(LoadMsg::Started))
+            .on_press_maybe(allowed.then_some(send(LoadMsg::Started)))
             .into()
     };
     let past: Vec<Choice> = load

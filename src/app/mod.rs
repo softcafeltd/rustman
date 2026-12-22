@@ -121,6 +121,7 @@ pub struct AppState {
     pub find: Option<crate::state::find::FindState>,
     pub env_compare: Option<crate::state::env_tools::EnvCompare>,
     pub env_matrix: bool,
+    pub protection: crate::state::protection::Protection,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,
@@ -217,6 +218,7 @@ impl AppState {
 
     pub(crate) fn modal_open(&self) -> bool {
         self.palette_open
+            || self.protection.pending.is_some()
             || !self.close_confirm_tabs.is_empty()
             || self.git_restore_confirm.is_some()
             || self.export_dialog_collection.is_some()
@@ -267,6 +269,19 @@ impl AppState {
 
     pub(crate) fn active_env(&self) -> Option<&AppEnvironment> {
         self.environments.iter().find(|e| e.is_active)
+    }
+
+    pub(crate) fn protection_question(
+        &self,
+        tab_id: &str,
+        method: &crate::domain::request::HttpMethod,
+    ) -> Option<crate::state::protection::PendingSend> {
+        self.protection.question_for(
+            self.active_env(),
+            tab_id,
+            method,
+            rustman_core::time::now_millis(),
+        )
     }
 
     /// What `{{variables}}` resolve against for the active tab: its

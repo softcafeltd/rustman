@@ -63,6 +63,12 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) {
             }
         }
         SidebarMsg::EnvironmentDuplicated(id) => duplicate(state, &id),
+        SidebarMsg::EnvironmentProtectedToggled(id) => {
+            change_and_save(state, &id, |env| env.protected = !env.protected)
+        }
+        SidebarMsg::EnvironmentColorChosen(id, color) => {
+            change_and_save(state, &id, |env| env.color = color)
+        }
         _ => {}
     }
 }
@@ -196,6 +202,13 @@ fn duplicate(state: &mut AppState, id: &str) {
     state.environments.push(copy);
 }
 
+fn change_and_save(state: &mut AppState, id: &str, change: impl FnOnce(&mut AppEnvironment)) {
+    if let Some(env) = state.environments.iter_mut().find(|e| e.id == id) {
+        change(env);
+        save_by_id(state, id);
+    }
+}
+
 fn save_by_id(state: &mut AppState, id: &str) {
     if let Some(env) = state.environments.iter().find(|e| e.id == id).cloned() {
         save(state, &env);
@@ -212,6 +225,29 @@ mod tests {
 
     fn send(state: &mut crate::app::AppState, msg: SidebarMsg) {
         let _ = crate::app::update::update(state, Message::Sidebar(msg));
+    }
+
+    #[test]
+    fn protection_and_color_are_stored_and_carried_to_a_copy() {
+        let dir = crate::test_support::TempDir::new("env-protect");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        send(&mut state, SidebarMsg::EnvironmentCreated);
+        let id = state.environments[0].id.clone();
+        send(&mut state, SidebarMsg::EnvironmentToggleEdit(id.clone()));
+        send(
+            &mut state,
+            SidebarMsg::EnvironmentProtectedToggled(id.clone()),
+        );
+        let blue = Some("#2563eb".to_owned());
+        send(
+            &mut state,
+            SidebarMsg::EnvironmentColorChosen(id.clone(), blue.clone()),
+        );
+        send(&mut state, SidebarMsg::EnvironmentDuplicated(id));
+        let stored = crate::services::storage::get_environments(&state.db()).unwrap();
+        assert_eq!(stored.len(), 2);
+        assert!(stored.iter().all(|env| env.protected && env.color == blue));
+        std::hint::black_box(crate::ui::layout::view(&state));
     }
 
     #[test]

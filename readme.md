@@ -80,6 +80,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 
 ### Collection runner
 
+- **Protected environments.** Switch on **Protected** for an environment such as production and give it a color: a band names it while it is active, requests other than GET, HEAD and OPTIONS ask before they are sent, and runs and load tests wait until you tick that you mean it. Calls a script makes itself with `pm.sendRequest`, OAuth token requests and WebSocket connections are not asked about.
 - **Run…** in a collection's or folder's menu sends its requests in order, with the chosen environment, an optional delay, stop at first failure and a name filter. Each request shows its status, time and tests, and the selected one its response, console and undefined variables. Stop, run the failed ones again, and save the results as the same JSON `rustman-cli run --json` prints. What scripts set carries over to the next request and is kept after the run unless you turn that off.
 - **Data-driven runs.** Pick a CSV (header row, quoted fields) or a JSON array of objects as the data file and the runner sends the requests once per row, each column a variable for that pass that wins over the environment. Scripts read it with `pm.iterationData` and `pm.info.iteration`. The runner lists up to 1000 rows. `rustman-cli run --data rows.csv` has no row limit, and `-n 3` runs only the first three rows (or repeats the run three times without `--data`).
 
@@ -154,6 +155,7 @@ target/release/rustman-cli run api.postman_collection.json --var base_url=https:
 
 - `SOURCE` is a collection file (Rustman or Postman), or the name or id of a collection saved in the app.
 - `--env <NAME>` fills in `{{variables}}` from a saved environment, and `--var KEY=VALUE` sets one on top; repeat it as needed.
+- `--allow-protected` is needed when the `--env` environment is marked protected in the app; without it nothing is sent and the exit status is 2.
 - `--request <NAME>` sends only the requests with that name or id.
 - Pre-request and test scripts run, plus the app's global scripts for a saved collection. What one request's scripts set, the next one reads. `--no-scripts` turns them off.
 - `--json` prints the results as JSON. `--timeout <MS>` (default 30000), `--insecure` and `--data-dir <DIR>` cover the rest; `rustman-cli --help` lists everything.

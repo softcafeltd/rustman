@@ -13,6 +13,7 @@ use crate::app::AppState;
 use crate::message::{LoadMsg, Message, ReportFormat};
 use crate::services::http::ReqwestTransport;
 use crate::state::load::{LoadForm, LoadPhase, LoadState};
+use crate::state::protection::{acknowledgement_needed, is_unacknowledged};
 use crate::state::sidebar::AuthTarget;
 
 const WORKER_THREADS: usize = 4;
@@ -60,9 +61,16 @@ pub(super) fn handle(state: &mut AppState, msg: LoadMsg) -> Task<Message> {
         LoadMsg::MaxUsersChanged(text) => edit(state, |form| form.max_vus = text),
         LoadMsg::ThinkChanged(text) => edit(state, |form| form.think = text),
         LoadMsg::ScriptsToggled => edit(state, |form| form.scripts = !form.scripts),
-        LoadMsg::EnvironmentChosen(id) => {
-            edit(state, |form| form.env_id = (!id.is_empty()).then_some(id))
-        }
+        LoadMsg::EnvironmentChosen(id) => edit(state, |form| {
+            form.env_id = (!id.is_empty()).then_some(id);
+            form.acknowledged_env = None;
+        }),
+        LoadMsg::ProtectionAcknowledged => edit(state, |form| {
+            form.acknowledged_env = match form.acknowledged_env {
+                Some(_) => None,
+                None => form.env_id.clone(),
+            }
+        }),
         LoadMsg::ThresholdsChanged(text) => edit(state, |form| form.thresholds = text),
         LoadMsg::Event { generation, event } => on_event(state, generation, event),
         LoadMsg::PastRunsLoaded {
@@ -230,6 +238,9 @@ fn plan_from_form(state: &AppState) -> Result<LoadPlan, String> {
         .and_then(|id| state.environments.iter().find(|e| &e.id == id))
         .cloned()
         .unwrap_or_default();
+    if is_unacknowledged(&env, load.form.acknowledged_env.as_deref()) {
+        return Err(acknowledgement_needed(&env.name));
+    }
     Ok(LoadPlan {
         collection,
         groups: state.groups.clone(),
@@ -591,6 +602,22 @@ mod tests {
             (open.title.as_str(), open.requests.len()),
             ("Shop / List", 1)
         );
+    }
+
+    #[test]
+    fn a_protected_environment_blocks_a_load_test_until_it_is_acknowledged() {
+        let (mut state, _dir, id) = state_with("http://x.test");
+        state.environments[0].protected = true;
+        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, LoadMsg::Started);
+        assert_eq!(load(&state).phase, LoadPhase::Ready);
+        assert!(load(&state).error.as_deref().unwrap().contains("protected"));
+        std::hint::black_box(crate::ui::layout::view(&state));
+
+        send(&mut state, LoadMsg::ProtectionAcknowledged);
+        assert!(super::plan_from_form(&state).is_ok());
+        send(&mut state, LoadMsg::EnvironmentChosen("env".into()));
+        assert!(super::plan_from_form(&state).is_err());
     }
 
     #[test]

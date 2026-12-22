@@ -244,6 +244,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         find: None,
         env_compare: None,
         env_matrix: false,
+        protection: Default::default(),
         var_card: None,
         export_dialog_collection: None,
         save_dialog: None,
