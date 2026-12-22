@@ -225,6 +225,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         timeout_ms: None,
         follow_redirects: None,
         protocol: Default::default(),
+        protocol_options: Default::default(),
         retry: None,
         checks: Default::default(),
         examples: Vec::new(),
@@ -331,6 +332,7 @@ pub fn full_saved_request() -> SavedRequest {
         timeout_ms: None,
         follow_redirects: None,
         protocol: Default::default(),
+        protocol_options: Default::default(),
         retry: None,
         checks: Default::default(),
         examples: Vec::new(),
@@ -520,6 +522,14 @@ pub fn protocol_requests() -> Vec<SavedRequest> {
         let mut request = blank_request(id, protocol.name());
         request.protocol = protocol;
         request.url = url.into();
+        if protocol == Protocol::SocketIo {
+            let options = &mut request.protocol_options.socket_io;
+            options.namespace = "/chat".into();
+            options.auth = r#"{"token": "{{token}}"}"#.into();
+            options.listen = "news, message".into();
+            options.emit_event = "message".into();
+            options.emit_args = r#"[{"text": "hi"}]"#.into();
+        }
         request
     })
     .collect()

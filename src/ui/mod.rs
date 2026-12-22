@@ -8,6 +8,7 @@ pub mod flows;
 pub mod format;
 pub mod icons;
 pub mod layout;
+pub mod live;
 pub mod load;
 pub mod message_log;
 pub mod request;

@@ -29,6 +29,16 @@ pub fn restore_credentials(request: &mut SavedRequest, live: Option<&SavedReques
             }
         }
         request.apply_auth(auth);
+        let mut live_options = live.protocol_options.clone();
+        for (masked, live) in request
+            .protocol_options
+            .credentials()
+            .zip(live_options.credentials())
+        {
+            if masked == MASK {
+                masked.clone_from(live);
+            }
+        }
         restore_rows(&mut request.headers, &live.headers);
         restore_rows(&mut request.cookies, &live.cookies);
     }

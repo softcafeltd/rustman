@@ -1,5 +1,7 @@
 //! Which saved values are credentials, so a shared file can leave them out.
 
+use serde_json::Value;
+
 use crate::domain::collection::SavedRequest;
 use crate::domain::group::{ImportedCollection, ImportedGroup};
 use crate::domain::model::AuthSettings;
@@ -9,9 +11,26 @@ use crate::template::is_only_placeholders;
 
 /// Whether `value` is a credential to leave out of a shared file. A value
 /// that is only `{{variable}}` placeholders names where the secret is kept
-/// rather than holding it, so it isn't one.
+/// rather than holding it, so it isn't one, and neither is JSON whose values
+/// all are.
 pub fn is_secret_value(value: &str) -> bool {
-    !value.trim().is_empty() && !is_only_placeholders(value)
+    if value.trim().is_empty() || is_only_placeholders(value) {
+        return false;
+    }
+    match serde_json::from_str(value) {
+        Ok(json @ (Value::Object(_) | Value::Array(_))) => holds_secret(&json),
+        _ => true,
+    }
+}
+
+fn holds_secret(json: &Value) -> bool {
+    match json {
+        Value::Object(fields) => fields.values().any(holds_secret),
+        Value::Array(items) => items.iter().any(holds_secret),
+        Value::String(text) => !text.trim().is_empty() && !is_only_placeholders(text),
+        Value::Number(_) => true,
+        Value::Null | Value::Bool(_) => false,
+    }
 }
 
 /// Header rows whose value is a credential, matched case-insensitively.
@@ -61,6 +80,7 @@ pub fn request_credentials(request: &mut SavedRequest) -> impl Iterator<Item = &
         &mut request.cookies,
         &mut request.headers,
     )
+    .chain(request.protocol_options.credentials())
 }
 
 pub fn auth_credentials(auth: &mut AuthSettings) -> impl Iterator<Item = &mut String> {
@@ -165,6 +185,26 @@ mod tests {
             current: current.map(str::to_owned),
             ..Variable::new_empty()
         }
+    }
+
+    #[test]
+    fn json_is_a_secret_when_one_of_its_values_is() {
+        assert!(!is_secret_value(
+            r#"{"token": "{{token}}", "v": [true, null, ""]}"#
+        ));
+        assert!(is_secret_value(r#"{"token": "{{token}}", "user": "bob"}"#));
+        assert!(is_secret_value(r#"{"pin": 1234}"#));
+        assert!(is_secret_value(r#"{"token": abc"#));
+    }
+
+    #[test]
+    fn a_socket_io_auth_payload_is_stripped_like_any_credential() {
+        let mut request = SavedRequest::new_in("c".into(), "r".into());
+        request.protocol_options.socket_io.namespace = "/chat".into();
+        request.protocol_options.socket_io.auth = r#"{"token":"abc"}"#.into();
+        strip_secrets(&mut request);
+        assert_eq!(request.protocol_options.socket_io.auth, "");
+        assert_eq!(request.protocol_options.socket_io.namespace, "/chat");
     }
 
     #[test]

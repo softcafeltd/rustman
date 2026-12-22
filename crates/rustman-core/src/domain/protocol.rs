@@ -13,6 +13,12 @@ pub enum Protocol {
 }
 
 impl Protocol {
+    /// Whether its requests open a connection that is written to while it
+    /// lasts. WebSocket has an editor of its own.
+    pub fn is_live(self) -> bool {
+        self == Self::SocketIo
+    }
+
     pub fn is_http(&self) -> bool {
         *self == Self::Http
     }

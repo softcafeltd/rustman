@@ -403,6 +403,14 @@ fn requests_saved_before_retry_load_without_it() {
     assert!(reqs.iter().all(|r| r.retry.is_none()));
 }
 
+/// Requests saved before PR2 have no `protocol_options`.
+#[test]
+fn requests_saved_before_protocol_options_load_without_them() {
+    let requests: Vec<SavedRequest> = decode("legacy/saved_request_protocols_2026_12_pr2.json");
+    assert_eq!(requests.len(), 4);
+    assert!(requests.iter().all(|r| r.protocol_options.is_default()));
+}
+
 #[test]
 fn every_protocol_reads_back_and_http_writes_none() {
     let name = "saved_request_protocols.json";

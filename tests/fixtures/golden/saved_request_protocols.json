@@ -36,6 +36,15 @@
     "sort_order": 0,
     "name": "Socket.IO",
     "protocol": "SocketIo",
+    "protocol_options": {
+      "socket_io": {
+        "namespace": "/chat",
+        "auth": "{\"token\": \"{{token}}\"}",
+        "listen": "news, message",
+        "emit_event": "message",
+        "emit_args": "[{\"text\": \"hi\"}]"
+      }
+    },
     "method": "Get",
     "url": "{{base_url}}",
     "headers": [],

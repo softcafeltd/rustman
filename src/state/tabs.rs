@@ -1,4 +1,5 @@
 use crate::message::ResponseTab;
+use crate::state::live::LivePanel;
 use crate::state::message_log::{LiveStream, MessageLog};
 use crate::state::response_view::{ResponseView, Sent};
 use iced::widget::text_editor;
@@ -16,6 +17,7 @@ use crate::domain::{
 };
 use crate::jobs::{JobKind, JobManager};
 use rustman_core::domain::protocol::Protocol;
+use rustman_core::domain::protocol_options::ProtocolOptions;
 
 #[derive(Debug, Default)]
 pub struct WsState {
@@ -177,6 +179,7 @@ pub struct RequestTabState {
     /// The protocol chosen when the request was made; what the tab shows is
     /// [`Self::effective_protocol`].
     pub protocol: Protocol,
+    pub protocol_options: ProtocolOptions,
     /// How the request is sent again after a failure; `None` sends once.
     pub retry: Option<rustman_core::retry::Retry>,
     pub body_type: BodyType,
@@ -285,6 +288,7 @@ pub struct RequestTabState {
     /// selection renders correctly, but nothing reads the result back out.
     pub console_editor: text_editor::Content,
     pub ws: WsState,
+    pub live: LivePanel,
     pub stream: Option<LiveStream>,
     pub saved_as: Option<(String, String)>,
     pub jobs: JobManager,
@@ -504,6 +508,7 @@ impl RequestTabState {
             timeout_ms: self.timeout_ms(),
             follow_redirects: self.follow_redirects,
             protocol: self.protocol,
+            protocol_options: self.protocol_options.clone(),
             retry: self.retry,
             checks: self.checks.clone(),
             examples: self.examples.clone(),
@@ -569,6 +574,7 @@ impl RequestTabState {
             timeout_text: String::new(),
             follow_redirects: None,
             protocol: Protocol::Http,
+            protocol_options: ProtocolOptions::default(),
             retry: None,
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
@@ -601,6 +607,7 @@ impl RequestTabState {
             active_request_tab: crate::message::RequestTab::Params,
             active_response_tab: crate::message::ResponseTab::Body,
             ws: WsState::default(),
+            live: LivePanel::default(),
             stream: None,
             response: None,
             response_view: None,
@@ -952,7 +959,19 @@ impl RequestTabState {
 
     /// The log the tab shows.
     pub fn log_mut(&mut self) -> Option<&mut MessageLog> {
-        self.stream.as_mut().map(|stream| &mut stream.log)
+        if self.protocol.is_live() {
+            self.live.session.as_mut().map(|session| &mut session.log)
+        } else {
+            self.stream.as_mut().map(|stream| &mut stream.log)
+        }
+    }
+
+    pub fn log(&self) -> Option<&MessageLog> {
+        if self.protocol.is_live() {
+            self.live.session.as_ref().map(|session| &session.log)
+        } else {
+            self.stream.as_ref().map(|stream| &stream.log)
+        }
     }
 
     /// Before a send: the last stream is gone, and so is its tab.
@@ -988,6 +1007,8 @@ impl RequestTabState {
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: req.follow_redirects,
             protocol: req.protocol,
+            protocol_options: req.protocol_options.clone(),
+            live: LivePanel::of(&req.protocol_options),
             retry: req.retry,
             body_type: req.body_type.clone().resolve_legacy(&req.form_data_fields),
             form_fields: req.form_data_fields.clone(),
@@ -1060,6 +1081,8 @@ impl RequestTabState {
         self.script_logs = old.script_logs;
         self.console_editor = old.console_editor;
         self.ws = old.ws;
+        self.live.wants_ack = old.live.wants_ack;
+        self.live.session = old.live.session;
         self.stream = old.stream;
         self.jobs = old.jobs;
         self.jobs.cancel(JobKind::Format);
@@ -1083,6 +1106,8 @@ impl RequestTabState {
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: snap.follow_redirects,
             protocol: snap.protocol,
+            live: LivePanel::of(&snap.protocol_options),
+            protocol_options: snap.protocol_options,
             retry: snap.retry,
             headers: snap.headers,
             params,
@@ -1593,6 +1618,8 @@ pub struct TabSnapshot {
     pub title: String,
     #[serde(default, skip_serializing_if = "Protocol::is_http")]
     pub protocol: Protocol,
+    #[serde(default, skip_serializing_if = "ProtocolOptions::is_default")]
+    pub protocol_options: ProtocolOptions,
     pub method: HttpMethod,
     pub url: String,
     pub headers: Vec<KeyValue>,
@@ -1673,6 +1700,7 @@ impl TabSnapshot {
             &mut self.cookies,
             &mut self.headers,
         )
+        .chain(self.protocol_options.credentials())
     }
 }
 
@@ -1689,6 +1717,7 @@ impl From<&RequestTabState> for TabSnapshot {
             timeout_ms: t.timeout_ms(),
             follow_redirects: t.follow_redirects,
             protocol: t.protocol,
+            protocol_options: t.protocol_options.clone(),
             retry: t.retry,
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),

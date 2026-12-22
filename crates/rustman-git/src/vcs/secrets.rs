@@ -101,6 +101,14 @@ fn merge(theirs: &mut SavedRequest, mine: &SavedRequest) {
         &mut theirs.aws_sigv4.session_token,
         &mine.aws_sigv4.session_token,
     );
+    let mut options = mine.protocol_options.clone();
+    for (theirs, mine) in theirs
+        .protocol_options
+        .credentials()
+        .zip(options.credentials())
+    {
+        keep(theirs, mine);
+    }
     keep_rows(&mut theirs.headers, &mine.headers, &stripped.headers);
     keep_rows(&mut theirs.cookies, &mine.cookies, &stripped.cookies);
 }

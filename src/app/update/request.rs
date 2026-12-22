@@ -148,7 +148,8 @@ fn send(state: &mut AppState) -> Task<Message> {
         Protocol::Http => {}
         Protocol::WebSocket if tab.ws.connected || tab.ws.connecting => return Task::none(),
         Protocol::WebSocket => return handle(state, RequestMsg::WsConnect),
-        Protocol::SocketIo | Protocol::Mqtt | Protocol::Grpc => return Task::none(),
+        Protocol::SocketIo => return super::live::connect(state),
+        Protocol::Mqtt | Protocol::Grpc => return Task::none(),
     }
     let tab_id = state.tabs.active_tab().id.clone();
     state.protection.forget_confirmation(&tab_id);

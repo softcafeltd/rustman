@@ -43,7 +43,7 @@ pub(super) fn handle(state: &mut AppState, msg: LogMsg) -> Task<Message> {
 }
 
 /// Keeps the newest row in view, unless the list was scrolled up or paused.
-fn follow_end(log: &MessageLog) -> Task<Message> {
+pub(super) fn follow_end(log: &MessageLog) -> Task<Message> {
     if log.is_scrolled_back || log.is_paused {
         Task::none()
     } else {
@@ -67,9 +67,20 @@ pub(super) fn shown(state: &AppState) -> Option<ShownLog> {
             .as_ref()
             .is_some_and(|editor| editor.is_open);
     let tab = state.tabs.active_tab();
+    if covered {
+        return None;
+    }
+    if tab.protocol.is_live() {
+        let session = tab.live.session.as_ref()?;
+        return Some(ShownLog {
+            tab_id: tab.id.clone(),
+            generation: session.id,
+            is_live: false,
+        });
+    }
     let stream = tab.stream.as_ref()?;
     let is_shown = tab.is_loading || tab.active_response_tab == ResponseTab::Events;
-    (is_shown && !covered).then(|| ShownLog {
+    is_shown.then(|| ShownLog {
         tab_id: tab.id.clone(),
         generation: stream.generation,
         is_live: tab.is_loading,
@@ -78,11 +89,11 @@ pub(super) fn shown(state: &AppState) -> Option<ShownLog> {
 
 /// Scrolls a list that just came on screen to where its log was left.
 pub(super) fn restore(state: &AppState) -> Task<Message> {
-    let Some(stream) = &state.tabs.active_tab().stream else {
+    let Some(log) = state.tabs.active_tab().log() else {
         return Task::none();
     };
-    if stream.log.is_scrolled_back || stream.log.is_paused {
-        let y = stream.log.scroll_offset;
+    if log.is_scrolled_back || log.is_paused {
+        let y = log.scroll_offset;
         scroll_to(LIST_ID, AbsoluteOffset { x: 0.0, y })
     } else {
         snap_to_end(LIST_ID)
@@ -143,6 +154,7 @@ pub(super) fn stream_update(
 fn entry(received: ReceivedEvent) -> LogEntry {
     LogEntry {
         at_ms: received.at_ms,
+        is_sent: false,
         label: received.event.name().to_owned(),
         note: if received.event.id.is_empty() {
             String::new()

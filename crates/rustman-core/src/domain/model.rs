@@ -12,6 +12,7 @@ use super::collection::SavedRequest;
 use super::ids::{CollectionId, GroupId, RequestId};
 use super::oauth2::OAuth2Auth;
 use super::protocol::Protocol;
+use super::protocol_options::ProtocolOptions;
 use super::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
 };
@@ -34,6 +35,7 @@ pub struct Request {
     pub sort_order: i64,
     pub name: String,
     pub protocol: Protocol,
+    pub protocol_options: ProtocolOptions,
     pub method: HttpMethod,
     pub url: String,
     pub params: Vec<KeyValue>,
@@ -693,6 +695,7 @@ impl From<SavedRequest> for Request {
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
             protocol: r.protocol,
+            protocol_options: r.protocol_options,
             retry: r.retry,
             headers: r.headers,
             body: BodySettings {
@@ -765,6 +768,7 @@ impl From<Request> for SavedRequest {
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
             protocol: r.protocol,
+            protocol_options: r.protocol_options,
             retry: r.retry,
             body: r.body.text,
             body_type: r.body.kind.into(),
@@ -806,6 +810,8 @@ struct SavedRequestRef<'a> {
     name: &'a str,
     #[serde(skip_serializing_if = "Protocol::is_http")]
     protocol: Protocol,
+    #[serde(skip_serializing_if = "ProtocolOptions::is_default")]
+    protocol_options: &'a ProtocolOptions,
     method: &'a HttpMethod,
     url: &'a str,
     headers: &'a [KeyValue],
@@ -860,6 +866,7 @@ impl Serialize for Request {
             sort_order: self.sort_order,
             name: &self.name,
             protocol: self.protocol,
+            protocol_options: &self.protocol_options,
             method: &self.method,
             url: &self.url,
             headers: &self.headers,

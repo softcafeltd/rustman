@@ -19,6 +19,7 @@ const DETAIL_BYTES: usize = 256 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogEntry {
     pub at_ms: i64,
+    pub is_sent: bool,
     /// What names the message: an event name, a topic.
     pub label: String,
     pub text: String,
@@ -70,6 +71,9 @@ impl LogRow {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum LogPhase {
+    Connecting,
+    /// It never opened.
+    Failed(String),
     #[default]
     Live,
     Stopped,
@@ -101,6 +105,13 @@ pub struct MessageLog {
 }
 
 impl MessageLog {
+    pub fn in_phase(phase: LogPhase) -> Self {
+        Self {
+            phase,
+            ..Self::default()
+        }
+    }
+
     pub fn push(&mut self, entry: LogEntry) {
         self.size += entry.size();
         let row = LogRow::new(self.received, entry);
@@ -205,6 +216,7 @@ mod tests {
 
     fn entry(label: &str, text: &str) -> LogEntry {
         LogEntry {
+            is_sent: false,
             at_ms: 0,
             label: label.into(),
             text: text.into(),

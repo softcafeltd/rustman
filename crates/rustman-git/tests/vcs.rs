@@ -477,6 +477,21 @@ fn credential_rows_keep_local_values_while_other_row_edits_come_from_git() {
 }
 
 #[test]
+fn a_socket_io_auth_payload_stays_local() {
+    let mut incoming = second_collection();
+    incoming.requests[0].protocol_options.socket_io.auth = r#"{"token":"abc"}"#.into();
+    let local = incoming.requests[0].clone();
+    rustman_core::secrets::strip_secrets(&mut incoming.requests[0]);
+    let stripped = &incoming.requests[0].protocol_options.socket_io;
+    assert_eq!(stripped.auth, "");
+    keep_local_secrets(&mut incoming, std::slice::from_ref(&local), &[]);
+    assert_eq!(
+        incoming.requests[0].protocol_options,
+        local.protocol_options
+    );
+}
+
+#[test]
 fn a_changed_variable_reference_follows_git() {
     let mut incoming = second_collection();
     incoming.requests[0].bearer_token = "{{staging_token}}".into();

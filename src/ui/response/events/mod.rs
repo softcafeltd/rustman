@@ -11,6 +11,7 @@ use crate::ui::theme::Tokens;
 const WORDS: Words = Words {
     one: "event",
     empty: "The stream is open. Events show here as they arrive.",
+    is_two_way: false,
 };
 
 /// The whole pane while the stream is open.

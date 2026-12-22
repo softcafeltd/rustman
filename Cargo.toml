@@ -187,6 +187,7 @@ default = ["js-scripts"]
 js-scripts = ["dep:rustman-js"]
 
 [dev-dependencies]
+tokio-tungstenite.workspace = true
 rustman-testkit.workspace = true
 # Tests drive the app's tasks to completion.
 iced_runtime = "0.14"

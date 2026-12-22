@@ -5,6 +5,7 @@ use super::model::{AwsSigV4Auth, DigestAuth};
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
 use super::protocol::Protocol;
+use super::protocol_options::ProtocolOptions;
 use super::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
 };
@@ -80,6 +81,8 @@ pub struct SavedRequest {
     pub name: String,
     #[serde(default, skip_serializing_if = "Protocol::is_http")]
     pub protocol: Protocol,
+    #[serde(default, skip_serializing_if = "ProtocolOptions::is_default")]
+    pub protocol_options: ProtocolOptions,
     pub method: HttpMethod,
     pub url: String,
     pub headers: Vec<KeyValue>,
@@ -182,6 +185,7 @@ impl SavedRequest {
             timeout_ms: None,
             follow_redirects: None,
             protocol: Protocol::Http,
+            protocol_options: ProtocolOptions::default(),
             retry: None,
             body: String::new(),
             body_type: BodyType::None,

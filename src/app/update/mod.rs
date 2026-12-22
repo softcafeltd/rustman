@@ -1,6 +1,6 @@
 use iced::Task;
 
-use crate::message::{CaptureMsg, LayoutMsg, Message};
+use crate::message::{CaptureMsg, LayoutMsg, LiveMsg, Message, SocketIoEdit};
 
 use super::AppState;
 
@@ -16,6 +16,7 @@ pub(crate) mod flows;
 mod git;
 mod import;
 use import::export_requests;
+mod live;
 mod load;
 mod message_log;
 mod mocks;
@@ -152,6 +153,14 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
         | Message::Response(crate::message::ResponseMsg::CopySentRequest)
         | Message::Git(crate::message::GitMsg::BranchLoaded { .. })
         | Message::Mocks(crate::message::MocksMsg::Event { .. })
+        | Message::App(crate::message::AppMsg::StreamUpdate { .. })
+        | Message::Log(_)
+        | Message::Live(
+            LiveMsg::Connected
+                | LiveMsg::Disconnected
+                | LiveMsg::Happened { .. }
+                | LiveMsg::SocketIo(SocketIoEdit::WantsAck(_) | SocketIoEdit::Emitted)
+        )
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient
         // UI; only the outcome (a click that opens a tab, a drop that moves
@@ -231,6 +240,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Response(msg) => response::handle(state, msg),
         Message::WebSocket(msg) => ws::handle(state, msg),
         Message::Log(msg) => message_log::handle(state, msg),
+        Message::Live(msg) => live::handle(state, msg),
         Message::Palette(msg) => palette::handle(state, msg),
         Message::SaveDialog(msg) => save_dialog::handle(state, msg),
         Message::Git(msg) => git::handle(state, msg),

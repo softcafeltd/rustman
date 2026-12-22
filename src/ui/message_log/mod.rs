@@ -18,6 +18,7 @@ use crate::ui::theme::{
 pub const LIST_ID: &str = "message-log";
 
 const TIME: Length = Length::Fixed(88.0);
+const WAY: Length = Length::Fixed(56.0);
 const LABEL: Length = Length::FillPortion(2);
 const TEXT: Length = Length::FillPortion(3);
 const NOTE: Length = Length::Fixed(64.0);
@@ -36,6 +37,8 @@ pub struct Words {
     /// "event", "message".
     pub one: &'static str,
     pub empty: &'static str,
+    /// Whether messages are sent as well, so rows say which way they went.
+    pub is_two_way: bool,
 }
 
 pub fn view<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a, Message> {
@@ -49,6 +52,8 @@ pub fn view<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a
 
 fn toolbar<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a, Message> {
     let (state, color) = match &log.phase {
+        LogPhase::Connecting => ("Connecting…".to_owned(), t.text_muted),
+        LogPhase::Failed(_) => ("Not connected".to_owned(), t.status.error),
         LogPhase::Live if log.is_paused => ("Paused".to_owned(), t.status.warning),
         LogPhase::Live => ("Live".to_owned(), t.status.success),
         LogPhase::Stopped => ("Stopped".to_owned(), t.text_muted),
@@ -92,16 +97,19 @@ fn toolbar<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a,
 fn rows<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a, Message> {
     let len = log.listed_len();
     if len == 0 {
-        let note = if log.received() == 0 {
-            words.empty.to_owned()
-        } else {
-            format!("No {} matches.", words.one)
+        let note = match &log.phase {
+            LogPhase::Failed(reason) => reason.clone(),
+            LogPhase::Connecting => "Waiting for the server.".to_owned(),
+            _ if log.received() > 0 => format!("No {} matches.", words.one),
+            LogPhase::Live => words.empty.to_owned(),
+            _ => format!("No {} arrived.", words.one),
         };
         return container(text(note).size(TEXT_SM).color(t.text_muted))
             .padding([SPACE_MD, SPACE_LG])
             .height(Length::Fill)
             .into();
     }
+    let is_two_way = words.is_two_way;
     iced::widget::responsive(move |size| {
         let end = (len as f32 * ROW_HEIGHT - size.height).max(0.0);
         let follows = !log.is_scrolled_back && !log.is_paused;
@@ -119,7 +127,7 @@ fn rows<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a, Me
             next = range.end;
             for shown in log.listed(range) {
                 let is_open = log.open.as_ref().is_some_and(|open| open.seq == shown.seq);
-                list = list.push(message_row(shown, is_open, t));
+                list = list.push(message_row(shown, is_open, is_two_way, t));
             }
         }
         scroll::vertical(t, list.push(gap(len - next)))
@@ -138,9 +146,25 @@ fn rows<'a>(log: &'a MessageLog, words: &Words, t: &'a Tokens) -> Element<'a, Me
     .into()
 }
 
-fn message_row<'a>(shown: &'a LogRow, is_open: bool, t: &'a Tokens) -> Element<'a, Message> {
+fn message_row<'a>(
+    shown: &'a LogRow,
+    is_open: bool,
+    is_two_way: bool,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
+    let way = is_two_way.then(|| {
+        let (name, color) = if shown.entry.is_sent {
+            ("Sent", t.text_muted)
+        } else {
+            ("Received", t.status.success)
+        };
+        cell(name, WAY, color, UI_FONT)
+    });
+    let head = row![cell(&shown.time, TIME, t.text_muted, MONO)]
+        .push(way)
+        .spacing(SPACE_MD);
     let content = row![
-        cell(&shown.time, TIME, t.text_muted, MONO),
+        head,
         cell(&shown.entry.label, LABEL, t.accent_text, UI_FONT),
         cell(&shown.preview, TEXT, t.text, MONO),
         cell(&shown.entry.note, NOTE, t.text_muted, UI_FONT),

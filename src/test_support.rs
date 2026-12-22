@@ -153,6 +153,7 @@ pub fn full_tab() -> TabSnapshot {
         timeout_ms: None,
         follow_redirects: None,
         protocol: Default::default(),
+        protocol_options: Default::default(),
         retry: None,
     }
 }
@@ -197,6 +198,7 @@ pub fn scratch_tab() -> TabSnapshot {
         timeout_ms: None,
         follow_redirects: None,
         protocol: Default::default(),
+        protocol_options: Default::default(),
         retry: None,
     }
 }

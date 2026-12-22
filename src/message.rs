@@ -9,6 +9,7 @@ pub enum Message {
     Response(ResponseMsg),
     WebSocket(WsMsg),
     Log(LogMsg),
+    Live(LiveMsg),
     Palette(PaletteMsg),
     SaveDialog(SaveDialogMsg),
     Git(GitMsg),
@@ -229,6 +230,41 @@ pub enum LogMsg {
     DetailEdited(iced::widget::text_editor::Action),
     Copied,
     Scrolled { offset: f32, is_at_end: bool },
+}
+
+/// What a connection that stays open brought.
+#[derive(Debug, Clone)]
+pub enum LiveEvent {
+    Opened(crate::state::live::LiveHandle),
+    Failed(String),
+    Received(crate::state::message_log::LogEntry),
+    /// An answer to what was sent, or a note; shown whatever is listened to.
+    Answered(crate::state::message_log::LogEntry),
+    /// Over, with the reason when nobody asked for it.
+    Closed(Option<String>),
+}
+
+#[derive(Debug, Clone)]
+pub enum LiveMsg {
+    Connected,
+    Disconnected,
+    Happened {
+        tab_id: String,
+        session: u64,
+        event: LiveEvent,
+    },
+    SocketIo(SocketIoEdit),
+}
+
+#[derive(Debug, Clone)]
+pub enum SocketIoEdit {
+    Namespace(String),
+    Listen(String),
+    Auth(iced::widget::text_editor::Action),
+    EventName(String),
+    Args(iced::widget::text_editor::Action),
+    WantsAck(bool),
+    Emitted,
 }
 
 #[derive(Debug, Clone)]

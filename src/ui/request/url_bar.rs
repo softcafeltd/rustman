@@ -7,7 +7,7 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 
 use crate::domain::environment::AppEnvironment;
 use crate::domain::request::HttpMethod;
-use crate::message::{AppMsg, MenuId, Message, RequestMsg, SidebarMsg, SidebarPanel};
+use crate::message::{AppMsg, LiveMsg, MenuId, Message, RequestMsg, SidebarMsg, SidebarPanel};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::hover_box::focus_box;
@@ -58,7 +58,8 @@ pub fn view<'a>(
     match protocol {
         Protocol::Http => bar = bar.push(send_or_cancel(tab, t)),
         Protocol::WebSocket => bar = bar.push(ws_action(tab, t)),
-        Protocol::SocketIo | Protocol::Mqtt | Protocol::Grpc => {}
+        Protocol::SocketIo => bar = bar.push(live_action(tab, t)),
+        Protocol::Mqtt | Protocol::Grpc => {}
     }
     if protocol.is_http() {
         bar = bar.push(actions_menu(open_menu == Some(MenuId::UrlActions), t));
@@ -318,6 +319,20 @@ fn ws_action<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message
     };
     button(t, label, variant, Size::Hero)
         .on_press_maybe(msg.map(Message::Request))
+        .into()
+}
+
+fn live_action<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
+    let (label, variant, msg) = match &tab.live.session {
+        Some(session) if session.handle.is_some() => {
+            ("Disconnect", Variant::Secondary, LiveMsg::Disconnected)
+        }
+        Some(session) if session.is_open() => ("Cancel", Variant::Secondary, LiveMsg::Disconnected),
+        _ => ("Connect", Variant::Primary, LiveMsg::Connected),
+    };
+    let is_ready = !tab.url.trim().is_empty();
+    button(t, label, variant, Size::Hero)
+        .on_press_maybe(is_ready.then_some(Message::Live(msg)))
         .into()
 }
 
