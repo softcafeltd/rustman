@@ -578,6 +578,16 @@ pub(super) fn import_dialog(state: &AppState) -> Element<'_, Message> {
             Space::new().height(SPACE_XL),
             crate::ui::settings::setting_row(
                 t,
+                "Keep an OpenAPI file for contract checks",
+                "Checks the collection's responses against the file it was made from.",
+                crate::ui::settings::switch(
+                    t,
+                    state.keeps_imported_spec,
+                    Message::Import(ImportMsg::KeepSpecToggled),
+                ),
+            ),
+            crate::ui::settings::setting_row(
+                t,
                 "Skip static files in HAR files",
                 "Leaves out the images, styles, scripts and fonts a page loads.",
                 crate::ui::settings::switch(

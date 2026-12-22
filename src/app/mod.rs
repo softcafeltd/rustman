@@ -132,6 +132,8 @@ pub struct AppState {
     pub har_export: Option<crate::state::export::HarExport>,
     /// What an imported HAR file leaves out.
     pub har_options: rustman_formats::har::HarOptions,
+    /// Whether a collection made from an API spec is checked against it.
+    pub keeps_imported_spec: bool,
     pub var_card: Option<crate::state::var_card::VarCard>,
     pub export_dialog_collection: Option<String>,
     pub save_dialog: Option<crate::state::sidebar::SaveDialog>,

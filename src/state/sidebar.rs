@@ -6,6 +6,7 @@ use crate::domain::collection::SavedRequest;
 use crate::domain::environment::AppEnvironment;
 use crate::domain::group::ImportedCollection;
 use crate::message::SidebarPanel;
+use crate::services::import::ImportedSpec;
 use crate::ui::sidebar::collections::TreeCache;
 use crate::ui::sidebar::history::HistoryCache;
 
@@ -196,6 +197,8 @@ pub struct ImportClash {
     /// the summary once the last collection is in.
     pub imported: usize,
     pub warnings: Vec<String>,
+    /// The API spec `collection` came from.
+    pub spec: Option<ImportedSpec>,
 }
 
 /// The Save dialog, for the tab it was opened for.

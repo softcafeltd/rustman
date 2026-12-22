@@ -11,13 +11,14 @@ use iced::Task;
 
 use crate::app::AppState;
 use crate::message::{AppMsg, ImportMsg, Message};
+use crate::services::import::{ImportOutcome, ImportedSpec};
 use crate::state::export::HarExport;
 
 pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
     match msg {
         ImportMsg::ImportCollectionFile => {
             state.import_dialog_open = false;
-            pick_collection_file(state.har_options)
+            pick_collection_file(state.har_options, state.keeps_imported_spec)
         }
 
         ImportMsg::OpenExportDialog(col_id) => {
@@ -90,7 +91,7 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
         }
 
         ImportMsg::CollectionsImported(outcome) => {
-            clash::add(state, outcome.collections, 0, outcome.warnings);
+            clash::add(state, outcome, 0);
             Task::none()
         }
 
@@ -126,6 +127,11 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
 
         ImportMsg::HarStaticFilesToggled => {
             state.har_options.skip_static = !state.har_options.skip_static;
+            Task::none()
+        }
+
+        ImportMsg::KeepSpecToggled => {
+            state.keeps_imported_spec = !state.keeps_imported_spec;
             Task::none()
         }
 
@@ -410,6 +416,15 @@ fn read_picked(text: &str, har: rustman_formats::har::HarOptions) -> Result<Pick
         .map(Picked::Collections)
 }
 
+/// `outcome` with `source` as the spec of its collection, if it is one.
+fn with_spec(outcome: ImportOutcome, name: String, source: String) -> ImportOutcome {
+    let is_spec = rustman_formats::import::swagger::read_spec(&source).is_ok();
+    ImportOutcome {
+        spec: is_spec.then_some(ImportedSpec { name, source }),
+        ..outcome
+    }
+}
+
 /// The collection and its export as JSON.
 fn exported(
     state: &AppState,
@@ -461,7 +476,7 @@ fn pick_spec_file(collection_id: String) -> Task<Message> {
     )
 }
 
-fn pick_collection_file(har: rustman_formats::har::HarOptions) -> Task<Message> {
+fn pick_collection_file(har: rustman_formats::har::HarOptions, keeps_spec: bool) -> Task<Message> {
     Task::perform(
         async move {
             let file = rfd::AsyncFileDialog::new()
@@ -474,7 +489,15 @@ fn pick_collection_file(har: rustman_formats::har::HarOptions) -> Task<Message> 
             let limit = crate::consts::IMPORT_FILE_LIMIT;
             Some(
                 match crate::services::files::read_capped(file.path(), limit).await {
-                    Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes), har),
+                    Ok(bytes) => {
+                        let text = String::from_utf8_lossy(&bytes).into_owned();
+                        read_picked(&text, har).map(|picked| match picked {
+                            Picked::Collections(outcome) if keeps_spec => {
+                                Picked::Collections(with_spec(outcome, file.file_name(), text))
+                            }
+                            picked => picked,
+                        })
+                    }
                     Err(e) => Err(e.describe(&file.file_name(), limit)),
                 },
             )

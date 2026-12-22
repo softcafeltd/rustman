@@ -1330,6 +1330,7 @@ pub enum ImportMsg {
     ExportEnvironment(String, bool),
     HarRepeatsToggled,
     HarStaticFilesToggled,
+    KeepSpecToggled,
     HarExportOpened,
     HarExportSecretsToggled,
     HarExportClosed,

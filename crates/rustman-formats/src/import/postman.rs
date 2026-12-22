@@ -437,6 +437,7 @@ pub fn import(json: &str) -> Result<ImportOutcome, String> {
     Ok(ImportOutcome {
         collections: vec![collection],
         warnings,
+        spec: None,
     })
 }
 

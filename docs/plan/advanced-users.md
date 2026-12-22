@@ -94,8 +94,8 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Gate | Condition | Status |
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
-| G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`), MK1 (`db_schema_2026_12_mk1.json`, additive `mocks`); PR0 pending |
+| G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | met (2026-12-23): advisories, bans, licenses and sources ok. RUSTSEC-2026-0706 (`git2`) is ignored in `deny.toml` with its reason |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`), MK1 (`db_schema_2026_12_mk1.json`, additive `mocks`); PR0, PR2, PR3 and PR4 (`saved_request_protocols_2026_12_pr2.json`, `_pr3`, `_pr4`, additive) |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | Met: SV1 and CP2 (2026-12-22) |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
@@ -242,7 +242,7 @@ Status: DONE · Blocks: MK4 · Depends on: G1, G2 · Est: 4 days
 
 ### 3. Frontend integration
 - [x] TA3.9 Collection menu "API spec…": attach (file picker), replace, detach. One spec per collection; attaching replaces.
-- [ ] TA3.11 OpenAPI import offers "keep spec for contract checks" (default on). Moved out of TA3.9, not done: the import clash flow renames collection ids, so the spec has to be attached after the clash is resolved. Not an exit criterion.
+- [x] TA3.11 OpenAPI import offers "keep spec for contract checks" (default on). The spec travels with the import and is attached once the clash of ids is settled, to the collection that was added or replaced; Skip drops it.
 - [x] TA3.10 Tests view groups contract failures with the JSON pointer of the failing field.
 
 Exit criteria:
@@ -835,13 +835,13 @@ Exit criteria:
 
 | Claim | How checked | Status |
 |---|---|---|
-| Every phase keeps `cargo test --workspace --all-targets` green | Run per commit | TA1: green except `rustman-git` `the_identity_is_the_one_git_itself_would_commit_with` (environment, see Known issues) |
-| `cargo test --no-default-features -p rustman -p rustman-cli` passes (no JS, no gRPC, no MQTT) | Run per commit | TA1: passes |
-| fmt and clippy clean for touched crates, including new `rustman-serve` | `cargo fmt --check -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings` | TA1: core and js clean; `rustman-cli` fmt not clean (see Known issues); CLI clippy not run |
-| No outside hosts, listeners on loopback only | `tests/offline_guard.rs`, MK1.6 test | pending |
-| New dependencies licensed and advisory-free | `cargo deny check` (G2) | pending |
-| Parsers never panic (schema, thresholds, HAR, SSE, routes) | Seeded fuzz tests with `RUSTMAN_FUZZ_CASES` | pending |
-| Saved formats unchanged unless intended | `src/golden_tests.rs`, G3 | TA1: app tests incl. goldens pass, no fixture changed |
+| Every phase keeps `cargo test --workspace --all-targets` green | Run per commit | 2026-12-23: green except the two tests in Known issues that fail on this machine with and without the plan |
+| `cargo test --no-default-features -p rustman -p rustman-cli` passes (no JS, no gRPC, no MQTT) | Run per commit | 2026-12-23: passes |
+| fmt and clippy clean for touched crates, including new `rustman-serve` | `cargo fmt --check -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings` | 2026-12-23: every changed line is clean; the older lints and `rustman-cli` formatting in Known issues are still open |
+| No outside hosts, listeners on loopback only | `tests/offline_guard.rs`, MK1.6 test | 2026-12-23: passes |
+| New dependencies licensed and advisory-free | `cargo deny check` (G2) | 2026-12-23: passes |
+| Parsers never panic (schema, thresholds, HAR, SSE, routes) | Seeded fuzz tests with `RUSTMAN_FUZZ_CASES` | 2026-12-23: the seeded fuzz tests pass |
+| Saved formats unchanged unless intended | `src/golden_tests.rs`, G3 | 2026-12-23: pass; every intended change has its copy in `legacy/` |
 
 ### Manual smoke checklist
 - [ ] Runner: `setNextRequest` loop with exit, retries, baseline record/compare, JUnit export.
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-23 | PR5 | this commit | gRPC calls that stream, over the event log of PR1. Every phase is built; PF3 waits for its frame-time check by hand. |
+| 2026-12-23 | TA3 | this commit | TA3.11, the last open task: an imported OpenAPI file is kept for contract checks. |
+| 2026-12-23 | PR5 | `61ad6b8` | gRPC calls that stream, over the event log of PR1. Every phase is built; PF3 waits for its frame-time check by hand. |
 | 2026-12-22 | PR4 | `19020b8` | gRPC unary calls through the normal transport, so runs, flows, load tests and the CLI send them too. `rustman_http::grpc::client::open` is what PR5 streams with. |
 | 2026-12-22 | PR3 | `2c15b4d` | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |
 | 2026-12-22 | PR2 | `b35907a` | Socket.IO sessions; `protocol_options` and the live session view are what PR3 builds on. |
@@ -908,6 +909,7 @@ Exit criteria:
 | `cargo fmt --check -p rustman-cli` reports diffs | `crates/rustman-cli/src/main.rs`, `args.rs` | CI gates `crates/*` fmt; diffs predate TA1 and were not formatted to keep TA1 small | open |
 | `loopback_skips_the_environment_s_proxy_and_other_hosts_use_it` fails | `crates/rustman-http/tests/wire.rs:535` | red on this machine with and without TA2 (checked on a clean tree); depends on the machine's proxy settings | open, not investigated |
 | `crates/rustman-http/src/cookies.rs` and `tests/wire.rs` show formatting-only changes | working tree | A blanket `cargo fmt -p rustman-http` during PF1 reformatted two files this plan does not touch; the revert was blocked, so the diff is still there and should be dropped (`git checkout -- <both files>`) or committed on its own before the PF1 commit | resolved: tree clean at `51c1138` |
+| `a_request_s_own_timeout_beats_the_flag` can fail on a busy machine | `crates/rustman-cli/tests/cli.rs` | It allows 4 s for the whole CLI process; it took 6.5 s once with a second build running, and passes every time alone | open |
 | Linking the app's tests with full debug info can fail with `LNK1102` (out of memory; the linker needs over 5 GB) | local builds on Windows | Build tests with `CARGO_PROFILE_DEV_DEBUG=0` and a separate `CARGO_TARGET_DIR` | workaround |
 | A running `rustman.exe` locks `target/debug/rustman.exe` on Windows | local builds | `cargo test -p rustman` fails to link while the app is open; use another `CARGO_TARGET_DIR` or close the app | workaround |
 

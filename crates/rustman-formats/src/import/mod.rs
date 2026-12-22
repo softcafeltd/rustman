@@ -25,13 +25,22 @@ use serde::{Deserialize, Serialize};
 pub struct ImportOutcome {
     pub collections: Vec<ImportedCollection>,
     pub warnings: Vec<String>,
+    /// The API spec the collection was made from, to check responses with.
+    pub spec: Option<ImportedSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedSpec {
+    /// The name of its file.
+    pub name: String,
+    pub source: String,
 }
 
 impl From<Vec<ImportedCollection>> for ImportOutcome {
     fn from(collections: Vec<ImportedCollection>) -> Self {
         Self {
             collections,
-            warnings: Vec::new(),
+            ..Self::default()
         }
     }
 }

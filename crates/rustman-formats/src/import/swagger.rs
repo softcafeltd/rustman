@@ -51,6 +51,7 @@ pub fn import(input: &str) -> Result<ImportOutcome, String> {
             flows: Vec::new(),
         }],
         warnings,
+        spec: None,
     })
 }
 

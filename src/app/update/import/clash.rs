@@ -7,23 +7,24 @@ use crate::app::AppState;
 use crate::app::tree::{insert_collection, root_collection_of, with_fresh_ids};
 use crate::domain::group::ImportedCollection;
 use crate::message::ClashChoice;
+use crate::services::import::{ImportOutcome, ImportedSpec};
 use crate::state::sidebar::{Clash, ImportClash};
 
 /// Adds `collections` in order until one clashes; that one waits for an
 /// answer with the rest queued behind it. Once all are in, the status line
 /// sums up the batch.
-pub(super) fn add(
-    state: &mut AppState,
-    collections: Vec<ImportedCollection>,
-    mut imported: usize,
-    warnings: Vec<String>,
-) {
+pub(super) fn add(state: &mut AppState, outcome: ImportOutcome, mut imported: usize) {
+    let ImportOutcome {
+        collections,
+        mut warnings,
+        mut spec,
+    } = outcome;
     let mut rest = collections.into_iter();
     while let Some(collection) = rest.next() {
         match clash(state, &collection) {
             None => {
                 imported += collection.all_requests().len();
-                insert_collection(state, collection);
+                insert(state, collection, spec.take(), &mut warnings);
             }
             Some(clash) => {
                 state.sidebar.import_clash = Some(ImportClash {
@@ -32,6 +33,7 @@ pub(super) fn add(
                     queued: rest.collect(),
                     imported,
                     warnings,
+                    spec,
                 });
                 return;
             }
@@ -40,29 +42,47 @@ pub(super) fn add(
     state.status_message = Some(super::import_summary(imported, &warnings));
 }
 
+/// Adds `collection`, checked against the `spec` it was made from.
+fn insert(
+    state: &mut AppState,
+    collection: ImportedCollection,
+    spec: Option<ImportedSpec>,
+    warnings: &mut Vec<String>,
+) {
+    let id = collection.collection.id.clone();
+    insert_collection(state, collection);
+    if let Some(ImportedSpec { name, source }) = spec
+        && let Err(e) = state.attach_spec(&id, name.clone(), source)
+    {
+        warnings.push(format!("{name} can't check responses: {e}"));
+    }
+}
+
 pub(super) fn resolve(state: &mut AppState, choice: ClashChoice) {
-    let Some(pending) = state.sidebar.import_clash.take() else {
+    let Some(mut pending) = state.sidebar.import_clash.take() else {
         return;
     };
     let requests = pending.collection.all_requests().len();
     let added = match (choice, &pending.clash) {
         (ClashChoice::Replace, Clash::Replaces { .. }) => {
-            insert_collection(state, pending.collection);
+            let spec = pending.spec.take();
+            insert(state, pending.collection, spec, &mut pending.warnings);
             requests
         }
         (ClashChoice::Copy, _) => {
             let copy = as_copy(state, pending.collection);
-            insert_collection(state, copy);
+            let spec = pending.spec.take();
+            insert(state, copy, spec, &mut pending.warnings);
             requests
         }
         _ => 0,
     };
-    add(
-        state,
-        pending.queued,
-        pending.imported + added,
-        pending.warnings,
-    );
+    let rest = ImportOutcome {
+        collections: pending.queued,
+        warnings: pending.warnings,
+        spec: None,
+    };
+    add(state, rest, pending.imported + added);
 }
 
 fn clash(state: &AppState, imported: &ImportedCollection) -> Option<Clash> {
@@ -137,6 +157,62 @@ mod tests {
             .collect();
         ids.sort();
         ids
+    }
+
+    const SPEC: &str = r#"{"openapi":"3.0.0","info":{"title":"Shop","version":"1"},"paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
+
+    fn import_spec(state: &mut AppState) {
+        let outcome = crate::services::import::import_collection(SPEC).unwrap();
+        let outcome = super::super::with_spec(outcome, "shop.json".into(), SPEC.into());
+        let message = Message::Import(ImportMsg::CollectionsImported(outcome));
+        let _ = crate::app::update::update(state, message);
+    }
+
+    #[test]
+    fn a_collection_made_from_a_spec_is_checked_against_it_whatever_id_it_gets() {
+        let (mut state, dir) = app();
+        import_spec(&mut state);
+        let first = state.collections.last().unwrap().id.clone();
+        assert_eq!(state.spec_of(&first).unwrap().name, "shop.json");
+        assert!(state.contracts.contains_key(&first));
+
+        let mut again = crate::services::import::import_collection(SPEC).unwrap();
+        again.collections[0].collection.id.clone_from(&first);
+        let again = super::super::with_spec(again, "again.json".into(), SPEC.into());
+        for (choice, specs) in [(ClashChoice::Skip, 1), (ClashChoice::Copy, 2)] {
+            let message = Message::Import(ImportMsg::CollectionsImported(again.clone()));
+            let _ = crate::app::update::update(&mut state, message);
+            assert_eq!(state.api_specs.len(), 1, "waits for the answer");
+            answer(&mut state, choice);
+            assert_eq!(state.api_specs.len(), specs);
+            assert_eq!(state.spec_of(&first).unwrap().name, "shop.json");
+        }
+        let message = Message::Import(ImportMsg::CollectionsImported(again));
+        let _ = crate::app::update::update(&mut state, message);
+        answer(&mut state, ClashChoice::Replace);
+        assert_eq!(state.spec_of(&first).unwrap().name, "again.json");
+        assert_eq!(state.api_specs.len(), 2);
+        drop(state);
+        let reloaded = crate::app::boot::load(dir.path().to_path_buf());
+        assert_eq!(reloaded.api_specs.len(), 2);
+    }
+
+    #[test]
+    fn the_import_dialog_can_switch_it_off() {
+        let (mut state, _dir) = app();
+        state.import_dialog_open = true;
+        assert!(state.keeps_imported_spec);
+        crate::test_window::TestWindow::new().save(&state, "import_dialog");
+        let toggled = Message::Import(ImportMsg::KeepSpecToggled);
+        let _ = crate::app::update::update(&mut state, toggled);
+        assert!(!state.keeps_imported_spec);
+    }
+
+    #[test]
+    fn only_a_spec_is_kept_as_one() {
+        let original = rustman_testkit::sample_collection();
+        let outcome = super::super::with_spec(vec![original].into(), "a".into(), "{}".into());
+        assert_eq!(outcome.spec, None);
     }
 
     #[test]
