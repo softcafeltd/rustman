@@ -374,6 +374,43 @@
       "primary_key": false
     }
   ],
+  "mocks": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "collection_id",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "port",
+      "type": "INTEGER",
+      "not_null": false,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "options_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "auto_start",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": "0",
+      "primary_key": false
+    }
+  ],
   "requests": [
     {
       "name": "id",

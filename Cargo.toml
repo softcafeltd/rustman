@@ -32,6 +32,7 @@ rustman-git = { path = "crates/rustman-git" }
 rustman-http = { path = "crates/rustman-http" }
 rustman-js = { path = "crates/rustman-js" }
 rustman-load = { path = "crates/rustman-load" }
+rustman-serve = { path = "crates/rustman-serve" }
 rustman-store = { path = "crates/rustman-store" }
 rustman-testkit = { path = "crates/rustman-testkit" }
 
@@ -42,12 +43,17 @@ base64 = "0.23"
 boa_engine = "0.22"
 # Seals secrets at rest (SV1); the key comes from the OS keyring.
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+bytes = "1"
 # The store reqwest's own cookie jar wraps; used directly so the app can list and edit cookies.
 cookie_store = { version = "0.22", default-features = false }
 dirs = "6"
 futures-util = "0.3"
 git2 = { version = "0.21", features = ["vendored-libgit2", "vendored-openssl"] }
 hmac = "0.13"
+http-body-util = "0.1"
+# The local listeners (MK1); reqwest already links hyper's client side.
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["http1", "http2", "server-auto", "server-graceful", "service", "tokio"] }
 keyring = { version = "3.6", features = [
     "apple-native",
     "windows-native",

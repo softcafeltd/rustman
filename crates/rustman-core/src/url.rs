@@ -101,6 +101,28 @@ fn path_range(url: &str) -> std::ops::Range<usize> {
     start..end
 }
 
+/// The path of `url` as written, without its query and fragment.
+pub fn path_of(url: &str) -> &str {
+    &url[path_range(url)]
+}
+
+/// The decoded names and values of a query string, in order.
+pub fn parse_query(query: &str) -> Vec<(String, String)> {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode_query_component(name), decode_query_component(value))
+        })
+        .collect()
+}
+
+/// `segment` with its `%XX` escapes decoded; a `+` is a plus in a path.
+pub(crate) fn decode_path_segment(segment: &str) -> String {
+    decode_query_component(&segment.replace('+', "%2B"))
+}
+
 /// The name a path segment declares: `:id` is `id`.
 fn path_variable_name(segment: &str) -> Option<&str> {
     let name = segment.strip_prefix(':')?;

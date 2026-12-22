@@ -107,6 +107,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         api_specs,
         flows,
         baselines,
+        mocks,
     } = db
         .as_ref()
         .and_then(|db| db.load_workspace().ok())
@@ -225,6 +226,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
             .collect(),
         api_specs,
         flows,
+        mocks,
         http_client: std::cell::OnceCell::new(),
         store,
         _data_lock: data_lock,

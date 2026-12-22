@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 16 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: MK1 (`rustman-serve` and the mock engine). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 17 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: MK2 (dynamic responses). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -47,7 +47,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| MK1 | `rustman-serve` crate and mock engine | NOT STARTED | MK2-MK4, CP1 | G1, G2 |
+| MK1 | `rustman-serve` crate and mock engine | DONE | MK2-MK4, CP1 | G1, G2 |
 | MK2 | Dynamic responses: templates and request echo | NOT STARTED | none | MK1 |
 | MK3 | Mocks panel in the app, `rustman-cli mock` | NOT STARTED | none | MK1 |
 | MK4 | Mock from OpenAPI schemas | NOT STARTED | none | MK1, TA3 |
@@ -95,7 +95,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|
 | G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
-| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`); PR0 pending |
+| G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`), MK1 (`db_schema_2026_12_mk1.json`, additive `mocks`); PR0 pending |
 | G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | SV1 met (2026-12-22); CP2 pending |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
@@ -132,7 +132,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 - WebSocket is inferred from the URL scheme (`src/state/tabs.rs:891`); there is no protocol field, so gRPC, MQTT and Socket.IO need one.
 - `application/grpc` appears only as a header suggestion (`src/ui/request/headers.rs:46`).
 - No search across requests; the command palette searches names and history only (`src/ui/command_palette/search.rs`).
-- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 15: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows, 14 vault_meta, 15 environment protection, 16 environment allowed hosts.
+- Store migrations: chain of 8 in `crates/rustman-store/src/schema.rs:13-22` tracked by `PRAGMA user_version`. Now 15: 9 contracts, 10 baselines, 11 runs, 12 load_runs, 13 flows, 14 vault_meta, 15 environment protection, 16 environment allowed hosts, 17 mocks.
 
 ## Decisions log
 
@@ -143,8 +143,8 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 3 | Secrets at rest: random 256-bit data key in the OS keyring (`keyring` crate), values sealed with XChaCha20-Poly1305 | Maintainer choice; reverses D10 | AGREED (2026-12-05) |
 | 4 | gRPC: unary, then server/client/bidi streaming | Maintainer choice | AGREED (2026-12-05) |
 | 5 | Load testing in app and CLI, one engine shared by both (model and metrics in `rustman-core`, executor in `rustman-load`, see 23) | Maintainer choice; CI gets thresholds and exit codes | AGREED (2026-12-05), implemented in PF2-PF4 |
-| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-16; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
-| 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | PROPOSED |
+| 6 | Schema migrations continue the `schema.rs` chain (9, 10, ...), not Flyway files | Same as everyday-parity decision 13: embedded SQLite with an established chain | AGREED (2026-12-17), followed by migrations 9-17; a later phase takes the next free number when it lands, so numbers written in phases below are drafts |
+| 7 | Mock server and proxy share one new crate `rustman-serve` (hyper server), depending on core only | One listener implementation, one shutdown path, testable without iced | AGREED (2026-12-22), implemented in MK1. Matching and answering are pure and live in `rustman-core::mock`; `rustman-serve` only listens |
 | 8 | `pm.sendRequest` goes through a synchronous `ScriptFetch` port carried by `ScriptChain`/`ScriptInput` as a `FetchHandle` (so `ScriptHost::run` keeps its signature); `rustman-http::TransportFetch` drives the shared client on its own 2-thread runtime (the runner's runtime is current-thread and its thread blocks while scripts run, so `Handle::block_on` would deadlock); max 20 calls per script, each given the time left of the 15 s deadline | Scripts run on blocking threads already; no async inside boa | AGREED (2026-12-06), implemented in TA2 |
 | 9 | `setNextRequest(name or id)` jumps within the current run; `null` stops; a run stops with an error after `10 × request count` steps | Postman semantics plus a loop guard | AGREED (2026-12-05), implemented in TA1 |
 | 10 | JSON Schema via `jsonschema` crate with default features off (no remote `$ref` fetch); remote refs are an error | Offline; draft 2020-12 support | AGREED (2026-12-06), implemented in TA3 |
@@ -156,6 +156,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 15 | Vault migration copies `rustman.db` to `rustman.db.pre-vault` before encrypting in one savepoint | Recoverable if the keyring entry is lost mid-migration | AGREED (2026-12-22) |
 | 24 | SV1 also seals the credential fields of tabs saved in the session; history snapshots stay for SV3.1 | Unsaved drafts hold the same tokens as saved requests | AGREED (2026-12-22) |
 | 25 | The vault binds to the database file (a process-wide registry keyed by the path SQLite reports), not to a connection; `keyring` 3.6 rather than 4.x | Every `&Connection` reader (git jobs, tests, the CLI) then seals and opens the same way without changing their signatures; 3.6 is one crate with the features named in SV1.1, 4.x splits stores into separate crates | AGREED (2026-12-22) |
+| 26 | Which params and headers a mock route must match is kept in the mock's options, by request id and name, not as a flag on the param and header rows | No change to the saved request format, the git files or the Postman export for something only the mock reads | AGREED (2026-12-22), implemented in MK1 |
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | PROPOSED |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
@@ -494,25 +495,32 @@ Exit criteria:
 
 ## Phase MK1: `rustman-serve` and the mock engine
 
-Status: NOT STARTED · Blocks: MK2-MK4, CP1 · Depends on: G1, G2 · Est: 5 days
+Status: DONE · Blocks: MK2-MK4, CP1 · Depends on: G1, G2 · Est: 5 days
 
 ### 1. Backend architecture
-- [ ] MK1.1 New crate `crates/rustman-serve` (depends on core; `hyper` with `server`,`http1`,`http2`; `hyper-util`; tokio `net`): `Listener::bind(127.0.0.1:port)` (port 0 picks one), graceful shutdown via `CancellationToken`, request log channel `ServeEvent`.
-- [ ] MK1.2 Route table from a collection: method + path template (`{{var}}`, `:param`, `{param}` become segment wildcards), optional query/header matchers taken from enabled params/headers marked "match"; precedence: most literal segments wins, then declared order.
-- [ ] MK1.3 Response choice per route: saved examples; header `x-mock-response-name` or `x-mock-response-code` picks one (Postman compatible); otherwise the first 2xx example, then the first.
-- [ ] MK1.4 Per-mock options: base path, latency fixed or range, CORS (allow all, preflight answered), unmatched → 404 JSON listing nearest routes.
-- [ ] MK1.5 Limits: 10 MiB request body read, 1 000 concurrent connections, never panics on malformed input (fuzz route matcher).
-- [ ] MK1.6 Bind address is fixed to `127.0.0.1` in code (G5); a test asserts it.
+- [x] MK1.1 New crate `crates/rustman-serve` (depends on core; `hyper` with `server`,`http1`,`http2`; `hyper-util`; tokio `net`): `Listener::bind(127.0.0.1:port)` (port 0 picks one), graceful shutdown via `CancellationToken`, request log channel `ServeEvent`.
+- [x] MK1.2 Route table from a collection: method + path template (`{{var}}`, `:param`, `{param}` become segment wildcards), optional query/header matchers taken from enabled params/headers marked "match"; precedence: most literal segments wins, then declared order.
+- [x] MK1.3 Response choice per route: saved examples; header `x-mock-response-name` or `x-mock-response-code` picks one (Postman compatible); otherwise the first 2xx example, then the first.
+- [x] MK1.4 Per-mock options: base path, latency fixed or range, CORS (allow all, preflight answered), unmatched → 404 JSON listing nearest routes.
+- [x] MK1.5 Limits: 10 MiB request body read, 1 000 concurrent connections, never panics on malformed input (fuzz route matcher).
+- [x] MK1.6 Bind address is fixed to `127.0.0.1` in code (G5); a test asserts it.
 
 ### 2. Database schema and migrations
-- [ ] MK1.7 Migration 15 `mocks(id TEXT PK, collection_id TEXT REFERENCES collections ON DELETE CASCADE, port INTEGER, options_json TEXT, auto_start INTEGER DEFAULT 0)`.
+- [x] MK1.7 Migration 17 `mocks(id TEXT PK, collection_id TEXT UNIQUE REFERENCES collections ON DELETE CASCADE, port INTEGER, options_json TEXT, auto_start INTEGER DEFAULT 0)`.
 
 ### 3. Frontend integration
-- [ ] MK1.8 Contract: `ServeEvent::{Started{port}, Hit{method, path, matched: Option<(request_id, example_id)>, status, ms}, Stopped, Failed(String)}`.
+- [x] MK1.8 Contract: `ServeEvent::{Started{port}, Hit{method, path, matched: Option<(request_id, example_id)>, status, ms}, Stopped, Failed(String)}`.
+
+Notes:
+- A path segment can mix text and a variable (`report-{{day}}.csv`). Order of preference: most literal segments, then most partly literal ones, then most marked params and headers, then declared order. `HEAD` falls back to the `GET` route.
+- An example asked for by header that does not exist is a 404 listing the examples; a matched request without examples is a 501.
+- CORS is on by default and answers `*` without credentials, so a page that sends cookies to the mock is refused by the browser.
+- `MockServer::replace` swaps the collection while it runs. Hits are dropped, not waited for, when the event channel is full.
+- HTTP/2 without TLS is accepted (hyper-util `auto`) but has no test of its own.
 
 Exit criteria:
-- [ ] Integration tests over loopback: match by method/path, example selection headers, CORS preflight, 404 suggestions.
-- [ ] Route matcher fuzz test; G2 met.
+- [x] Integration tests over loopback: match by method/path, example selection headers, CORS preflight, 404 suggestions.
+- [x] Route matcher fuzz test; G2: `cargo deny check bans licenses sources` ok; `advisories` still fails on the known `serde_json` entries.
 
 ## Phase MK2: Dynamic responses
 
@@ -801,7 +809,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | SV3 | this commit | Secret hygiene: masked history, leak warnings at send, masked script logs, export scan, migration 16. Not looked at in the running app. |
+| 2026-12-22 | MK1 | this commit | `rustman-core::mock` (routes, example choice, options), new crate `rustman-serve` (loopback listener, mock server), migration 17 `mocks`. No way to start a mock yet: that is MK3. |
+| 2026-12-22 | SV3 | `2552b1f` | Secret hygiene: masked history, leak warnings at send, masked script logs, export scan, migration 16. Not looked at in the running app. |
 | 2026-12-22 | SV2 | `ef0a2bb` | Protected environments: migration 15, confirmation on send with a 10-minute snooze, tick for runs, load tests and comparisons, `--allow-protected`, coloured band and chip. Full workspace run: 1353 tests pass; the two failures are the known `rustman-git` identity and `rustman-http` proxy tests. |
 | 2026-12-17 | FL1 | `ac65643` | `core::flow` (model, `validate`, async `run` over `Batch::run_step` with an injected pause), migration 13 `flows` table, `Change::PutFlow`/`DeleteFlow`, `flows/<id>.json` in the git store, `flow.json` golden. Native export of flows moved to FL2. |
 

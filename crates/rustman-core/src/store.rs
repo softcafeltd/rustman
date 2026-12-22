@@ -14,6 +14,7 @@ use crate::domain::group::Group;
 use crate::domain::history::HistoryEntry;
 use crate::domain::model::AuthSettings;
 use crate::load::StoredLoadRun;
+use crate::mock::Mock;
 use crate::past_run::StoredRun;
 
 /// Everything a workspace holds.
@@ -33,6 +34,7 @@ pub struct Workspace {
     pub api_specs: Vec<ApiSpec>,
     pub flows: Vec<crate::flow::Flow>,
     pub baselines: Vec<StoredBaseline>,
+    pub mocks: Vec<Mock>,
 }
 
 /// One write to a workspace.
@@ -100,6 +102,11 @@ pub enum Change {
     /// Attaches a spec to its collection, replacing the one it had.
     PutFlow(Box<crate::flow::Flow>),
     DeleteFlow {
+        id: String,
+    },
+    /// Keeps a mock, replacing the one its collection had.
+    PutMock(Mock),
+    DeleteMock {
         id: String,
     },
     PutApiSpec(ApiSpec),

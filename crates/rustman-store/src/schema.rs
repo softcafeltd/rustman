@@ -27,6 +27,7 @@ const MIGRATIONS: &[Migration] = &[
     crate::vault::vault_meta_table,
     environment_protection,
     environment_allowed_hosts,
+    mocks,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -197,6 +198,18 @@ fn environment_protection(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         "INTEGER NOT NULL DEFAULT 0",
     )?;
     add_column(tx, "environments", "color", "TEXT")
+}
+
+fn mocks(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS mocks (
+             id TEXT PRIMARY KEY,
+             collection_id TEXT NOT NULL UNIQUE REFERENCES collections(id) ON DELETE CASCADE,
+             port INTEGER,
+             options_json TEXT NOT NULL,
+             auto_start INTEGER NOT NULL DEFAULT 0
+         );",
+    )
 }
 
 fn environment_allowed_hosts(tx: &Transaction<'_>) -> rusqlite::Result<()> {

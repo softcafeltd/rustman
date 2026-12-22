@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use crate::error::{DbError, atomically};
 use crate::{
     api_specs, baselines, collections, environments, flows, globals, groups, history, load_runs,
-    requests, runs, schema, session,
+    mocks, requests, runs, schema, session,
 };
 
 /// The SQLite database that holds a workspace, its history and the session.
@@ -62,6 +62,7 @@ impl WorkspaceStore for SqliteStore {
                 globals: globals::load(conn)?,
                 api_specs: api_specs::all(conn)?,
                 flows: flows::all(conn)?,
+                mocks: mocks::all(conn)?,
                 baselines: baselines::all(conn)?,
             })
         })?)
@@ -102,6 +103,8 @@ fn apply(conn: &Connection, change: &Change) -> Result<(), DbError> {
         Change::DeleteEnvironment { id } => environments::delete(conn, id),
         Change::PutFlow(flow) => flows::put(conn, flow),
         Change::DeleteFlow { id } => flows::delete(conn, id),
+        Change::PutMock(mock) => mocks::put(conn, mock),
+        Change::DeleteMock { id } => mocks::delete(conn, id),
         Change::PutApiSpec(spec) => api_specs::put(conn, spec),
         Change::DeleteApiSpec { id } => api_specs::delete(conn, id),
         Change::PutBaselines(baselines) => baselines::put(conn, baselines),
