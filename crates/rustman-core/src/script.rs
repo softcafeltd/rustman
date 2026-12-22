@@ -96,6 +96,8 @@ pub struct ScriptResponse {
     pub time_ms: u64,
     pub timings: Option<crate::domain::response::Timings>,
     pub headers: Vec<(String, String)>,
+    /// The replies of a gRPC call.
+    pub messages: Vec<serde_json::Value>,
 }
 
 /// Something a script asked for.
@@ -397,6 +399,10 @@ impl Sent {
                 reason: response.status_text.clone(),
                 time_ms: response.duration_ms,
                 timings: response.timings,
+                messages: response
+                    .grpc
+                    .as_ref()
+                    .map_or_else(Vec::new, |grpc| grpc.replies(&response.body)),
                 headers: response
                     .headers
                     .iter()

@@ -127,6 +127,48 @@ fn bad_request() -> String {
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(field(3, &any))
 }
 
+fn id_of(message: &[u8]) -> &[u8] {
+    message.get(2..).unwrap_or_default()
+}
+
+/// Three items for what is asked; `broken` fails after two, and `endless`
+/// waits after them.
+async fn watch(heard: &mut Heard, out: &Out) {
+    let asked = heard.next().await.unwrap();
+    for name in ["one", "two"] {
+        let item = [field(1, id_of(&asked)), field(2, name.as_bytes())];
+        say(out, &item.concat()).await;
+    }
+    match id_of(&asked) {
+        b"broken" => {
+            let rows = [("grpc-status", "8"), ("grpc-message", "too many watchers")];
+            return end(out, &rows).await;
+        }
+        b"endless" => out.closed().await,
+        _ => {}
+    }
+    say(out, &field(2, b"three")).await;
+    end(out, &[("grpc-status", "0")]).await;
+}
+
+/// One item named after everything that was sent.
+async fn fill(heard: &mut Heard, out: &Out) {
+    let mut ids = Vec::new();
+    while let Some(message) = heard.next().await {
+        ids.push(String::from_utf8_lossy(id_of(&message)).into_owned());
+    }
+    say(out, &field(2, ids.join("+").as_bytes())).await;
+    end(out, &[("grpc-status", "0")]).await;
+}
+
+/// Every message back as it comes, until there are no more.
+async fn chat(heard: &mut Heard, out: &Out) {
+    while let Some(message) = heard.next().await {
+        say(out, &field(1, id_of(&message))).await;
+    }
+    end(out, &[("grpc-status", "0"), ("x-took", "3")]).await;
+}
+
 async fn answer(request: Request<Incoming>, out: Out, reflection: &'static str) {
     let path = request.uri().path().to_owned();
     let headers = request.headers().clone();
@@ -137,8 +179,12 @@ async fn answer(request: Request<Incoming>, out: Out, reflection: &'static str) 
     if path == reflection {
         return describe(&mut heard, &out).await;
     }
-    if path != "/shop.v1.Shop/GetItem" {
-        return end(&out, &[("grpc-status", "12")]).await;
+    match path.as_str() {
+        "/shop.v1.Shop/GetItem" => {}
+        "/shop.v1.Shop/Watch" => return watch(&mut heard, &out).await,
+        "/shop.v1.Shop/Fill" => return fill(&mut heard, &out).await,
+        "/shop.v1.Shop/Chat" => return chat(&mut heard, &out).await,
+        _ => return end(&out, &[("grpc-status", "12")]).await,
     }
     let asked = heard.next().await.unwrap();
     match asked.get(2..) {

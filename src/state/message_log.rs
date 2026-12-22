@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use iced::widget::text_editor;
 use rustman_core::text::head_capped;
+use rustman_http::grpc::Outbox;
 use tokio_util::sync::CancellationToken;
 
 /// Messages kept; older ones make room for new ones.
@@ -199,13 +200,17 @@ impl MessageLog {
     }
 }
 
-/// A response that arrives as a stream of events.
+/// A response that arrives as a stream of events, or as the messages of a
+/// gRPC call.
 pub struct LiveStream {
     /// The send it belongs to.
     pub generation: u64,
     pub status: u16,
-    /// "200 OK"
+    /// "200 OK"; empty for a call, which has none until it ends.
     pub status_text: String,
+    pub is_call: bool,
+    /// Sends messages until it is dropped, which ends the stream.
+    pub outbox: Option<Outbox>,
     pub stop: CancellationToken,
     pub log: MessageLog,
 }

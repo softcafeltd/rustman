@@ -8,6 +8,7 @@ import "money.proto";
 service Shop {
   rpc GetItem(GetItemRequest) returns (Item);
   rpc Watch(GetItemRequest) returns (stream Item);
+  rpc Fill(stream GetItemRequest) returns (Item);
   rpc Chat(stream GetItemRequest) returns (stream Item);
 }
 

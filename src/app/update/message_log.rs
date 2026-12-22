@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::AppState;
 use crate::jobs::JobKind;
-use crate::message::{LogMsg, Message, ResponseTab};
+use crate::message::{LogMsg, Message, RequestTab, ResponseTab};
 use crate::state::message_log::{LiveStream, LogEntry, LogPhase, MessageLog};
 use crate::ui::message_log::LIST_ID;
 
@@ -105,22 +105,37 @@ pub(super) fn stream_update(
     generation: u64,
     tab_id: &str,
     stop: CancellationToken,
-    update: StreamUpdate,
+    mut update: StreamUpdate,
 ) -> Task<Message> {
     let is_active = state.tabs.active_tab().id == tab_id;
     let Some(tab) = state.tabs.get_mut(tab_id) else {
         return Task::none();
     };
-    if let StreamUpdate::Opened { status, reason } = update {
+    let opened = match &mut update {
+        StreamUpdate::Opened { status, reason } => Some((*status, reason.as_str(), None)),
+        StreamUpdate::Calling { outbox } => Some((0, "", outbox.take())),
+        StreamUpdate::Events(_) | StreamUpdate::Broken(_) => None,
+    };
+    if let Some((status, reason, outbox)) = opened {
         if tab.jobs.is_current(JobKind::Request, generation) {
+            let is_call = status == 0;
             let mut log = MessageLog::default();
             if !tab.is_loading {
                 log.phase = LogPhase::Ended;
             }
+            if outbox.is_some() {
+                tab.active_request_tab = RequestTab::Body;
+            }
             tab.stream = Some(LiveStream {
                 generation,
                 status,
-                status_text: format!("{status} {reason}").trim_end().to_owned(),
+                status_text: if is_call {
+                    String::new()
+                } else {
+                    format!("{status} {reason}").trim_end().to_owned()
+                },
+                is_call,
+                outbox,
                 stop,
                 log,
             });
@@ -142,7 +157,7 @@ pub(super) fn stream_update(
             }
         }
         StreamUpdate::Broken(reason) => stream.log.phase = LogPhase::Broken(reason),
-        StreamUpdate::Opened { .. } => {}
+        StreamUpdate::Opened { .. } | StreamUpdate::Calling { .. } => {}
     }
     if is_active {
         follow_end(&stream.log)

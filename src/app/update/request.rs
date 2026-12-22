@@ -1064,6 +1064,7 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::Abort => {
             if let Some(stream) = tab.stream.as_mut().filter(|_| tab.is_loading) {
                 stream.stop.cancel();
+                stream.outbox = None;
                 stream.log.phase = LogPhase::Stopped;
             } else {
                 tab.jobs.cancel(JobKind::Request);

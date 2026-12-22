@@ -212,10 +212,11 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             }
             tab.is_loading = false;
             tab.viewer_processing = true;
-            if let Some(stream) = &mut tab.stream
-                && stream.log.phase == LogPhase::Live
-            {
-                stream.log.phase = LogPhase::Ended;
+            if let Some(stream) = &mut tab.stream {
+                stream.outbox = None;
+                if stream.log.phase == LogPhase::Live {
+                    stream.log.phase = LogPhase::Ended;
+                }
             }
             let (status, duration_ms) = (response.status, response.duration_ms);
             let preview = Preview::of(&response);

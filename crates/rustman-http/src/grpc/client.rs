@@ -16,6 +16,7 @@ use rustman_core::domain::request::ApiKeyLocation;
 use rustman_core::domain::resolved::ResolvedRequest;
 use rustman_core::domain::response::{SentHeader, SentRequest, Timings};
 use rustman_core::run::{BodySize, Response, SendOptions};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tonic::client::Grpc;
@@ -25,10 +26,12 @@ use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Status, Streaming};
 
 use super::schema::{Schema, path_of};
+use super::stream::{self, Call};
 use super::{GrpcMethod, details, reflection};
 use crate::client::ClientOptions;
 use crate::connect::{self, Address, Schemes};
 use crate::error::SendError;
+use crate::events::EventSink;
 use crate::request::header_rows;
 use crate::transport::{SENT_BODY_PREVIEW, is_credential, micros};
 
@@ -61,12 +64,12 @@ enum SchemaKey {
 }
 
 /// How a call ended, once the server was reached.
-struct Ended {
-    headers: MetadataMap,
-    message: Option<Bytes>,
-    trailers: MetadataMap,
-    status: Status,
-    first_byte: Duration,
+pub(super) struct Ended {
+    pub headers: MetadataMap,
+    pub message: Option<Bytes>,
+    pub trailers: MetadataMap,
+    pub status: Status,
+    pub first_byte: Duration,
 }
 
 impl GrpcClient {
@@ -111,6 +114,7 @@ impl GrpcClient {
         &self,
         request: &ResolvedRequest<'_>,
         options: &SendOptions,
+        sink: Option<&EventSink>,
         sent: &mut Option<SentRequest>,
     ) -> Result<Response, SendError> {
         let started = Instant::now();
@@ -119,7 +123,7 @@ impl GrpcClient {
         let address = address(request)?;
         let metadata = metadata(request)?;
         let typed = request.body.sent_text();
-        let (channel, connected, method, schema, message) = within(options.timeout, async {
+        let (channel, connected, method, schema) = within(options.timeout, async {
             let from_files = match grpc.source {
                 GrpcSource::Files => Some(self.schema_of_files(grpc).await?),
                 GrpcSource::Reflection => None,
@@ -133,53 +137,62 @@ impl GrpcClient {
                 None => self.schema_of_server(&address, &channel, &metadata).await?,
             };
             let method = schema.method(&grpc.method).map_err(SendError::Grpc)?;
-            let message = encode(method.input(), &typed)?;
-            Ok((channel, connected, method, schema, message))
+            Ok((channel, connected, method, schema))
         })
         .await?;
-        let path = path_of(&method);
-        if method.is_client_streaming() || method.is_server_streaming() {
-            return Err(SendError::Grpc(format!(
-                "{path} streams its messages, which can't be sent as a single call."
-            )));
-        }
+        let path = format!("/{}", path_of(&method));
+        let streams = method.is_client_streaming() || method.is_server_streaming();
+        let message = if streams {
+            None
+        } else {
+            Some(encode(method.input(), &typed)?)
+        };
         *sent = Some(snapshot(request, &address, &path, &metadata));
 
         let called = Instant::now();
-        let left = deadline.saturating_duration_since(called);
-        let ended = timeout(
-            left,
-            unary(&channel, &metadata, &path, message, left, options),
-        )
-        .await;
-        let ended = match ended {
-            // The limit is also in the request, so the channel may be first
-            // to give up, which it calls cancelled.
-            Ok(Ok(ended))
-                if ended.status.code() != Code::Cancelled || Instant::now() < deadline =>
-            {
-                ended
-            }
-            _ if Instant::now() >= deadline => expired(called.elapsed()),
-            Ok(Err(status)) => return Err(SendError::GrpcConnection(explain(&status))),
-            Ok(Ok(_)) | Err(_) => expired(called.elapsed()),
+        let is_stream = method.is_server_streaming();
+        let mut truncated = false;
+        let (ended, wire, body) = if let Some(message) = message {
+            let left = deadline.saturating_duration_since(called);
+            let mut ended = one_reply(&channel, &metadata, &path, message, left, options).await?;
+            let reply = ended
+                .message
+                .take()
+                .filter(|_| ended.status.code() == Code::Ok);
+            let wire = reply.as_ref().map_or(0, Vec::len);
+            let body =
+                reply.map(|reply| decode(method.output(), &reply).map(|reply| pretty(&reply)));
+            (ended, wire, body.transpose()?)
+        } else {
+            let call = Call {
+                channel: &channel,
+                metadata: &metadata,
+                path: &path,
+                method: &method,
+                typed: &typed,
+                deadline,
+                body_limit: options.body_limit,
+            };
+            let (ended, replies) = stream::exchange(&call, sink).await?;
+            truncated = replies.were_dropped;
+            let is_answered = !replies.is_empty() || ended.status.code() == Code::Ok;
+            let wire = replies.wire;
+            let body = is_answered.then(|| pretty(&replies.into_json(is_stream)));
+            (ended, wire, body)
         };
         let took = called.elapsed();
         let code = code_of(&ended.status);
-        let body = match &ended.message {
-            Some(message) if code == 0 => reply(method.output(), message)?,
-            _ => details::body(&ended.status, code, &schema.pool),
-        };
+        let body = body.unwrap_or_else(|| details::body(&ended.status, code, &schema.pool));
         Ok(Response {
             status: http_equivalent(code),
             reason: code_name(code).to_owned(),
             headers: rows(ended.headers),
             size: BodySize {
-                wire: ended.message.as_ref().map_or(0, Vec::len),
+                wire,
                 decoded: body.len(),
             },
             body,
-            truncated: false,
+            truncated,
             redirects: Vec::new(),
             sent: None,
             attempts: 1,
@@ -191,6 +204,7 @@ impl GrpcClient {
             }),
             grpc: Some(GrpcStatus {
                 code,
+                is_stream,
                 trailers: rows(ended.trailers).into_iter().collect(),
             }),
         })
@@ -319,7 +333,7 @@ fn rows(metadata: MetadataMap) -> Headers {
         .collect()
 }
 
-fn encode(input: MessageDescriptor, typed: &str) -> Result<Bytes, SendError> {
+pub(super) fn encode(input: MessageDescriptor, typed: &str) -> Result<Bytes, SendError> {
     let typed = if typed.trim().is_empty() { "{}" } else { typed };
     let mut json = serde_json::Deserializer::from_str(typed);
     let name = input.full_name().to_owned();
@@ -328,13 +342,16 @@ fn encode(input: MessageDescriptor, typed: &str) -> Result<Bytes, SendError> {
         .map_err(|e| SendError::Grpc(format!("The message isn't a valid {name}: {e}")))
 }
 
-fn reply(output: MessageDescriptor, message: &[u8]) -> Result<Vec<u8>, SendError> {
+pub(super) fn decode(output: MessageDescriptor, message: &[u8]) -> Result<Value, SendError> {
     let name = output.full_name().to_owned();
     let unreadable =
         |e: &dyn std::fmt::Display| SendError::Grpc(format!("The reply isn't a valid {name}: {e}"));
     let message = DynamicMessage::decode(output, message).map_err(|e| unreadable(&e))?;
-    let json = details::to_json(&message).map_err(|e| unreadable(&e))?;
-    serde_json::to_vec_pretty(&json).map_err(|e| unreadable(&e))
+    details::to_json(&message).map_err(|e| unreadable(&e))
+}
+
+fn pretty(json: &Value) -> Vec<u8> {
+    format!("{json:#}").into_bytes()
 }
 
 fn snapshot(
@@ -349,7 +366,7 @@ fn snapshot(
     };
     SentRequest {
         method: "POST".to_owned(),
-        url: format!("{}/{path}", origin(address)),
+        url: format!("{}{path}", origin(address)),
         headers: rows(metadata.clone())
             .into_iter()
             .map(|(name, value)| SentHeader {
@@ -359,6 +376,28 @@ fn snapshot(
             })
             .collect(),
         body: request.body.sent_summary(SENT_BODY_PREVIEW),
+    }
+}
+
+/// [`unary`], given up after `left`.
+async fn one_reply(
+    channel: &Channel,
+    metadata: &MetadataMap,
+    path: &str,
+    message: Bytes,
+    left: Duration,
+    options: &SendOptions,
+) -> Result<Ended, SendError> {
+    let called = Instant::now();
+    let made = unary(channel, metadata, path, message, left, options);
+    let made = timeout(left, made).await;
+    let is_late = called.elapsed() >= left;
+    match made {
+        // The limit is also in the request, so the channel may be first to
+        // give up, which it calls cancelled.
+        Ok(Ok(ended)) if ended.status.code() != Code::Cancelled || !is_late => Ok(ended),
+        Ok(Err(status)) if !is_late => Err(SendError::GrpcConnection(explain(&status))),
+        _ => Ok(expired(called.elapsed())),
     }
 }
 
@@ -376,11 +415,10 @@ async fn unary(
     let (messages, to_send) = mpsc::channel(1);
     let _ = messages.send(message).await;
     drop(messages);
-    let path = format!("/{path}");
     let opened = open(
         channel,
         metadata,
-        &path,
+        path,
         to_send,
         Some(left),
         options.body_limit,
@@ -423,7 +461,7 @@ async fn unary(
     }
 }
 
-fn expired(waited: Duration) -> Ended {
+pub(super) fn expired(waited: Duration) -> Ended {
     Ended {
         headers: MetadataMap::new(),
         message: None,
@@ -437,7 +475,7 @@ fn code_of(status: &Status) -> u16 {
     u16::try_from(i32::from(status.code())).unwrap_or_default()
 }
 
-/// Opens `path` and sends whatever `messages` yields until its sender is
+/// Opens `path`, `/package.Service/Method`, and sends whatever `messages` yields until its sender is
 /// dropped.
 pub(super) async fn open(
     channel: &Channel,

@@ -1,4 +1,6 @@
 use rustman_core::domain::protocol::Protocol;
+#[cfg(feature = "grpc")]
+use rustman_core::run::HttpTransport as _;
 use rustman_testkit::grpc::shop_proto;
 #[cfg(feature = "grpc")]
 use rustman_testkit::grpc::{V1, shop};
@@ -7,6 +9,8 @@ use tokio::runtime::Runtime;
 
 use super::*;
 use crate::services::codegen::Lang;
+#[cfg(feature = "grpc")]
+use crate::state::message_log::LogPhase;
 #[cfg(feature = "grpc")]
 use crate::state::tabs::make_code_editor;
 use crate::test_support::{TempDir, complete};
@@ -45,7 +49,7 @@ fn a_call_is_picked_filled_in_sent_and_tested() {
     state.tabs.active_tab_mut().set_url(address);
     grpc(&mut state, GrpcMsg::Load);
     let panel = &state.tabs.active_tab().grpc;
-    assert_eq!((panel.methods.len(), &panel.problem), (3, &None));
+    assert_eq!((panel.methods.len(), &panel.problem), (4, &None));
     grpc(
         &mut state,
         GrpcMsg::MethodPicked("shop.v1.Shop/GetItem".into()),
@@ -120,7 +124,7 @@ fn files_are_listed_once_and_drawn() {
     if cfg!(feature = "grpc") {
         let listed: Vec<_> = panel.listed("watch").map(|m| m.path.as_str()).collect();
         assert_eq!(listed, ["shop.v1.Shop/Watch"]);
-        assert_eq!(panel.listed("SHOP.v1.shop/watch").count(), 3);
+        assert_eq!(panel.listed("SHOP.v1.shop/watch").count(), 4);
     }
     let mut window = TestWindow::new();
     window.save(&state, "grpc_files");
@@ -195,5 +199,113 @@ fn a_secret_is_not_sent_to_another_host_to_ask_for_methods() {
     state.environments[0].allowed_hosts = "localhost, 127.0.0.1".into();
     grpc(&mut state, GrpcMsg::Load);
     let panel = &state.tabs.active_tab().grpc;
-    assert_eq!((panel.methods.len(), &panel.problem), (3, &None));
+    assert_eq!((panel.methods.len(), &panel.problem), (4, &None));
+}
+
+#[cfg(feature = "grpc")]
+#[test]
+fn a_stream_of_replies_is_shown_and_tested_when_it_ends() {
+    let runtime = Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let (address, _) = runtime.block_on(shop(V1));
+    let (mut state, _dir) = scratch("grpc-watch");
+    let tab = state.tabs.active_tab_mut();
+    tab.set_url(address);
+    tab.protocol_options.grpc.method = "shop.v1.Shop/Watch".into();
+    tab.body_editor = make_code_editor(r#"{"id": "a1"}"#, "json");
+    let script = r#"
+        pm.test("all", () => {
+            const names = pm.response.messages.all().map((m) => m.data.name);
+            pm.expect(names.join()).to.equal("one,two,three");
+            pm.expect(pm.response.messages.count()).to.equal(3);
+            pm.expect(pm.response.messages.idx(1).data.id).to.equal("a1");
+            pm.expect(pm.response.json().length).to.equal(3);
+        });
+    "#;
+    tab.test_editor = make_code_editor(script, "js");
+    send(&mut state, Message::Request(RequestMsg::Send));
+    let tab = state.tabs.active_tab();
+    let stream = tab.stream.as_ref().unwrap();
+    assert!(stream.is_call && stream.outbox.is_none());
+    assert_eq!(
+        (stream.log.received(), &stream.log.phase),
+        (3, &LogPhase::Ended)
+    );
+    assert_eq!(tab.response.as_ref().unwrap().code(), 0);
+    if cfg!(feature = "js-scripts") {
+        assert_eq!(tab.test_results.len(), 1, "{:?}", tab.script_error);
+        assert!(tab.test_results[0].passed, "{:?}", tab.script_logs);
+    }
+    TestWindow::new().save(&state, "grpc_watched");
+}
+
+#[cfg(feature = "grpc")]
+#[test]
+fn messages_are_typed_and_sent_while_a_call_is_open() {
+    let runtime = Runtime::new().unwrap();
+    let _entered = runtime.enter();
+    let (address, _) = runtime.block_on(shop(V1));
+    let (mut state, _dir) = scratch("grpc-chat");
+    let tab = state.tabs.active_tab_mut();
+    tab.set_url(address);
+    tab.protocol_options.grpc.method = "shop.v1.Shop/Chat".into();
+    tab.is_loading = true;
+    let (generation, _cancel) = tab.jobs.start(JobKind::Request);
+    let (tab_id, request) = (tab.id.clone(), tab.to_request());
+
+    let (updates, mut received) = tokio::sync::mpsc::channel(8);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let sink = rustman_http::EventSink {
+        updates,
+        stop: stop.clone(),
+    };
+    let transport = state.transport().unwrap().with_events(sink);
+    let call = runtime.spawn(async move {
+        let options = request_ops::send_options(std::time::Duration::from_secs(10), None);
+        transport.send(request.resolve(None), &options).await
+    });
+    let mut arrive = |state: &mut AppState| {
+        let update = runtime.block_on(received.recv()).unwrap();
+        send(
+            state,
+            Message::App(AppMsg::StreamUpdate {
+                generation,
+                tab_id: tab_id.clone(),
+                stop: stop.clone(),
+                update,
+            }),
+        );
+    };
+    arrive(&mut state);
+    let tab = state.tabs.active_tab_mut();
+    assert_eq!(tab.active_request_tab, crate::message::RequestTab::Body);
+    tab.modified = false;
+    for id in ["a", "b"] {
+        let typed = format!("{{\n  \"id\": \"{id}\"\n}}");
+        state.tabs.active_tab_mut().body_editor = make_code_editor(&typed, "json");
+        grpc(&mut state, GrpcMsg::SendMessage);
+        assert_eq!(state.status_message, None);
+        arrive(&mut state);
+    }
+    state.tabs.active_tab_mut().body_editor = make_code_editor("{\"nope\": 1}", "json");
+    grpc(&mut state, GrpcMsg::SendMessage);
+    assert!(state.status_message.as_ref().unwrap().contains("nope"));
+    let log = &state.tabs.active_tab().stream.as_ref().unwrap().log;
+    assert_eq!((log.received(), log.phase.clone()), (4, LogPhase::Live));
+    TestWindow::new().save(&state, "grpc_chat");
+
+    grpc(&mut state, GrpcMsg::EndStream);
+    assert!(
+        state
+            .tabs
+            .active_tab()
+            .stream
+            .as_ref()
+            .unwrap()
+            .outbox
+            .is_none()
+    );
+    let response = runtime.block_on(call).unwrap().unwrap();
+    assert_eq!(response.reason, "OK");
+    assert!(!state.tabs.active_tab().modified);
 }

@@ -16,9 +16,14 @@ use rustman_core::domain::protocol::Protocol;
 use rustman_core::domain::request::{AuthType, BodyType, KeyValue};
 use rustman_core::run::{HttpTransport as _, Response, SendOptions, TransportError};
 use rustman_http::grpc::GrpcClient;
-use rustman_http::{ClientOptions, ReqwestTransport, try_build_client_with};
+use rustman_http::{
+    ClientOptions, EventSink, ReqwestTransport, StreamUpdate, try_build_client_with,
+};
 use rustman_testkit::grpc::{V1, V1_ALPHA, serve, shop, shop_proto};
+use serde_json::json;
 use tokio::net::TcpListener;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -152,6 +157,7 @@ async fn methods_come_with_a_message_that_can_be_sent() {
         [
             "shop.v1.Shop/GetItem",
             "shop.v1.Shop/Watch",
+            "shop.v1.Shop/Fill",
             "shop.v1.Shop/Chat"
         ]
     );
@@ -239,4 +245,167 @@ async fn an_encrypted_call_needs_a_trusted_certificate() {
     let options = SendOptions::default();
     let sent = trusting.send(request.resolve(None), &options);
     assert_eq!(sent.await.unwrap().grpc.unwrap().code, 0);
+}
+
+fn streaming(address: &str, method: &str, id: &str) -> SavedRequest {
+    let mut request = call(address, &json!({ "id": id }).to_string());
+    request.protocol_options.grpc.method = format!("shop.v1.Shop/{method}");
+    request
+}
+
+/// The chosen field of every reply of a stream.
+fn each(response: &Response, field: &str) -> Vec<String> {
+    let replies = json(response);
+    let replies = replies.as_array().unwrap().iter();
+    replies
+        .map(|reply| reply[field].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_stream_without_anyone_watching_is_collected() {
+    let (address, _) = shop(V1).await;
+    let watched = send(&streaming(&address, "Watch", "a1")).await.unwrap();
+    assert_eq!(each(&watched, "name"), ["one", "two", "three"]);
+    let status = watched.grpc.as_ref().unwrap();
+    assert_eq!((status.code, status.is_stream), (0, true));
+
+    let failed = send(&streaming(&address, "Watch", "broken")).await.unwrap();
+    assert_eq!(each(&failed, "name"), ["one", "two"]);
+    assert_eq!(
+        (failed.status, failed.reason.as_str()),
+        (429, "RESOURCE_EXHAUSTED")
+    );
+
+    let filled = send(&streaming(&address, "Fill", "a1")).await.unwrap();
+    assert_eq!(json(&filled)["name"], "a1");
+    assert!(!filled.grpc.unwrap().is_stream);
+
+    let chat = send(&streaming(&address, "Chat", "a1")).await.unwrap();
+    assert_eq!(each(&chat, "id"), ["a1"]);
+}
+
+#[tokio::test]
+async fn a_stream_that_never_ends_stops_at_the_deadline_with_what_arrived() {
+    let (address, _) = shop(V1).await;
+    let options = SendOptions {
+        timeout: Duration::from_millis(1500),
+        ..SendOptions::default()
+    };
+    let request = streaming(&address, "Watch", "endless");
+    let response = transport(ClientOptions::default())
+        .send(request.resolve(None), &options)
+        .await
+        .unwrap();
+    assert_eq!(response.reason, "DEADLINE_EXCEEDED");
+    assert_eq!(each(&response, "name"), ["one", "two"]);
+}
+
+/// A call made with someone watching, and what they see of it.
+struct Watched {
+    updates: mpsc::Receiver<StreamUpdate>,
+    stop: CancellationToken,
+    response: tokio::task::JoinHandle<Result<Response, TransportError>>,
+}
+
+impl Watched {
+    fn start(request: SavedRequest) -> Self {
+        let (sender, updates) = mpsc::channel(8);
+        let stop = CancellationToken::new();
+        let sink = EventSink {
+            updates: sender,
+            stop: stop.clone(),
+        };
+        let response = tokio::spawn(async move {
+            let options = SendOptions {
+                timeout: Duration::from_secs(10),
+                ..SendOptions::default()
+            };
+            transport(ClientOptions::default())
+                .with_events(sink)
+                .send(request.resolve(None), &options)
+                .await
+        });
+        Self {
+            updates,
+            stop,
+            response,
+        }
+    }
+
+    async fn outbox(&mut self) -> Option<rustman_http::grpc::Outbox> {
+        match self.updates.recv().await {
+            Some(StreamUpdate::Calling { outbox }) => outbox,
+            other => panic!("not the start of a call: {other:?}"),
+        }
+    }
+
+    async fn message(&mut self) -> serde_json::Value {
+        match self.updates.recv().await {
+            Some(StreamUpdate::Events(events)) => {
+                serde_json::from_str(&events[0].event.data).unwrap()
+            }
+            other => panic!("not a message: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn replies_are_handed_on_as_they_arrive_until_stopped() {
+    let (address, _) = shop(V1).await;
+    let mut call = Watched::start(streaming(&address, "Watch", "endless"));
+    assert_eq!(call.outbox().await, None);
+    assert_eq!(call.message().await["name"], "one");
+    assert_eq!(call.message().await["name"], "two");
+    call.stop.cancel();
+    let response = call.response.await.unwrap().unwrap();
+    assert_eq!(response.reason, "CANCELLED");
+    assert_eq!(each(&response, "name"), ["one", "two"]);
+
+    let mut call = Watched::start(streaming(&address, "Watch", "broken"));
+    call.outbox().await;
+    call.message().await;
+    call.message().await;
+    let broken = StreamUpdate::Broken("RESOURCE_EXHAUSTED: too many watchers".into());
+    assert_eq!(call.updates.recv().await, Some(broken));
+}
+
+#[tokio::test]
+async fn messages_are_sent_one_at_a_time_in_both_directions() {
+    let (address, _) = shop(V1).await;
+    let mut call = Watched::start(streaming(&address, "Chat", "not sent by itself"));
+    let outbox = call.outbox().await.unwrap();
+    for id in ["a", "b"] {
+        outbox.send(&json!({ "id": id }).to_string()).unwrap();
+        assert_eq!(call.message().await["id"], id);
+    }
+    let problem = outbox.send(r#"{"nope": 1}"#).unwrap_err();
+    assert!(problem.contains("nope"), "{problem}");
+    drop(outbox);
+    let response = call.response.await.unwrap().unwrap();
+    assert_eq!(
+        (response.status, each(&response, "id")),
+        (200, vec!["a".into(), "b".into()])
+    );
+    let trailers = response.grpc.unwrap().trailers;
+    assert!(trailers.contains(&("x-took".to_owned(), "3".to_owned())));
+}
+
+#[tokio::test]
+async fn a_stream_of_requests_gets_one_reply_once_it_ends() {
+    let (address, _) = shop(V1).await;
+    let mut call = Watched::start(streaming(&address, "Fill", ""));
+    let outbox = call.outbox().await.unwrap();
+    outbox.send(r#"{"id": "a"}"#).unwrap();
+    outbox.send(r#"{"id": "b"}"#).unwrap();
+    drop(outbox);
+    assert_eq!(call.message().await["name"], "a+b");
+    let response = call.response.await.unwrap().unwrap();
+    assert_eq!(json(&response)["name"], "a+b");
+
+    let mut call = Watched::start(streaming(&address, "Fill", ""));
+    let outbox = call.outbox().await.unwrap();
+    call.stop.cancel();
+    call.response.await.unwrap().unwrap();
+    assert_eq!(outbox.send("{}").unwrap_err(), "The call has ended.");
 }

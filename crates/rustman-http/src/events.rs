@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::io::StreamReader;
 use tokio_util::sync::CancellationToken;
 
+use crate::grpc::Outbox;
 use crate::response::{self, Encoding};
 
 /// Events of one stream that are kept; older ones make room for new ones.
@@ -35,6 +36,11 @@ pub enum StreamUpdate {
     Opened {
         status: u16,
         reason: String,
+    },
+    /// A gRPC call that streams starts. The outbox is there when the method
+    /// takes a stream of messages.
+    Calling {
+        outbox: Option<Outbox>,
     },
     Events(Vec<ReceivedEvent>),
     /// The connection broke before the server ended the stream.

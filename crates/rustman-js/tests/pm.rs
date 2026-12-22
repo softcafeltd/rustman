@@ -32,6 +32,7 @@ fn test(source: &str) -> Result<Vec<Effect>, String> {
             reason: "Created".into(),
             time_ms: 42,
             timings: None,
+            messages: Vec::new(),
             body: "{\"id\": 7, \"name\": \"Lamp\", \"tags\": [\"a\", \"b\"]}".into(),
             headers: pairs(&[("Content-Type", "application/json"), ("X-Id", "7")]),
         }),
@@ -588,6 +589,7 @@ mod send_request {
                 reason: "OK".into(),
                 time_ms: 35,
                 timings: None,
+                messages: Vec::new(),
                 body: r#"{"token":"abc"}"#.into(),
                 headers: vec![("Content-Type".into(), "application/json".into())],
             })

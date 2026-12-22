@@ -7,9 +7,9 @@
 
 Location: `docs/plan/advanced-users.md`.
 
-Last updated: 2026-12-22
-Overall: 32 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR4). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PR5 (gRPC streaming). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Last updated: 2026-12-23
+Overall: 33 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0-PR5). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: nothing left to build; what remains is checking by hand. SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -50,7 +50,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | MK1 | `rustman-serve` crate and mock engine | DONE | MK2-MK4, CP1 | G1, G2 |
 | MK2 | Dynamic responses: templates and request echo | DONE | none | MK1 |
 | MK3 | Mocks panel in the app, `rustman-cli mock` | DONE | none | MK1 |
-| MK4 | Mock from OpenAPI schemas | NOT STARTED | none | MK1, TA3 |
+| MK4 | Mock from OpenAPI schemas | DONE | none | MK1, TA3 |
 
 ### Track CP: Traffic capture proxy
 
@@ -59,7 +59,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | DONE | CP2, CP3 | MK1 |
 | CP2 | HTTPS interception with a local root CA | DONE | CP4 | CP1, SV1, G4 |
 | CP3 | Capture inspector: replay, edit, save, HAR | DONE | CP4 | CP1, PE4 |
-| CP4 | Breakpoints and rewrite rules | NOT STARTED | none | CP3 |
+| CP4 | Breakpoints and rewrite rules | DONE | none | CP3 |
 
 ### Track FL: Request flows (new concept)
 
@@ -87,7 +87,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | PR2 | Socket.IO | DONE | none | PR0 |
 | PR3 | MQTT | DONE | none | PR0, G2 |
 | PR4 | gRPC unary (proto files and reflection) | DONE | PR5 | PR0, G2 |
-| PR5 | gRPC streaming (server, client, bidi) | NOT STARTED | none | PR4 |
+| PR5 | gRPC streaming (server, client, bidi) | DONE | none | PR4 |
 
 ### Gates
 
@@ -821,13 +821,13 @@ Exit criteria:
 
 ## Phase PR5: gRPC streaming
 
-Status: NOT STARTED · Blocks: none · Depends on: PR4 · Est: 4 days
+Status: DONE · Blocks: none · Depends on: PR4 · Est: 4 days
 
-- [ ] PR5.1 Server, client and bidi streaming: message composer sends one message at a time, "End stream", live received log, cancel.
-- [ ] PR5.2 Test scripts run at stream end over `pm.response.messages`.
+- [x] PR5.1 Server, client and bidi streaming: message composer sends one message at a time, "End stream", live received log, cancel. In runs, flows, load tests and the CLI nobody can type, so the message of the request is the only one sent and the timeout ends the call.
+- [x] PR5.2 Test scripts run at stream end over `pm.response.messages` (a list of `{ data }` with `all()`, `idx(n)` and `count()`); the body is the JSON list of replies, at most the newest 10,000 or 10 MB.
 
 Exit criteria:
-- [ ] Integration tests for each streaming kind.
+- [x] Integration tests for each streaming kind.
 
 ---
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | PR4 | this commit | gRPC unary calls through the normal transport, so runs, flows, load tests and the CLI send them too. `rustman_http::grpc::client::open` is what PR5 streams with. |
+| 2026-12-23 | PR5 | this commit | gRPC calls that stream, over the event log of PR1. Every phase is built; PF3 waits for its frame-time check by hand. |
+| 2026-12-22 | PR4 | `19020b8` | gRPC unary calls through the normal transport, so runs, flows, load tests and the CLI send them too. `rustman_http::grpc::client::open` is what PR5 streams with. |
 | 2026-12-22 | PR3 | `2c15b4d` | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |
 | 2026-12-22 | PR2 | `b35907a` | Socket.IO sessions; `protocol_options` and the live session view are what PR3 builds on. |
 | 2026-12-22 | PR1 | `4425bfc` | Event streams with a live log that PR2, PR3 and PR5 reuse. |

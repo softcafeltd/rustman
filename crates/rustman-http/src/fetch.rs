@@ -97,6 +97,7 @@ impl ScriptFetch for TransportFetch {
             return Err(error);
         }
         Ok(ScriptResponse {
+            messages: Vec::new(),
             status: response.status,
             body: response.body,
             reason: response.status_text,

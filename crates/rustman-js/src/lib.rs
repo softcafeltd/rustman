@@ -81,6 +81,7 @@ fn input_json(input: &ScriptInput) -> Value {
                     "download": t.download_us as f64 / 1000.0,
                 })),
                 "events": stream_events(response),
+                "messages": response.messages,
                 "body": response.body,
                 "headers": response_headers(&response.headers),
             }),

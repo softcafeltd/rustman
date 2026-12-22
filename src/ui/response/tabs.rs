@@ -21,8 +21,8 @@ pub fn bar<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> TabBar<'a, Message> {
         .then_some((ResponseTab::Diff, "Diff"));
     let events = tab
         .stream
-        .is_some()
-        .then_some((ResponseTab::Events, "Events"));
+        .as_ref()
+        .map(|stream| (ResponseTab::Events, super::events::title(stream)));
     events
         .into_iter()
         .chain(TABS.iter().cloned())

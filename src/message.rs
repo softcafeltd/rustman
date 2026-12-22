@@ -273,6 +273,9 @@ pub enum GrpcMsg {
     MethodTyped(String),
     MethodPicked(String),
     FillExample,
+    /// Sends the typed message on the open call.
+    SendMessage,
+    EndStream,
     Load,
     Loaded {
         tab_id: String,

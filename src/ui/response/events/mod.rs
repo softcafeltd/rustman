@@ -14,18 +14,31 @@ const WORDS: Words = Words {
     is_two_way: false,
 };
 
+const CALL_WORDS: Words = Words {
+    one: "message",
+    empty: "The call is open. Messages show here as they are sent and arrive.",
+    is_two_way: true,
+};
+
+/// What the tab with the log is called.
+pub fn title(stream: &LiveStream) -> &'static str {
+    if stream.is_call { "Messages" } else { "Events" }
+}
+
 /// The whole pane while the stream is open.
 pub fn live<'a>(stream: &'a LiveStream, t: &'a Tokens) -> Element<'a, Message> {
-    let bar = TabBar::new(t)
-        .tab(Tab::caption("Events"))
-        .trailing(status_dot::status_text(
+    let mut bar = TabBar::new(t).tab(Tab::caption(title(stream)));
+    if !stream.status_text.is_empty() {
+        bar = bar.trailing(status_dot::status_text(
             t,
             stream.status_text.as_str(),
             t.status_color(stream.status),
         ));
+    }
     column![bar, view(stream, t)].into()
 }
 
 pub fn view<'a>(stream: &'a LiveStream, t: &'a Tokens) -> Element<'a, Message> {
-    message_log::view(&stream.log, &WORDS, t)
+    let words = if stream.is_call { &CALL_WORDS } else { &WORDS };
+    message_log::view(&stream.log, words, t)
 }

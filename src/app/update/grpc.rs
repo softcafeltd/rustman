@@ -1,12 +1,16 @@
 use iced::Task;
 use rustman_core::domain::grpc::GrpcSource;
 use rustman_core::leaks::Leak;
+use rustman_core::template::substitute;
 use rustman_http::grpc::GrpcMethod;
 
 use crate::app::{AppState, request_ops};
 use crate::jobs::JobKind;
 use crate::message::{AppMsg, GrpcMsg, Message, RequestMsg};
+use crate::state::message_log::LogEntry;
 use crate::state::tabs::RequestTabState;
+
+use super::message_log::follow_end;
 
 pub fn handle(state: &mut AppState, msg: GrpcMsg) -> Task<Message> {
     let tab = state.tabs.active_tab_mut();
@@ -62,6 +66,13 @@ pub fn handle(state: &mut AppState, msg: GrpcMsg) -> Task<Message> {
             tab.modified = true;
             return fill_example(tab);
         }
+        GrpcMsg::SendMessage => return send_message(state),
+        GrpcMsg::EndStream => {
+            if let Some(stream) = &mut tab.stream {
+                stream.outbox = None;
+            }
+            return Task::none();
+        }
         GrpcMsg::Load => return load(state),
         GrpcMsg::Loaded {
             tab_id,
@@ -89,6 +100,45 @@ fn fill_example(tab: &mut RequestTabState) -> Task<Message> {
     let example = method.template.clone();
     tab.replace_body_text(example)
         .map(|msg| Message::Request(RequestMsg::BodyEdited(msg)))
+}
+
+fn send_message(state: &mut AppState) -> Task<Message> {
+    let tab = state.tabs.active_tab();
+    let request = state.with_inherited_auth(tab, tab.to_request());
+    let env = state.effective_env();
+    let text = substitute(&request.body.text, env.as_ref());
+    let leaks = state.leaks_in(&tab.id, &request);
+    if let Some(leak) = leaks.iter().find(|leak| !tab.accepted_leaks.contains(leak)) {
+        state.status_message = Some(format!("The message wasn't sent. {leak}"));
+        return Task::none();
+    }
+    let Some(stream) = &mut state.tabs.active_tab_mut().stream else {
+        return Task::none();
+    };
+    let Some(outbox) = &stream.outbox else {
+        return Task::none();
+    };
+    match outbox.send(&text) {
+        Ok(()) => {
+            stream.log.push(LogEntry {
+                at_ms: rustman_core::time::now_millis(),
+                is_sent: true,
+                label: "message".to_owned(),
+                text: compact(text),
+                note: String::new(),
+            });
+            follow_end(&stream.log)
+        }
+        Err(problem) => {
+            state.status_message = Some(problem);
+            Task::none()
+        }
+    }
+}
+
+/// `text` on one line, as received messages are, when it is JSON.
+fn compact(text: String) -> String {
+    serde_json::from_str::<serde_json::Value>(&text).map_or(text, |json| json.to_string())
 }
 
 /// Asks the server or reads the files for the methods there are.

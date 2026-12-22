@@ -26,6 +26,7 @@ fn post_response_input() -> ScriptInput {
         url: "https://api.test/v1/orders".into(),
         request_headers: pairs(&[("Accept", "*/*")]),
         response: Some(ScriptResponse {
+            messages: Vec::new(),
             status: 200,
             reason: "OK".into(),
             time_ms: 42,

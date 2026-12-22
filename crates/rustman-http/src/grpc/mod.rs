@@ -10,12 +10,16 @@ mod reflection;
 #[cfg(feature = "grpc")]
 mod schema;
 #[cfg(feature = "grpc")]
+mod stream;
+#[cfg(feature = "grpc")]
 mod template;
 
 #[cfg(feature = "grpc")]
 pub use client::GrpcClient;
 #[cfg(not(feature = "grpc"))]
-pub use missing::GrpcClient;
+pub use missing::{GrpcClient, Outbox};
+#[cfg(feature = "grpc")]
+pub use stream::Outbox;
 
 /// A method a server or a `.proto` file describes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +41,19 @@ mod missing {
     use super::GrpcMethod;
     use crate::client::ClientOptions;
     use crate::error::SendError;
+    use crate::events::EventSink;
 
     const MISSING: &str = "This build has no gRPC support.";
+
+    /// There is never one, as no call can be open.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Outbox {}
+
+    impl Outbox {
+        pub fn send(&self, _typed: &str) -> Result<(), String> {
+            match *self {}
+        }
+    }
 
     /// Stands in for the client in a build without gRPC.
     #[derive(Debug, Clone)]
@@ -63,6 +78,7 @@ mod missing {
             &self,
             _request: &ResolvedRequest<'_>,
             _options: &SendOptions,
+            _sink: Option<&EventSink>,
             _sent: &mut Option<SentRequest>,
         ) -> Result<Response, SendError> {
             Err(SendError::Grpc(MISSING.to_owned()))

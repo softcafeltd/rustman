@@ -676,6 +676,16 @@
     return { have, be };
   }
 
+  function messageList(replies) {
+    const list = replies.map((data) => Object.freeze({ data }));
+    Object.defineProperties(list, {
+      all: { value: () => [...list] },
+      idx: { value: (index) => list[index] },
+      count: { value: () => list.length },
+    });
+    return Object.freeze(list);
+  }
+
   function buildResponse() {
     if (!input.response) return undefined;
     const data = input.response;
@@ -686,6 +696,7 @@
       timings: data.timings ? Object.freeze({ ...data.timings }) : undefined,
       responseSize: data.body.length,
       events: Object.freeze((data.events || []).map((event) => Object.freeze({ ...event }))),
+      messages: messageList(data.messages || []),
       headers: headerList(data.headers),
       text: () => data.body,
       json() {

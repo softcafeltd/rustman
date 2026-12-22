@@ -33,6 +33,7 @@ fn script_input() -> ScriptInput {
             reason: "Created".into(),
             time_ms: 42,
             timings: None,
+            messages: Vec::new(),
             body: BODY.into(),
             headers: vec![
                 ("Content-Type".into(), "application/json".into()),

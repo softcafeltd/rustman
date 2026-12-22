@@ -2,6 +2,7 @@
 //! the status a call ends with.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// Where the messages and methods of a server are described.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,8 +48,23 @@ impl GrpcOptions {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrpcStatus {
     pub code: u16,
+    /// Whether the body is the list of replies of a stream.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_stream: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trailers: Vec<(String, String)>,
+}
+
+impl GrpcStatus {
+    /// The replies in `body`: those of a stream, or the only one. The error
+    /// a failed call has in their place is none.
+    pub fn replies(&self, body: &str) -> Vec<Value> {
+        match serde_json::from_str(body) {
+            Ok(Value::Array(replies)) if self.is_stream => replies,
+            Ok(reply) if self.code == 0 => vec![reply],
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// The name of a status code, and the HTTP status that means the same.
@@ -98,6 +114,21 @@ mod tests {
             ("UNAUTHENTICATED", 401)
         );
         assert_eq!((code_name(99), http_equivalent(99)), ("UNKNOWN", 500));
+    }
+
+    #[test]
+    fn replies_are_told_from_errors() {
+        let status = |code, is_stream| GrpcStatus {
+            code,
+            is_stream,
+            ..GrpcStatus::default()
+        };
+        assert_eq!(status(0, false).replies("[1, 2]").len(), 1);
+        assert_eq!(status(0, true).replies("[1, 2]").len(), 2);
+        assert_eq!(status(5, true).replies("[1]").len(), 1);
+        assert!(status(5, true).replies(r#"{"code": 5}"#).is_empty());
+        assert!(status(5, false).replies(r#"{"code": 5}"#).is_empty());
+        assert!(status(0, false).replies("cut of").is_empty());
     }
 
     #[test]

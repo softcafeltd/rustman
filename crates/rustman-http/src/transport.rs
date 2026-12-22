@@ -63,7 +63,10 @@ impl ReqwestTransport {
             return exchange(self, request, options, sent).await;
         }
         match &self.grpc {
-            Some(grpc) => grpc.call(&request, options, sent).await,
+            Some(grpc) => {
+                grpc.call(&request, options, self.events.as_ref(), sent)
+                    .await
+            }
             None => Err(SendError::Grpc("gRPC can't be used here.".to_owned())),
         }
     }

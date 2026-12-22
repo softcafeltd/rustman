@@ -7,7 +7,7 @@ use iced::{Alignment, Background, Element, Length};
 use rustman_core::domain::protocol::Protocol;
 
 use crate::domain::request::BodyType;
-use crate::message::{AppMsg, MenuId, Message, RequestMsg, RequestTab};
+use crate::message::{AppMsg, GrpcMsg, MenuId, Message, RequestMsg, RequestTab};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::menu::{self, Align, Entry, Item};
@@ -182,6 +182,21 @@ pub fn body_toolbar<'a>(
     let mut bar = row![modes, Space::new().width(Length::Fill)]
         .spacing(SPACE_MD)
         .align_y(Alignment::Center);
+    let can_send = tab
+        .stream
+        .as_ref()
+        .is_some_and(|stream| stream.outbox.is_some());
+    if can_send {
+        bar = bar
+            .push(
+                button(t, "Send message", Variant::Secondary, Size::Compact)
+                    .on_press(Message::Grpc(GrpcMsg::SendMessage)),
+            )
+            .push(
+                button(t, "End stream", Variant::Ghost, Size::Compact)
+                    .on_press(Message::Grpc(GrpcMsg::EndStream)),
+            );
+    }
     if tab.body_type == BodyType::Json {
         bar = bar.push(
             button(t, "Beautify", Variant::Ghost, Size::Compact)

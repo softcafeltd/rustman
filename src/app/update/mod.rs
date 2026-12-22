@@ -164,7 +164,7 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
                 | LiveMsg::SocketIo(SocketIoEdit::WantsAck(_) | SocketIoEdit::Emitted)
                 | LiveMsg::Mqtt(MqttEdit::Published)
         )
-        | Message::Grpc(GrpcMsg::PickFiles | GrpcMsg::PickImportPath | GrpcMsg::Load | GrpcMsg::Loaded { .. })
+        | Message::Grpc(GrpcMsg::PickFiles | GrpcMsg::SendMessage | GrpcMsg::EndStream | GrpcMsg::PickImportPath | GrpcMsg::Load | GrpcMsg::Loaded { .. })
         | Message::ModifiersChanged(_)
         // Pressing, dragging over and right-clicking tree rows is transient
         // UI; only the outcome (a click that opens a tab, a drop that moves
