@@ -10,6 +10,7 @@ use rustman_core::run::{HttpTransport, Response, SendOptions, TransportError};
 use rustman_core::secrets::CREDENTIAL_HEADERS;
 
 use crate::error::SendError;
+use crate::events::{self, EventSink};
 use crate::request::Built;
 use crate::{digest, redirect, request, response, sigv4, timing};
 
@@ -18,11 +19,26 @@ use crate::{digest, redirect, request, response, sigv4, timing};
 #[derive(Debug, Clone)]
 pub struct ReqwestTransport {
     client: Client,
+    events: Option<EventSink>,
 }
 
 impl ReqwestTransport {
     pub fn new(client: Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            events: None,
+        }
+    }
+
+    /// Hands the events of a `text/event-stream` response to `sink` as they
+    /// arrive. The timeout then covers the wait for the response only: the
+    /// stream itself may stay open until it is stopped.
+    #[must_use]
+    pub fn with_events(self, sink: EventSink) -> Self {
+        Self {
+            events: Some(sink),
+            ..self
+        }
     }
 }
 
@@ -58,7 +74,7 @@ impl ReqwestTransport {
         options: &SendOptions,
     ) -> Result<Response, TransportError> {
         let mut sent = None;
-        match exchange(&self.client, request, options, &mut sent).await {
+        match exchange(self, request, options, &mut sent).await {
             Ok(mut response) => {
                 response.sent = sent;
                 Ok(response)
@@ -79,11 +95,12 @@ impl ReqwestTransport {
 /// Sends `request`, following redirects by hand (see [`redirect::follow`]),
 /// all within one timeout.
 async fn exchange(
-    client: &Client,
+    transport: &ReqwestTransport,
     request: ResolvedRequest<'_>,
     options: &SendOptions,
     sent: &mut Option<SentRequest>,
 ) -> Result<Response, SendError> {
+    let ReqwestTransport { client, events } = transport;
     let deadline = Instant::now() + options.timeout;
     let body_summary = request.body.sent_summary(SENT_BODY_PREVIEW);
     let api_key_header = match &request.auth {
@@ -126,11 +143,17 @@ async fn exchange(
         // A streamed body (a multipart upload) can't be sent twice, so its
         // redirect is returned rather than followed.
         let again = next.try_clone();
-        *next.timeout_mut() = Some(deadline.saturating_duration_since(Instant::now()));
+        if events.is_none() {
+            *next.timeout_mut() = Some(deadline.saturating_duration_since(Instant::now()));
+        }
         *sent = Some(snapshot(&next, &body_summary, api_key_header.as_deref()));
         let host = next.url().host_str().map(str::to_owned);
         let hop_started = Instant::now();
-        let response = client.execute(next).await.map_err(SendError::Transport)?;
+        let response = match events {
+            Some(_) => within(deadline, client.execute(next)).await?,
+            None => client.execute(next).await,
+        }
+        .map_err(SendError::Transport)?;
         let ttfb = hop_started.elapsed();
         if let Some(setup) = host.as_deref().and_then(timing::claim) {
             dns = sum(dns, setup.dns);
@@ -153,7 +176,8 @@ async fn exchange(
             .filter(|_| follow_redirects);
         let Some((again, to)) = followed else {
             let download_started = Instant::now();
-            let mut out = response::read(response, options.body_limit).await?;
+            let limit = options.body_limit;
+            let mut out = read_body(response, events.as_ref(), limit, deadline).await?;
             out.redirects = redirects;
             out.timings = Some(Timings {
                 dns_us: dns.map(micros),
@@ -172,6 +196,27 @@ async fn exchange(
         });
         next = redirect::follow(again, response.status(), to, has_payload)?;
     }
+}
+
+async fn read_body(
+    response: reqwest::Response,
+    events: Option<&EventSink>,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Response, SendError> {
+    match events {
+        Some(sink) if events::is_event_stream(&response) => {
+            Ok(events::read(response, sink, limit).await)
+        }
+        Some(_) => within(deadline, response::read(response, limit)).await?,
+        None => response::read(response, limit).await,
+    }
+}
+
+async fn within<T>(deadline: Instant, work: impl Future<Output = T>) -> Result<T, SendError> {
+    tokio::time::timeout_at(deadline.into(), work)
+        .await
+        .map_err(|_| SendError::TimedOut)
 }
 
 fn sum(total: Option<Duration>, more: Option<Duration>) -> Option<Duration> {

@@ -282,10 +282,15 @@ fn send_or_cancel<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Me
             })
     };
     if tab.is_loading {
+        let label = if tab.stream.is_some() {
+            "Stop"
+        } else {
+            "Cancel"
+        };
         return tooltip(
             t,
-            hero("Cancel", Variant::Secondary).on_press(Message::Request(RequestMsg::Abort)),
-            "Cancel",
+            hero(label, Variant::Secondary).on_press(Message::Request(RequestMsg::Abort)),
+            label,
             Some("Esc".to_owned()),
         );
     }

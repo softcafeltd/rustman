@@ -9,6 +9,7 @@ pub mod format;
 pub mod icons;
 pub mod layout;
 pub mod load;
+pub mod message_log;
 pub mod request;
 pub mod response;
 pub mod runner;

@@ -8,6 +8,7 @@ pub enum Message {
     Request(RequestMsg),
     Response(ResponseMsg),
     WebSocket(WsMsg),
+    Log(LogMsg),
     Palette(PaletteMsg),
     SaveDialog(SaveDialogMsg),
     Git(GitMsg),
@@ -216,6 +217,18 @@ pub enum FindMsg {
     AllToggled(bool),
     ReplaceSelected,
     UndoReplace,
+}
+
+/// The list of a live connection's messages in the tab in front.
+#[derive(Debug, Clone)]
+pub enum LogMsg {
+    FilterEdited(String),
+    Paused(bool),
+    RowPressed(u64),
+    DetailClosed,
+    DetailEdited(iced::widget::text_editor::Action),
+    Copied,
+    Scrolled { offset: f32, is_at_end: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -997,6 +1010,7 @@ pub enum MenuId {
 pub enum ResponseTab {
     #[default]
     Body,
+    Events,
     Headers,
     Cookies,
     Tests,
@@ -1280,6 +1294,14 @@ pub enum AppMsg {
     HttpResponse {
         generation: u64,
         result: HttpResult,
+    },
+
+    /// Something happened on the event stream a send opened.
+    StreamUpdate {
+        generation: u64,
+        tab_id: String,
+        stop: tokio_util::sync::CancellationToken,
+        update: rustman_http::StreamUpdate,
     },
 
     /// The pre-request scripts of a send finished, off the UI thread.

@@ -12,6 +12,7 @@ use crate::jobs::JobKind;
 use crate::message::{AppMsg, FormatTarget, Message, PickedFile, RequestMsg};
 use crate::services::import::{PastedCommand, classify_pasted_command, httpie};
 use crate::services::{codegen, curl};
+use crate::state::message_log::LogPhase;
 use crate::state::tabs::{
     Completion, CompletionField, EditKind, RequestTabState, body_syntax,
     editor_message_edits_content,
@@ -1053,8 +1054,13 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::CompletionDismissed => tab.completion = None,
         RequestMsg::CompletionChosen(name) => return complete(state, &name),
         RequestMsg::Abort => {
-            tab.jobs.cancel(JobKind::Request);
-            tab.is_loading = false;
+            if let Some(stream) = tab.stream.as_mut().filter(|_| tab.is_loading) {
+                stream.stop.cancel();
+                stream.log.phase = LogPhase::Stopped;
+            } else {
+                tab.jobs.cancel(JobKind::Request);
+                tab.is_loading = false;
+            }
         }
         RequestMsg::CommentToggle => return toggle_comments(tab),
         RequestMsg::ToggleBasicPassVisibility => {

@@ -7,6 +7,7 @@ pub mod find;
 pub mod flows;
 pub mod git;
 pub mod load;
+pub mod message_log;
 pub mod mocks;
 pub mod network;
 pub mod protection;

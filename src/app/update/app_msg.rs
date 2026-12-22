@@ -11,6 +11,7 @@ use crate::domain::response::{BinaryPreviewKind, HttpResponse};
 use crate::jobs::JobKind;
 use crate::message::{AppMsg, FlowMsg, FormatTarget, Message};
 use crate::services::http::HttpResult;
+use crate::state::message_log::LogPhase;
 use crate::state::tabs::TestResult;
 
 /// Largest binary response, in bytes, we will try to render a rich preview for.
@@ -211,6 +212,11 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             }
             tab.is_loading = false;
             tab.viewer_processing = true;
+            if let Some(stream) = &mut tab.stream
+                && stream.log.phase == LogPhase::Live
+            {
+                stream.log.phase = LogPhase::Ended;
+            }
             let (status, duration_ms) = (response.status, response.duration_ms);
             let preview = Preview::of(&response);
             tab.set_response(response, timeout_ms);
@@ -288,6 +294,14 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
             };
             let viewer = start_viewer(t, tab_id, preview);
             return Task::batch(tests.into_iter().chain([viewer]));
+        }
+        AppMsg::StreamUpdate {
+            generation,
+            tab_id,
+            stop,
+            update,
+        } => {
+            return super::message_log::stream_update(state, generation, &tab_id, stop, update);
         }
         AppMsg::PreRequestDone {
             generation,

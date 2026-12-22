@@ -685,6 +685,7 @@
       responseTime: data.timeMs,
       timings: data.timings ? Object.freeze({ ...data.timings }) : undefined,
       responseSize: data.body.length,
+      events: Object.freeze((data.events || []).map((event) => Object.freeze({ ...event }))),
       headers: headerList(data.headers),
       text: () => data.body,
       json() {

@@ -12,6 +12,7 @@ use crate::ui::theme::{SPACE_LG, SPACE_XS, TEXT_CAPTION, Tokens};
 pub mod body;
 pub mod cookies;
 pub mod diff;
+pub mod events;
 pub mod header;
 pub mod headers;
 pub(in crate::ui) mod sent;
@@ -22,6 +23,9 @@ pub mod tests;
 /// The whole pane: response tabs only once there is a response to show.
 pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message> {
     if tab.is_loading {
+        if let Some(stream) = &tab.stream {
+            return events::live(stream, t);
+        }
         return states::loading(tab, t);
     }
     if !tab.leak_warning.is_empty() {
@@ -42,6 +46,10 @@ pub fn pane<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
     };
     let content = match tab.active_response_tab {
         ResponseTab::Body => body::view(tab),
+        ResponseTab::Events => match &tab.stream {
+            Some(stream) => events::view(stream, t),
+            None => body::view(tab),
+        },
         ResponseTab::Headers => headers::view(tab),
         ResponseTab::Cookies => column![manage_cookies(t), cookies::view(tab)].into(),
         ResponseTab::Tests => tests::view(tab),

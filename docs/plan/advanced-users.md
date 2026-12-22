@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 28 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PR1 (Server-Sent Events). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 29 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0, PR1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PR2 (Socket.IO). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -83,7 +83,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | PR0 | Explicit request protocol field | DONE | PR1-PR5 | G1, G3 |
-| PR1 | Server-Sent Events stream view | NOT STARTED | none | PR0 |
+| PR1 | Server-Sent Events stream view | DONE | none | PR0 |
 | PR2 | Socket.IO | NOT STARTED | none | PR0 |
 | PR3 | MQTT | NOT STARTED | none | PR0, G2 |
 | PR4 | gRPC unary (proto files and reflection) | NOT STARTED | PR5 | PR0, G2 |
@@ -775,14 +775,14 @@ Exit criteria:
 
 ## Phase PR1: Server-Sent Events
 
-Status: NOT STARTED · Blocks: none · Depends on: PR0 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: PR0 · Est: 3 days
 
-- [ ] PR1.1 `rustman-http::sse`: when the response is `text/event-stream`, stream it: parser for `event`, `data` (multi-line), `id`, `retry`, comments; never panics (fuzz).
-- [ ] PR1.2 App: live "Events" response tab (time, event, data preview, id), pause, filter, stop; JSON data pretty on select.
-- [ ] PR1.3 Body cap applies to stored events (last 10 000 events); test scripts run on stop with `pm.response.events`.
+- [x] PR1.1 `rustman-http::events` with the parser in `rustman_core::sse` (scripts need it too): when the response is `text/event-stream`, stream it: parser for `event`, `data` (multi-line), `id`, `retry`, comments; never panics (fuzz).
+- [x] PR1.2 App: live "Events" response tab (time, event, data preview, id), pause, filter, stop; JSON data pretty on select.
+- [x] PR1.3 Body cap applies to stored events (last 10 000 events); test scripts run on stop with `pm.response.events`.
 
 Exit criteria:
-- [ ] Wire test with a local SSE server; stop cancels the connection.
+- [x] Wire test with a local SSE server; stop cancels the connection (`crates/rustman-http/tests/sse.rs`).
 
 ## Phase PR2: Socket.IO
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | PR0 | this commit | Requests store their protocol; new fixture only, no existing one changed. |
+| 2026-12-22 | PR1 | this commit | Event streams with a live log that PR2, PR3 and PR5 reuse. |
+| 2026-12-22 | PR0 | `fa00a35` | Requests store their protocol; new fixture only, no existing one changed. |
 | 2026-12-22 | FL3 | `f8dcc42` | `rustman-cli flow` with the options, output and reports of `run`. |
 | 2026-12-22 | FL2 | `4d9acd5` | Flow editor: canvas, inspector, live run, undo, keyboard, flows in the tree and in native exports; `iced_tiny_skia` 0.14.1. |
 | 2026-12-22 | CP4 | `adfe40a` | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |

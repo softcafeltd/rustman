@@ -21,6 +21,7 @@ use crate::{
     services::http::{HttpResult, ReqwestTransport},
     state::tabs::{RequestTabState, TokenFetch},
 };
+use rustman_http::{EventSink, StreamUpdate};
 
 use super::AppState;
 use super::scripting::{self, Engine};
@@ -83,6 +84,7 @@ pub(crate) fn send_request(state: &mut AppState) -> Task<Message> {
     let env = state.active_env().cloned();
     let tab = state.tabs.active_tab_mut();
     tab.is_loading = true;
+    tab.forget_stream();
     tab.response = None;
     tab.script_error = None;
     tab.leak_warning.clear();
@@ -201,8 +203,13 @@ pub(crate) fn finish_pre_request(
             return Task::none();
         }
     };
+    let (updates, received) = tokio::sync::mpsc::channel(STREAM_BACKLOG);
+    let stop = CancellationToken::new();
     let runner = Runner::new(
-        ReqwestTransport::new(client),
+        ReqwestTransport::new(client).with_events(EventSink {
+            updates,
+            stop: stop.clone(),
+        }),
         send_options(timeout, model.retry),
     );
     let Some(tab) = state.tabs.tabs.iter().find(|t| t.id == tab_id) else {
@@ -216,8 +223,9 @@ pub(crate) fn finish_pre_request(
     tab.sent_unresolved = model.unresolved(active_env.as_ref());
     let (generation, cancel) = tab.jobs.start(JobKind::Request);
     let tab_id = tab.id.clone();
+    let streamed = stream_updates(received, generation, tab_id.clone(), stop);
 
-    Task::perform(
+    let answered = Task::perform(
         async move {
             tokio::select! {
                 biased;
@@ -231,7 +239,31 @@ pub(crate) fn finish_pre_request(
             Some(result) => Message::App(AppMsg::HttpResponse { generation, result }),
             None => Message::App(AppMsg::Noop),
         },
-    )
+    );
+    Task::batch([answered, streamed])
+}
+
+/// Updates of an event stream waiting for the reducer; a full backlog slows
+/// the stream down instead of growing.
+const STREAM_BACKLOG: usize = 32;
+
+fn stream_updates(
+    received: tokio::sync::mpsc::Receiver<StreamUpdate>,
+    generation: u64,
+    tab_id: String,
+    stop: CancellationToken,
+) -> Task<Message> {
+    let updates = futures_util::stream::unfold(received, |mut received| async move {
+        received.recv().await.map(|update| (update, received))
+    });
+    Task::run(updates, move |update| {
+        Message::App(AppMsg::StreamUpdate {
+            generation,
+            tab_id: tab_id.clone(),
+            stop: stop.clone(),
+            update,
+        })
+    })
 }
 
 pub(crate) fn send_options(

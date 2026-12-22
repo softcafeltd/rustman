@@ -27,6 +27,8 @@ pub(crate) enum SendError {
     Mime(reqwest::Error),
     #[error("{}: {}", category(.0), root_cause(.0))]
     Transport(reqwest::Error),
+    #[error("Request timed out: operation timed out")]
+    TimedOut,
     #[error("Read body: {0}")]
     ReadBody(reqwest::Error),
     #[error("Read body: error decoding response body: {0}")]
@@ -43,7 +45,10 @@ impl SendError {
     /// The connection failed or dropped, as opposed to the request being
     /// one that can never be sent.
     pub(crate) fn is_retryable(&self) -> bool {
-        matches!(self, Self::Transport(_) | Self::ReadBody(_))
+        matches!(
+            self,
+            Self::Transport(_) | Self::TimedOut | Self::ReadBody(_)
+        )
     }
 }
 

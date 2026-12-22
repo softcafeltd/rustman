@@ -790,3 +790,27 @@ fn response_timings_are_milliseconds_and_null_for_a_reused_connection() {
         .unwrap();
     assert_eq!(passed(&effects), vec![("timings".to_owned(), true)]);
 }
+
+#[test]
+fn a_streamed_response_lists_its_events_and_others_list_none() {
+    let run = |content_type: &str| {
+        let input = ScriptInput {
+            response: Some(ScriptResponse {
+                status: 200,
+                body: "id: 4\nevent: tick\ndata: {\"n\":2}\n\ndata: x\n\n".into(),
+                headers: vec![("Content-Type".into(), content_type.into())],
+                ..ScriptResponse::default()
+            }),
+            ..ScriptInput::default()
+        };
+        let source = "console.log(JSON.stringify(pm.response.events));";
+        format!("{:?}", JsHost.run(source, input).unwrap())
+    };
+    let listed = run("text/event-stream");
+    assert!(listed.contains(r#"\"event\":\"tick\""#), "{listed}");
+    assert!(
+        listed.contains(r#"\"event\":\"message\",\"data\":\"x\",\"id\":\"4\""#),
+        "{listed}"
+    );
+    assert!(run("text/plain").contains("[]"));
+}

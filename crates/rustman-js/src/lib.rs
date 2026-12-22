@@ -5,7 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use boa_engine::{Context, Source};
-use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput};
+use rustman_core::script::{Effect, ScriptError, ScriptHost, ScriptInput, ScriptResponse};
+use rustman_core::sse;
 use serde_json::{Value, json};
 
 const PRELUDE: &str = include_str!("prelude.js");
@@ -50,6 +51,20 @@ fn pairs(rows: &[(String, String)]) -> Value {
     Value::Array(rows.iter().map(|(k, v)| json!([k, v])).collect())
 }
 
+/// The events of a `text/event-stream` response; of any other, none.
+fn stream_events(response: &ScriptResponse) -> Vec<Value> {
+    let is_stream = response.headers.iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("content-type") && sse::is_event_stream(value)
+    });
+    if !is_stream {
+        return Vec::new();
+    }
+    sse::parse(&response.body)
+        .iter()
+        .map(|event| json!({ "event": event.name(), "data": event.data, "id": event.id }))
+        .collect()
+}
+
 fn input_json(input: &ScriptInput) -> Value {
     let response_headers = |rows: &[(String, String)]| pairs(rows);
     let (request_headers, response) = match &input.response {
@@ -65,6 +80,7 @@ fn input_json(input: &ScriptInput) -> Value {
                     "ttfb": t.ttfb_us as f64 / 1000.0,
                     "download": t.download_us as f64 / 1000.0,
                 })),
+                "events": stream_events(response),
                 "body": response.body,
                 "headers": response_headers(&response.headers),
             }),

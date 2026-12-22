@@ -128,7 +128,7 @@ fn gap<'a>(rows: usize) -> Element<'a, Message> {
 
 /// The rows to build: the ones in view and, while the list follows its end,
 /// also the ones it is about to be scrolled to.
-fn drawn_rows(
+pub fn drawn_rows(
     len: usize,
     offset: f32,
     end: Option<f32>,

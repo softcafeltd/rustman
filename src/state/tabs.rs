@@ -1,3 +1,5 @@
+use crate::message::ResponseTab;
+use crate::state::message_log::{LiveStream, MessageLog};
 use crate::state::response_view::{ResponseView, Sent};
 use iced::widget::text_editor;
 use iced_code_editor::CodeEditor;
@@ -283,6 +285,7 @@ pub struct RequestTabState {
     /// selection renders correctly, but nothing reads the result back out.
     pub console_editor: text_editor::Content,
     pub ws: WsState,
+    pub stream: Option<LiveStream>,
     pub saved_as: Option<(String, String)>,
     pub jobs: JobManager,
     pub undo: Vec<EditSnapshot>,
@@ -598,6 +601,7 @@ impl RequestTabState {
             active_request_tab: crate::message::RequestTab::Params,
             active_response_tab: crate::message::ResponseTab::Body,
             ws: WsState::default(),
+            stream: None,
             response: None,
             response_view: None,
             sent: None,
@@ -946,6 +950,19 @@ impl RequestTabState {
         }
     }
 
+    /// The log the tab shows.
+    pub fn log_mut(&mut self) -> Option<&mut MessageLog> {
+        self.stream.as_mut().map(|stream| &mut stream.log)
+    }
+
+    /// Before a send: the last stream is gone, and so is its tab.
+    pub fn forget_stream(&mut self) {
+        self.stream = None;
+        if self.active_response_tab == crate::message::ResponseTab::Events {
+            self.active_response_tab = crate::message::ResponseTab::Body;
+        }
+    }
+
     pub fn effective_protocol(&self) -> Protocol {
         self.protocol.or_from_url(&self.url)
     }
@@ -1043,6 +1060,7 @@ impl RequestTabState {
         self.script_logs = old.script_logs;
         self.console_editor = old.console_editor;
         self.ws = old.ws;
+        self.stream = old.stream;
         self.jobs = old.jobs;
         self.jobs.cancel(JobKind::Format);
         self.show_basic_pass = old.show_basic_pass;
@@ -1698,7 +1716,10 @@ impl From<&RequestTabState> for TabSnapshot {
             examples: t.examples.clone(),
             saved_as: t.saved_as.clone(),
             active_request_tab: t.active_request_tab.clone(),
-            active_response_tab: t.active_response_tab.clone(),
+            active_response_tab: match &t.active_response_tab {
+                ResponseTab::Events => ResponseTab::Body,
+                shown => shown.clone(),
+            },
         }
     }
 }

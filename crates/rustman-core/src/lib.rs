@@ -33,6 +33,7 @@ pub mod script_chain;
 pub mod script_snippets;
 pub mod search;
 pub mod secrets;
+pub mod sse;
 pub mod store;
 pub mod template;
 pub mod text;

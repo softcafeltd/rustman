@@ -5,7 +5,7 @@ mod detail;
 mod hosts;
 mod paused;
 mod rules;
-mod table;
+pub mod table;
 mod toolbar;
 
 use iced::widget::{Space, column, container, responsive, row, text};

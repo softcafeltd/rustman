@@ -17,6 +17,7 @@ mod git;
 mod import;
 use import::export_requests;
 mod load;
+mod message_log;
 mod mocks;
 mod palette;
 mod protection;
@@ -42,6 +43,7 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
     let dirty = marks_session_dirty(&message);
     let before = (state.tabs.active, state.tabs.tabs.len());
     let shown_before = state.tabs.times_shown;
+    let log_before = message_log::shown(state);
     let may_change_flow = !only_moves_or_runs(&message);
     let task = dispatch(state, message);
     mocks::follow_collections(state);
@@ -63,6 +65,13 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
             editor.is_open = false;
         }
     }
+
+    let log_after = message_log::shown(state);
+    let task = if log_after.is_some() && log_after != log_before {
+        Task::batch([task, message_log::restore(state)])
+    } else {
+        task
+    };
 
     if dirty {
         state.session_dirty = true;
@@ -221,6 +230,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Request(msg) => request::handle(state, msg),
         Message::Response(msg) => response::handle(state, msg),
         Message::WebSocket(msg) => ws::handle(state, msg),
+        Message::Log(msg) => message_log::handle(state, msg),
         Message::Palette(msg) => palette::handle(state, msg),
         Message::SaveDialog(msg) => save_dialog::handle(state, msg),
         Message::Git(msg) => git::handle(state, msg),

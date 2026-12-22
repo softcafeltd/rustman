@@ -243,7 +243,12 @@ impl AppState {
     /// A dialog, the palette or Settings covers the window and owns the
     /// keyboard.
     pub(crate) fn is_animating(&self) -> bool {
-        self.splash.active() || self.tabs.tabs.iter().any(|t| t.is_loading)
+        self.splash.active()
+            || self
+                .tabs
+                .tabs
+                .iter()
+                .any(|t| t.is_loading && t.stream.is_none())
     }
 
     /// Keys go to the flow editor's canvas.

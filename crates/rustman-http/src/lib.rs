@@ -8,6 +8,7 @@ mod client;
 mod cookies;
 mod digest;
 mod error;
+mod events;
 mod fetch;
 mod redirect;
 mod request;
@@ -23,6 +24,7 @@ pub use client::{
     try_build_client, try_build_client_with, try_build_forwarding_client,
 };
 pub use cookies::{CookieJar, StoredCookie};
+pub use events::{EventSink, MAX_EVENTS, ReceivedEvent, StreamUpdate};
 pub use fetch::TransportFetch;
 pub use rustman_core::jwt::{make_jwt, make_jwt_at};
 pub use transport::ReqwestTransport;

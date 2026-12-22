@@ -1,5 +1,5 @@
 use std::io;
-use std::pin::pin;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_compression::tokio::bufread::{BrotliDecoder, GzipDecoder, ZlibDecoder, ZstdDecoder};
@@ -20,7 +20,7 @@ pub(crate) const ACCEPTED_ENCODINGS: &str = "zstd,gzip,deflate,br";
 const READ_CHUNK: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy)]
-enum Encoding {
+pub(crate) enum Encoding {
     Gzip,
     /// HTTP's `deflate` is zlib-wrapped.
     Deflate,
@@ -31,7 +31,7 @@ enum Encoding {
 impl Encoding {
     /// The encoding `Content-Encoding` names, when it is a single one Rustman
     /// decodes. Anything else is kept as received.
-    fn of(headers: &HeaderMap) -> Option<Self> {
+    pub(crate) fn of(headers: &HeaderMap) -> Option<Self> {
         Self::named(headers.get(CONTENT_ENCODING)?.as_bytes())
     }
 
@@ -44,6 +44,30 @@ impl Encoding {
             _ => None,
         }
     }
+
+    pub(crate) fn decoder<'a>(
+        self,
+        input: impl AsyncBufRead + Send + 'a,
+    ) -> Pin<Box<dyn AsyncRead + Send + 'a>> {
+        match self {
+            Self::Gzip => Box::pin(GzipDecoder::new(input)),
+            Self::Deflate => Box::pin(ZlibDecoder::new(input)),
+            Self::Brotli => Box::pin(BrotliDecoder::new(input)),
+            Self::Zstd => {
+                let mut decoder = ZstdDecoder::new(input);
+                decoder.multiple_members(true);
+                Box::pin(decoder)
+            }
+        }
+    }
+}
+
+pub(crate) fn headers(response: &reqwest::Response) -> Headers {
+    response
+        .headers()
+        .iter()
+        .map(|(name, value)| (name.as_str(), String::from_utf8_lossy(value.as_bytes())))
+        .collect()
 }
 
 /// Reads the response, decoding the body and keeping at most `limit` bytes of
@@ -51,11 +75,7 @@ impl Encoding {
 /// gigabytes is never held whole. The headers are kept as received.
 pub(crate) async fn read(response: reqwest::Response, limit: usize) -> Result<Response, SendError> {
     let status = response.status();
-    let headers: Headers = response
-        .headers()
-        .iter()
-        .map(|(name, value)| (name.as_str(), String::from_utf8_lossy(value.as_bytes())))
-        .collect();
+    let headers = headers(&response);
     let (mut body, size) = match Encoding::of(response.headers()) {
         None => read_plain(response, limit).await?,
         Some(encoding) => read_decoded(response, encoding, limit).await?,
@@ -112,7 +132,7 @@ async fn read_decoded(
             .map_err(io::Error::other),
     );
     let mut body = Vec::new();
-    let decoded = decode(encoding, input, limit, &mut body).await;
+    let decoded = drain(encoding.decoder(input), limit, &mut body).await;
     let wire = wire.into_inner();
     match decoded {
         Ok(()) => {}
@@ -133,39 +153,24 @@ async fn read_decoded(
     Ok((body, size))
 }
 
-async fn decode(
-    encoding: Encoding,
-    input: impl AsyncBufRead,
-    limit: usize,
-    body: &mut Vec<u8>,
-) -> io::Result<()> {
-    match encoding {
-        Encoding::Gzip => drain(GzipDecoder::new(input), limit, body).await,
-        Encoding::Deflate => drain(ZlibDecoder::new(input), limit, body).await,
-        Encoding::Brotli => drain(BrotliDecoder::new(input), limit, body).await,
-        Encoding::Zstd => {
-            let mut decoder = ZstdDecoder::new(input);
-            decoder.multiple_members(true);
-            drain(decoder, limit, body).await
-        }
-    }
-}
-
 /// `bytes` without the content encoding `encoding`, at most `limit` of them.
 /// Of bytes that were cut off, what they still hold; `None` when nothing can
 /// be read or the encoding isn't a single one Rustman decodes.
 pub(crate) async fn decode_bytes(encoding: &str, bytes: &[u8], limit: usize) -> Option<Vec<u8>> {
     let encoding = Encoding::named(encoding.trim().to_ascii_lowercase().as_bytes())?;
     let mut body = Vec::new();
-    let decoded = decode(encoding, bytes, limit, &mut body).await;
+    let decoded = drain(encoding.decoder(bytes), limit, &mut body).await;
     body.truncate(limit);
     (decoded.is_ok() || !body.is_empty()).then_some(body)
 }
 
 /// Adds everything `reader` yields to `body`, stopping once past `limit`
 /// bytes.
-async fn drain(reader: impl AsyncRead, limit: usize, body: &mut Vec<u8>) -> io::Result<()> {
-    let mut reader = pin!(reader);
+async fn drain(
+    mut reader: Pin<Box<dyn AsyncRead + Send + '_>>,
+    limit: usize,
+    body: &mut Vec<u8>,
+) -> io::Result<()> {
     while body.len() <= limit {
         body.reserve(READ_CHUNK);
         if reader.read_buf(body).await? == 0 {

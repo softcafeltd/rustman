@@ -19,8 +19,13 @@ pub fn bar<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> TabBar<'a, Message> {
         .comparison
         .is_some()
         .then_some((ResponseTab::Diff, "Diff"));
-    TABS.iter()
-        .cloned()
+    let events = tab
+        .stream
+        .is_some()
+        .then_some((ResponseTab::Events, "Events"));
+    events
+        .into_iter()
+        .chain(TABS.iter().cloned())
         .chain(diff)
         .fold(TabBar::new(t), |bar, (kind, label)| {
             bar.tab(
@@ -50,6 +55,9 @@ fn count(tab: &RequestTabState, kind: &ResponseTab) -> usize {
                 .count()
         }),
         ResponseTab::Tests => tab.test_results.len(),
+        ResponseTab::Events => tab.stream.as_ref().map_or(0, |stream| {
+            usize::try_from(stream.log.received()).unwrap_or(usize::MAX)
+        }),
         ResponseTab::Body | ResponseTab::Diff | ResponseTab::Request => 0,
     }
 }
