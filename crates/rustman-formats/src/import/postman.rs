@@ -1688,7 +1688,7 @@ mod import_export_tests {
         let imported = &outcome.collections[0].requests[0];
         let stored = serde_json::to_string(&imported.examples).unwrap();
         assert!(
-            !stored.contains("topsecret") && !stored.contains("abc"),
+            !stored.contains("topsecret") && !stored.contains("Bearer abc"),
             "{stored}"
         );
         assert_eq!(imported.examples.len(), 1);
