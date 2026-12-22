@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 24 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP3, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: CP4 (breakpoints and rewrite rules). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 25 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: FL2 (flow editor). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -642,14 +642,22 @@ Exit criteria:
 
 ## Phase CP4: Breakpoints and rewrite rules
 
-Status: NOT STARTED · Blocks: none · Depends on: CP3 · Est: 4 days
+Status: DONE · Blocks: none · Depends on: CP3 · Est: 4 days
 
-- [ ] CP4.1 Rules: match (host, path glob, method) → action: breakpoint on request/response, map remote (rewrite host/path), map local (answer from a file or a mock route), set/remove header, delay.
-- [ ] CP4.2 Breakpoint pauses the exchange, the app shows an editor, "Continue"/"Abort"; paused exchanges time out after 60 s and continue unchanged.
-- [ ] CP4.3 Rules stored in a `proxy_rules` table (migration 19, `id, position, enabled, rule_json`).
+- [x] CP4.1 Rules: match (host, path glob, method) → action: breakpoint on request/response, map remote (rewrite host/path), map local (answer from a file or a mock route), set/remove header, delay.
+- [x] CP4.2 Breakpoint pauses the exchange, the app shows an editor, "Continue"/"Abort"; paused exchanges time out after 60 s and continue unchanged.
+- [x] CP4.3 Rules stored in a `proxy_rules` table (migration 19, `id, position, enabled, rule_json`).
+
+Notes:
+- Code: `crates/rustman-core/src/capture/{rules,paused}.rs` (what the rules do to a call, no I/O), `crates/rustman-serve/src/proxy/{exchange,hold,local,resumed}.rs`, `crates/rustman-store/src/proxy_rules.rs`, `src/app/update/capture/rules.rs`, `src/ui/capture/{rules,paused}/`.
+- Rules apply in their order. The first one that maps the call decides where its answer comes from; header changes and delays of all matching rules add up, delays to 60 s at most. They apply to HTTP calls and to HTTPS calls on decrypted hosts, recorded or not.
+- A capture keeps the request as the program sent it and the response as the program got it; a note in the detail says what was changed.
+- To make a paused response editable, the proxy asks the server for an uncompressed body when a response breakpoint matches. Bodies over 10 MB, and responses that don't end within 60 s (event streams), are passed on without pausing. The editor takes text up to 256 KB; other bodies go on as they are while the rest can be edited.
+- An answer from a mock uses the collection's examples and API spec as they are now; the mock server needn't be running.
+- A credential in a header rule is sealed by the vault like other secrets (`crates/rustman-store/tests/vault.rs`).
 
 Exit criteria:
-- [ ] Tests for each action; a breakpoint left alone continues after 60 s.
+- [x] Tests for each action; a breakpoint left alone continues after 60 s.
 
 ---
 
@@ -862,7 +870,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | CP3 | this commit | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |
+| 2026-12-22 | CP4 | this commit | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |
+| 2026-12-22 | CP3 | `cffc560` | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |
 | 2026-12-22 | CP2 | `33169f6` | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |
 | 2026-12-22 | PE4 | `03dc2b0` | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |
 | 2026-12-22 | CP1 | `228a974` | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |

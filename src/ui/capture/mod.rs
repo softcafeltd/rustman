@@ -3,6 +3,8 @@
 
 mod detail;
 mod hosts;
+mod paused;
+mod rules;
 mod table;
 mod toolbar;
 
@@ -33,10 +35,13 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     if panel.hosts_open {
         above = above.push(hosts::view(state, t)).push(hairline(t));
     }
+    if panel.rules_open {
+        above = above.push(rules::view(state, t)).push(hairline(t));
+    }
     for notice in [problem(state, t), refused(state, t)].into_iter().flatten() {
         above = above.push(notice).push(hairline(t));
     }
-    let body = if panel.buffer.is_empty() {
+    let body = if panel.buffer.is_empty() && panel.paused.is_empty() {
         empty(state, t)
     } else {
         captures(state, t)
@@ -51,11 +56,12 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
 fn captures<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     responsive(move |size| {
         let list = container(table::view(state, t));
-        let detail = state
-            .capture
-            .detail
-            .as_ref()
-            .map(|shown| detail::view(state, t, shown));
+        let panel = &state.capture;
+        let detail = match (panel.paused.first(), &panel.detail) {
+            (Some(call), _) => Some(paused::view(t, call, panel.paused.len())),
+            (None, Some(shown)) => Some(detail::view(state, t, shown)),
+            (None, None) => None,
+        };
         if size.width >= SIDE_BY_SIDE_FROM {
             let detail =
                 detail.map(|detail| row![vhairline(t), detail].width(Length::FillPortion(2)));

@@ -448,6 +448,36 @@
       "primary_key": false
     }
   ],
+  "proxy_rules": [
+    {
+      "name": "id",
+      "type": "TEXT",
+      "not_null": false,
+      "default": null,
+      "primary_key": true
+    },
+    {
+      "name": "position",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "enabled",
+      "type": "INTEGER",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    },
+    {
+      "name": "rule_json",
+      "type": "TEXT",
+      "not_null": true,
+      "default": null,
+      "primary_key": false
+    }
+  ],
   "requests": [
     {
       "name": "id",

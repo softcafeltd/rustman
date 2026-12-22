@@ -240,7 +240,7 @@ fn shift_click_extends_selection(
     modifiers: iced::keyboard::Modifiers,
     message: Message,
 ) -> Message {
-    use crate::message::{RequestMsg, ResponseMsg, SettingsMsg};
+    use crate::message::{CaptureMsg, PausedMsg, RequestMsg, ResponseMsg, SettingsMsg};
     use iced::widget::text_editor::Action;
 
     if !modifiers.shift() {
@@ -268,6 +268,12 @@ fn shift_click_extends_selection(
         }
         Message::Settings(SettingsMsg::GlobalTestScriptEdited(a)) => {
             Message::Settings(SettingsMsg::GlobalTestScriptEdited(extend(a)))
+        }
+        Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(a))) => {
+            Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(extend(a))))
+        }
+        Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(a))) => {
+            Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(extend(a))))
         }
         other => other,
     }

@@ -1,7 +1,9 @@
 //! Traffic recorded by the capture proxy. Kept in memory only: captures
 //! hold other programs' secrets.
 
+mod paused;
 mod request;
+mod rules;
 mod search;
 
 use std::collections::VecDeque;
@@ -9,6 +11,11 @@ use std::sync::Arc;
 
 use crate::leaks::is_allowed_host;
 
+pub use paused::{PausedCall, PausedMessage, Verdict};
+pub use rules::{
+    CallMatch, HeaderEdit, LocalAnswer, MAX_DELAY_MS, MessageSide, ProxyRule, RuleAction, RulePlan,
+    plan,
+};
 pub use search::{CaptureKind, CaptureSearch};
 
 pub const MAX_CAPTURES: usize = 5_000;
@@ -64,6 +71,8 @@ pub struct Capture {
     pub finished: bool,
     /// Why no complete response came back.
     pub error: Option<String>,
+    /// What the proxy's rules did to the call.
+    pub note: Option<String>,
 }
 
 impl Capture {

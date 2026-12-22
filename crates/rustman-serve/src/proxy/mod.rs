@@ -2,10 +2,14 @@
 
 mod ca;
 mod exchange;
+mod hold;
 mod intercept;
+mod local;
 mod recorder;
+mod resumed;
 mod tunnel;
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,16 +21,19 @@ use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::{Method, Request, Response, StatusCode, Uri};
-use rustman_core::capture::{Capture, HostFilter};
+use rustman_core::capture::{Capture, HostFilter, PausedCall, ProxyRule, Verdict};
+use rustman_core::mock::MockEngine;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::listener::{Listener, bind_failure};
+use hold::Held;
 use intercept::Interceptor;
 use recorder::Recording;
 
 pub use ca::{CertificateAuthority, fingerprint, generate_ca};
+pub use hold::HELD_FOR;
 pub use intercept::Interception;
 
 const MAX_TUNNELS: u32 = 1_000;
@@ -48,11 +55,23 @@ pub enum ProxyEvent {
         host: String,
         reason: String,
     },
+    /// A call waits for [`ProxyServer::resume`].
+    Paused(Box<PausedCall>),
+    /// The paused call with this id no longer waits.
+    Resumed(u64),
     Stopped,
     Failed(String),
 }
 
-/// A proxy whose filter can change while it runs.
+/// What the proxy changes in the calls it passes on.
+#[derive(Debug, Clone, Default)]
+pub struct Rewrites {
+    pub rules: Vec<ProxyRule>,
+    /// By collection id, for the rules that answer like a mock.
+    pub mocks: HashMap<String, Arc<MockEngine>>,
+}
+
+/// A proxy whose filter and rules can change while it runs.
 #[derive(Debug, Clone)]
 pub struct ProxyServer {
     client: reqwest::Client,
@@ -60,6 +79,8 @@ pub struct ProxyServer {
     last_id: Arc<AtomicU64>,
     tunnels: Arc<Semaphore>,
     interceptor: Arc<Interceptor>,
+    rewrites: Arc<RwLock<Arc<Rewrites>>>,
+    held: Arc<Held>,
 }
 
 /// What the handler of one running proxy works with.
@@ -82,6 +103,8 @@ impl ProxyServer {
             last_id: Arc::default(),
             tunnels: Arc::new(Semaphore::new(MAX_TUNNELS as usize)),
             interceptor: Arc::default(),
+            rewrites: Arc::default(),
+            held: Arc::default(),
         }
     }
 
@@ -100,6 +123,23 @@ impl ProxyServer {
     /// refused before are tried again.
     pub fn set_interception(&self, interception: Option<Interception>) {
         self.interceptor.set(interception);
+    }
+
+    /// Changes calls from now on as `rewrites` says.
+    pub fn set_rewrites(&self, rewrites: Rewrites) {
+        *self
+            .rewrites
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(rewrites);
+    }
+
+    fn rewrites(&self) -> Arc<Rewrites> {
+        Arc::clone(&self.rewrites.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Lets the paused call `id` go on, or ends it.
+    pub fn resume(&self, id: u64, verdict: Verdict) {
+        self.held.decide(id, verdict);
     }
 
     fn records(&self, host: &str) -> bool {

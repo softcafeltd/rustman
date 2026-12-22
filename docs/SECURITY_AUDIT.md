@@ -83,7 +83,7 @@ Reviewed 2026-12-22 against `crates/rustman-serve/src/proxy/{ca,intercept}.rs`, 
 
 **Upstream connections.** Requests go out through the same client setup as the app's own, so the real server's certificate is verified with the user's TLS settings (extra authority, client certificate, pinned version). If the user has turned verification off for the app, it is off here too: a client behind the proxy then cannot tell a forged server from the real one. A server that fails verification gives the client a 502 and an error in the capture, never the response.
 
-**Exposure of the proxy.** It listens on `127.0.0.1` only (G5) and refuses to connect to itself. Any local program can use it while it runs, as with any local proxy; it adds no credentials to what it forwards. Captures are held in memory only (decision 17).
+**Exposure of the proxy.** It listens on `127.0.0.1` only (G5) and refuses to connect to itself. Any local program can use it while it runs, as with any local proxy; it adds no credentials to what it forwards, except a header the user sets with a rule (CP4), which goes to every call the rule matches, whichever local program sent it. Such a rule should name its hosts. Its value is sealed in the database when it is a credential. Captures are held in memory only (decision 17).
 
 **Replacing the authority.** "Replace certificate" makes a new key and overwrites the old row, after which the old key no longer exists in the live data (SQLite may keep its sealed bytes in free pages until they are reused). A certificate cannot be revoked in the systems that trust it: the user has to remove it, and the page says so and gives the old fingerprint.
 

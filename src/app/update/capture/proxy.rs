@@ -8,7 +8,7 @@ use rustman_serve::{CertificateAuthority, ProxyEvent, ProxyServer};
 use rustman_store::{Connection, load_proxy_ca};
 use tokio_util::sync::CancellationToken;
 
-use super::{follow_end, show_detail};
+use super::{follow_end, rules, show_detail};
 use crate::app::AppState;
 use crate::message::{CaptureMsg, Message};
 use crate::state::capture::RunningProxy;
@@ -56,6 +56,7 @@ fn run(state: &mut AppState) -> Task<Message> {
         port: None,
     });
     panel.apply();
+    rules::apply(state);
     let stream = iced::stream::channel(
         16,
         async move |mut out: iced::futures::channel::mpsc::Sender<CaptureMsg>| {
@@ -167,12 +168,13 @@ pub(super) fn on_events(
     generation: u64,
     events: Vec<ProxyEvent>,
 ) -> Task<Message> {
-    let panel = &mut state.capture;
-    if panel.running.as_ref().map(|running| running.generation) != Some(generation) {
+    let running = state.capture.running.as_ref();
+    if running.map(|running| running.generation) != Some(generation) {
         return Task::none();
     }
     let mut detail_changed = false;
     for event in events {
+        let panel = &mut state.capture;
         match event {
             ProxyEvent::Started { port } => {
                 if let Some(running) = &mut panel.running {
@@ -186,14 +188,19 @@ pub(super) fn on_events(
             ProxyEvent::InterceptionRefused { host, reason } => {
                 panel.refused.insert(host, reason);
             }
-            ProxyEvent::Stopped => panel.running = None,
+            ProxyEvent::Paused(call) => rules::paused(state, *call),
+            ProxyEvent::Resumed(id) => panel.paused.retain(|paused| paused.call.id != id),
+            ProxyEvent::Stopped => {
+                panel.running = None;
+                panel.paused.clear();
+            }
             ProxyEvent::Failed(reason) => {
                 panel.running = None;
                 panel.problem = Some(reason);
             }
         }
     }
-    panel.refresh();
+    state.capture.refresh();
     let detail = if detail_changed {
         show_detail(state)
     } else {

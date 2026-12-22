@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::baseline::StoredBaseline;
+use crate::capture::ProxyRule;
 use crate::domain::api_spec::ApiSpec;
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::AppEnvironment;
@@ -35,6 +36,7 @@ pub struct Workspace {
     pub flows: Vec<crate::flow::Flow>,
     pub baselines: Vec<StoredBaseline>,
     pub mocks: Vec<Mock>,
+    pub proxy_rules: Vec<ProxyRule>,
 }
 
 /// One write to a workspace.
@@ -109,6 +111,8 @@ pub enum Change {
     DeleteMock {
         id: String,
     },
+    /// Replaces the capture proxy's rules, in their order.
+    SetProxyRules(Vec<ProxyRule>),
     PutApiSpec(ApiSpec),
     DeleteApiSpec {
         id: String,

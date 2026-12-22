@@ -3,8 +3,10 @@
 
 mod open;
 mod proxy;
+mod rules;
 
 pub(super) use proxy::authority_changed;
+pub(super) use rules::apply as apply_rules;
 
 use std::sync::Arc;
 
@@ -131,6 +133,8 @@ pub(super) fn handle(state: &mut AppState, msg: CaptureMsg) -> Task<Message> {
             }
         }
         CaptureMsg::Cleared => panel.clear(),
+        CaptureMsg::Rules(msg) => return rules::handle(state, msg),
+        CaptureMsg::Paused(msg) => rules::handle_paused(state, msg),
     }
     Task::none()
 }

@@ -70,3 +70,7 @@ Some programs accept only certificates they know (pinning), and some ignore the 
 ## Replacing the certificate
 
 **Replace certificate** in the same place creates a new key and forgets the old one. Remove the old certificate from every program and system you added it to; the page shows its fingerprint. Then export and trust the new one.
+
+## Changing calls
+
+**Rules** in the Capture view apply to decrypted hosts as well. Give a rule that sets a credential, such as `Authorization`, the hosts it is for: without them it is added to every call that passes through.

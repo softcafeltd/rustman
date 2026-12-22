@@ -178,7 +178,7 @@ fn toggle_matcher(mock: &mut Mock, request_id: String, kind: MatcherKind, name: 
     }
 }
 
-fn engine_of(state: &AppState, collection_id: &str) -> Option<MockEngine> {
+pub(super) fn engine_of(state: &AppState, collection_id: &str) -> Option<MockEngine> {
     let collection = state.collections.iter().find(|c| c.id == collection_id)?;
     let tree = crate::app::tree::collection_from_state(state, collection);
     let options = mock_of(state, collection_id)
@@ -301,6 +301,7 @@ pub(super) fn follow_collections(state: &mut AppState) {
     if !state.mock_panel.take_collections_changed() {
         return;
     }
+    super::capture::apply_rules(state);
     let exists = |id: &str| state.collections.iter().any(|c| c.id == id);
     state.mocks.retain(|mock| exists(&mock.collection_id));
     state.mock_panel.errors.retain(|id, _| exists(id));

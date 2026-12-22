@@ -1,10 +1,12 @@
 //! The capture proxy as the app shows it.
 
+pub mod rules;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rustman_core::capture::{
-    Capture, CaptureBuffer, CaptureSearch, CapturedBody, HostFilter, ProxyCa,
+    Capture, CaptureBuffer, CaptureSearch, CapturedBody, HostFilter, ProxyCa, ProxyRule,
 };
 use rustman_core::domain::response::SentHeader;
 use rustman_core::secrets::is_credential_header;
@@ -12,6 +14,8 @@ use rustman_core::text::{human_size, pretty_json};
 use rustman_serve::{CertificateAuthority, Interception, ProxyServer};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
+
+use rules::{PausedForm, RuleForm};
 
 const DEFAULT_PORT: &str = "8899";
 const BODY_SHOWN: usize = 32 * 1024;
@@ -281,6 +285,12 @@ pub struct CapturePanel {
     pub is_open: bool,
     pub settings: CaptureSettings,
     pub hosts_open: bool,
+    pub rules: Vec<ProxyRule>,
+    pub rules_open: bool,
+    /// The rule being added or changed.
+    pub rule_form: Option<RuleForm>,
+    /// The calls that wait at a breakpoint; the first one is shown.
+    pub paused: Vec<PausedForm>,
     pub running: Option<RunningProxy>,
     /// What signs for decrypted hosts, once it was needed.
     pub authority: Option<Arc<CertificateAuthority>>,
@@ -307,9 +317,10 @@ pub struct CapturePanel {
 }
 
 impl CapturePanel {
-    pub fn new(ca: Option<CaInfo>) -> Self {
+    pub fn new(ca: Option<CaInfo>, rules: Vec<ProxyRule>) -> Self {
         Self {
             ca,
+            rules,
             ..Self::default()
         }
     }

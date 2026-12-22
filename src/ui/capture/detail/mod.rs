@@ -4,7 +4,7 @@ use rustman_core::capture::Capture;
 use rustman_core::text::human_size;
 
 use crate::app::AppState;
-use crate::message::{CaptureMsg, Message};
+use crate::message::{CaptureMsg, Message, RulesMsg};
 use crate::state::capture::{CaptureMenu, CaptureUse, ReadableCapture, Side};
 use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::icon_button::{IconSize, icon_button};
@@ -71,6 +71,12 @@ fn summary<'a>(t: &'static Tokens, capture: &'a Capture) -> Element<'a, Message>
     ]
     .push(
         capture
+            .note
+            .as_ref()
+            .map(|note| line_of(note.clone(), t.status.warning)),
+    )
+    .push(
+        capture
             .error
             .as_ref()
             .map(|error| line_of(error.clone(), t.status.error)),
@@ -110,6 +116,8 @@ fn actions<'a>(
             action("Replay", Variant::Ghost, CaptureUse::Replay),
             action("Save to collection", Variant::Ghost, CaptureUse::Collection),
             menu::popover(example, targets, Align::Start, send(CaptureMsg::MenuClosed)),
+            button(t, "Add rule", Variant::Ghost, Size::Compact)
+                .on_press(send(CaptureMsg::Rules(RulesMsg::AddedFor(id)))),
         ]
         .spacing(SPACE_XS)
         .wrap(),

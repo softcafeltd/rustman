@@ -373,3 +373,40 @@ fn the_capture_authority_s_key_is_only_stored_sealed() {
     rustman_store::save_proxy_ca(&conn, &next).unwrap();
     assert_eq!(rustman_store::load_proxy_ca(&conn).unwrap(), Some(next));
 }
+
+#[test]
+fn a_token_in_a_proxy_rule_is_sealed_at_rest() {
+    use rustman_core::capture::{CallMatch, MessageSide, ProxyRule, RuleAction};
+    use rustman_core::store::{Change, WorkspaceStore as _};
+    let dir = TempDir::new("vault-proxy-rules");
+    let rules = vec![ProxyRule {
+        id: "r".into(),
+        enabled: true,
+        calls: CallMatch::default(),
+        action: RuleAction::SetHeader {
+            side: MessageSide::Request,
+            name: "Authorization".into(),
+            value: "Bearer rule-token".into(),
+        },
+    }];
+    let stored = |conn: &Connection| -> String {
+        conn.query_row("SELECT rule_json FROM proxy_rules", [], |r| r.get(0))
+            .unwrap()
+    };
+    let mut store = rustman_store::SqliteStore::open(dir.path()).unwrap();
+    store
+        .apply(&[Change::SetProxyRules(rules.clone())])
+        .unwrap();
+    assert!(stored(store.connection()).contains("rule-token"));
+
+    let keys = MemoryKeyStore::default();
+    vault::unlock(store.connection(), dir.path(), &keys, true).unwrap();
+    assert!(
+        !stored(store.connection()).contains("rule-token"),
+        "the first unlock seals it"
+    );
+    assert_eq!(store.load_workspace().unwrap().proxy_rules, rules);
+    store.apply(&[Change::SetProxyRules(rules)]).unwrap();
+    assert!(!stored(store.connection()).contains("rule-token"));
+    assert!(vault::sealed_count(store.connection()).unwrap() >= 1);
+}

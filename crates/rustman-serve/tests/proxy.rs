@@ -15,9 +15,15 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{
     ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, StreamOwned,
 };
-use rustman_core::capture::{Capture, HostFilter, MAX_RESPONSE_BODY};
+use rustman_core::capture::{
+    CallMatch, Capture, HostFilter, MAX_RESPONSE_BODY, MessageSide, PausedMessage, ProxyRule,
+    RuleAction, Verdict,
+};
+use rustman_core::mock::{MockEngine, MockOptions};
 use rustman_http::{ClientOptions, try_build_forwarding_client};
-use rustman_serve::{CertificateAuthority, Interception, ProxyEvent, ProxyServer, generate_ca};
+use rustman_serve::{
+    CertificateAuthority, Interception, ProxyEvent, ProxyServer, Rewrites, generate_ca,
+};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -475,4 +481,266 @@ fn a_client_that_speaks_http_2_is_captured_too() {
     let capture = proxy.finished();
     assert_eq!(capture.url, format!("https://localhost:{port}/items?b=2"));
     assert_eq!(capture.request_body.bytes, b"ping");
+}
+
+fn rule(path: &str, action: RuleAction) -> ProxyRule {
+    ProxyRule {
+        id: path.to_owned(),
+        enabled: true,
+        calls: CallMatch {
+            path: path.to_owned(),
+            ..CallMatch::default()
+        },
+        action,
+    }
+}
+
+fn header(side: MessageSide, name: &str, value: Option<&str>) -> RuleAction {
+    let name = name.to_owned();
+    match value {
+        Some(value) => RuleAction::SetHeader {
+            side,
+            name,
+            value: value.to_owned(),
+        },
+        None => RuleAction::RemoveHeader { side, name },
+    }
+}
+
+impl Proxy {
+    fn with_rules(rules: Vec<ProxyRule>) -> Self {
+        let proxy = Self::start(HostFilter::default());
+        proxy.server.set_rewrites(Rewrites {
+            rules,
+            ..Rewrites::default()
+        });
+        proxy
+    }
+
+    /// Sends `raw`, decides at each breakpoint, and returns the answer.
+    fn send_deciding(
+        &mut self,
+        raw: &str,
+        mut decide: impl FnMut(PausedMessage) -> Verdict,
+    ) -> (String, Capture) {
+        let mut stream = self.connect();
+        stream.write_all(raw.as_bytes()).unwrap();
+        let reading = thread::spawn(move || {
+            let mut answer = Vec::new();
+            stream.read_to_end(&mut answer).unwrap();
+            String::from_utf8_lossy(&answer).into_owned()
+        });
+        let capture = loop {
+            match self.event() {
+                Some(ProxyEvent::Paused(call)) => {
+                    self.server.resume(call.id, decide(call.message));
+                }
+                Some(ProxyEvent::Captured(capture)) if capture.finished => break *capture,
+                Some(ProxyEvent::Captured(_) | ProxyEvent::Resumed(_)) => {}
+                other => panic!("no capture came: {other:?}"),
+            }
+        };
+        (reading.join().unwrap(), capture)
+    }
+}
+
+const ANSWER: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nServer: x\r\nConnection: close\r\n\r\nreal";
+
+fn get(url: &str) -> String {
+    format!(
+        "GET {url} HTTP/1.1\r\nHost: a.test\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+    )
+}
+
+#[test]
+fn a_call_is_sent_to_another_server_with_its_headers_changed_and_delayed() {
+    let (port, server) = server(ANSWER.to_vec());
+    let mut proxy = Proxy::with_rules(vec![
+        rule(
+            "/v1/*",
+            RuleAction::MapRemote {
+                to: format!("http://127.0.0.1:{port}/v2/*"),
+            },
+        ),
+        rule("", header(MessageSide::Request, "X-Added", Some("yes"))),
+        rule("", header(MessageSide::Request, "accept-encoding", None)),
+        rule("", header(MessageSide::Response, "Server", None)),
+        rule("", header(MessageSide::Response, "X-Seen", Some("1"))),
+        rule("", RuleAction::Delay { ms: 150 }),
+        rule("/other", RuleAction::Delay { ms: 60_000 }),
+    ]);
+    let answer = proxy.send(&get("http://nowhere.invalid/v1/items?x=1"));
+    assert!(
+        answer.ends_with("real") && answer.contains("x-seen: 1"),
+        "{answer}"
+    );
+    assert!(!answer.contains("server: x"), "{answer}");
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with("get /v2/items?x=1 "), "{request}");
+    assert!(
+        request.contains(&format!("host: 127.0.0.1:{port}")),
+        "{request}"
+    );
+    assert!(request.contains("x-added: yes") && !request.contains("gzip"));
+
+    let capture = proxy.finished();
+    assert_eq!(capture.url, "http://nowhere.invalid/v1/items?x=1");
+    assert!(capture.timings.total_ms >= 150);
+    assert!(capture.note.unwrap().contains("/v2/items?x=1"));
+}
+
+#[test]
+fn a_call_is_answered_from_a_file() {
+    let folder = std::env::temp_dir().join(format!("rustman-map-local-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("answer.json");
+    std::fs::write(&path, "{\"a\":1}").unwrap();
+    let from = |path: &std::path::Path| {
+        vec![rule(
+            "",
+            RuleAction::MapFile {
+                path: path.display().to_string(),
+                status: 418,
+            },
+        )]
+    };
+    let mut proxy = Proxy::with_rules(from(&path));
+    let answer = proxy.send(&get("http://nowhere.invalid/items"));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 418 "), "{answer}");
+    assert!(answer.contains("content-type: application/json"));
+    assert!(answer.ends_with("{\"a\":1}"));
+    let capture = proxy.finished();
+    assert_eq!(capture.status, Some(418));
+    assert_eq!(capture.response_body.bytes, b"{\"a\":1}");
+
+    let answer = proxy.send(&get("http://nowhere.invalid/items"));
+    assert!(
+        answer.starts_with("HTTP/1.1 502 "),
+        "the file is gone: {answer}"
+    );
+    assert!(proxy.finished().error.unwrap().contains("answer.json"));
+}
+
+#[test]
+fn a_call_is_answered_by_a_collection_s_mock() {
+    let mut request =
+        rustman_core::domain::collection::SavedRequest::new_in("c".into(), "items".into());
+    request.url = "{{base_url}}/items/:id".into();
+    request.examples = vec![rustman_core::example::SavedExample {
+        id: "e".into(),
+        name: "ok".into(),
+        status: 203,
+        status_text: String::new(),
+        headers: Vec::new(),
+        body: "from the mock".into(),
+        saved_at: 0,
+        mock: rustman_core::example::ExampleMock::default(),
+    }];
+    let engine = MockEngine::new(&[request], MockOptions::default());
+    let mut proxy = Proxy::with_rules(Vec::new());
+    let answer_by = |collection_id: &str| Rewrites {
+        rules: vec![rule(
+            "",
+            RuleAction::MapMock {
+                collection_id: collection_id.into(),
+            },
+        )],
+        mocks: [("c".to_owned(), Arc::new(engine.clone()))].into(),
+    };
+    proxy.server.set_rewrites(answer_by("c"));
+    let answer = proxy.send(&get("http://nowhere.invalid/items/7"));
+    assert!(answer.starts_with("HTTP/1.1 203 "), "{answer}");
+    assert!(answer.ends_with("from the mock"));
+    assert_eq!(proxy.finished().status, Some(203));
+    proxy.server.set_rewrites(answer_by("gone"));
+    let answer = proxy.send(&get("http://nowhere.invalid/items/7"));
+    assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+}
+
+fn breakpoint(request: bool, response: bool) -> Vec<ProxyRule> {
+    vec![rule("", RuleAction::Breakpoint { request, response })]
+}
+
+#[test]
+fn a_request_and_its_answer_are_edited_at_breakpoints() {
+    let (port, server) = server(ANSWER.to_vec());
+    let mut proxy = Proxy::with_rules(breakpoint(true, true));
+    let raw = "POST http://nowhere.invalid/items HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nConnection: close\r\n\r\nold";
+    let (answer, capture) = proxy.send_deciding(raw, |mut message| {
+        if message.status.is_some() {
+            assert_eq!((message.status, &*message.body), (Some(200), &b"real"[..]));
+            message.status = Some(500);
+            message.headers.push(("X-Edited".into(), "1".into()));
+        } else {
+            assert_eq!((&*message.method, &*message.body), ("POST", &b"old"[..]));
+            message.method = "PUT".into();
+            message.url = format!("http://127.0.0.1:{port}/edited");
+        }
+        message.body = b"longer than before".to_vec();
+        Verdict::ContinueWith(Box::new(message))
+    });
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(request.starts_with("put /edited "), "{request}");
+    assert!(
+        request.contains("content-length: 18") && request.contains("accept-encoding: identity")
+    );
+    assert!(request.ends_with("longer than before"));
+    assert!(answer.starts_with("HTTP/1.1 500 "), "{answer}");
+    assert!(answer.contains("content-length: 18") && answer.contains("x-edited: 1"));
+    assert!(answer.ends_with("longer than before"));
+
+    assert_eq!(
+        (&*capture.method, &*capture.request_body.bytes),
+        ("POST", &b"old"[..])
+    );
+    assert_eq!(capture.status, Some(500));
+    assert_eq!(capture.response_body.bytes, b"longer than before");
+    assert!(capture.note.unwrap().contains("response edited"));
+}
+
+#[test]
+fn a_paused_call_goes_on_unchanged_or_is_aborted() {
+    let (port, server) = server(ANSWER.to_vec());
+    let mut proxy = Proxy::with_rules(breakpoint(true, true));
+    let url = format!("http://127.0.0.1:{port}/x");
+    let (answer, capture) = proxy.send_deciding(&get(&url), |_| Verdict::Continue);
+    assert!(
+        answer.ends_with("real") && answer.contains("server: x"),
+        "{answer}"
+    );
+    assert!(server.join().unwrap().starts_with("GET /x "));
+    assert_eq!((capture.status, capture.note), (Some(200), None));
+
+    let (answer, capture) = proxy.send_deciding(&get(&url), |_| Verdict::Abort);
+    assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+    assert!(capture.error.unwrap().contains("Aborted"));
+}
+
+#[test]
+fn a_rule_changes_a_decrypted_call() {
+    let (port, server) = tls_server();
+    let mut proxy = Proxy::start_with(HostFilter::default(), &trusting_the_test_server());
+    proxy.server.set_rewrites(Rewrites {
+        rules: vec![rule(
+            "/private",
+            header(
+                MessageSide::Request,
+                "Authorization",
+                Some("Bearer swapped"),
+            ),
+        )],
+        ..Rewrites::default()
+    });
+    let ca = proxy.intercept("localhost");
+    let mut tls = proxy.connect_tls(port, &ca);
+    tls.write_all(b"GET /private HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer own\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = Vec::new();
+    let _ = tls.read_to_end(&mut answer);
+    assert!(answer.ends_with(b"secret"));
+    let request = server.join().unwrap();
+    assert!(request.contains("Bearer swapped") && !request.contains("Bearer own"));
+    assert!(proxy.finished().note.unwrap().contains("Authorization"));
 }

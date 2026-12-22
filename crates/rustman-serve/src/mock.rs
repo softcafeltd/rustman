@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Instant;
 
@@ -5,6 +6,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Body;
 use hyper::header::{HeaderName, HeaderValue};
+use hyper::http::request::Parts;
 use hyper::{Request, Response, StatusCode};
 use rustman_core::mock::{Incoming, MockEngine, MockResponse};
 use rustman_core::url::parse_query;
@@ -94,30 +96,7 @@ async fn answer(
         .path_and_query()
         .map_or_else(|| head.uri.path().to_owned(), ToString::to_string);
     let (response, matched) = match read_body(body).await {
-        Ok(body) => {
-            let call = Incoming {
-                method: method.clone(),
-                path: head.uri.path().to_owned(),
-                query: parse_query(head.uri.query().unwrap_or_default()),
-                headers: head
-                    .headers
-                    .iter()
-                    .map(|(name, value)| {
-                        (
-                            name.as_str().to_owned(),
-                            String::from_utf8_lossy(value.as_bytes()).into_owned(),
-                        )
-                    })
-                    .collect(),
-                body,
-            };
-            let (random, _) = uuid::Uuid::new_v4().as_u64_pair();
-            let outcome = engine.answer(&call, random);
-            if !outcome.delay.is_zero() {
-                tokio::time::sleep(outcome.delay).await;
-            }
-            (into_response(outcome.response), outcome.matched)
-        }
+        Ok(body) => reply(engine, &head, body.into()).await,
         Err(status) => {
             let mut response = Response::new(Full::default());
             *response.status_mut() = status;
@@ -134,14 +113,49 @@ async fn answer(
     response
 }
 
+/// The answer of `engine` to a call, after the delay it asks for, and the
+/// request and example that gave it.
+pub(crate) async fn reply(
+    engine: &MockEngine,
+    head: &Parts,
+    body: Vec<u8>,
+) -> (Response<Full<Bytes>>, Option<(String, Option<String>)>) {
+    let call = Incoming {
+        method: head.method.to_string(),
+        path: head.uri.path().to_owned(),
+        query: parse_query(head.uri.query().unwrap_or_default()),
+        headers: head
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
+            .collect(),
+        body,
+    };
+    let (random, _) = uuid::Uuid::new_v4().as_u64_pair();
+    let outcome = engine.answer(&call, random);
+    if !outcome.delay.is_zero() {
+        tokio::time::sleep(outcome.delay).await;
+    }
+    (into_response(outcome.response), outcome.matched)
+}
+
 /// The whole body, or the status that refuses it. One announced as too long
 /// is refused before it is sent.
-async fn read_body(body: hyper::body::Incoming) -> Result<Vec<u8>, StatusCode> {
+pub(crate) async fn read_body<B>(body: B) -> Result<Bytes, StatusCode>
+where
+    B: Body<Data = Bytes>,
+    B::Error: Into<Box<dyn Error + Send + Sync>>,
+{
     if body.size_hint().lower() > MAX_BODY as u64 {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
     match Limited::new(body, MAX_BODY).collect().await {
-        Ok(body) => Ok(body.to_bytes().to_vec()),
+        Ok(body) => Ok(body.to_bytes()),
         Err(error) if error.is::<http_body_util::LengthLimitError>() => {
             Err(StatusCode::PAYLOAD_TOO_LARGE)
         }

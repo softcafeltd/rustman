@@ -29,6 +29,7 @@ const MIGRATIONS: &[Migration] = &[
     environment_allowed_hosts,
     mocks,
     proxy_ca,
+    proxy_rules,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -222,6 +223,17 @@ fn proxy_ca(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              cert_pem TEXT NOT NULL,
              key_sealed TEXT NOT NULL,
              created_at INTEGER NOT NULL
+         );",
+    )
+}
+
+fn proxy_rules(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS proxy_rules (
+             id TEXT PRIMARY KEY,
+             position INTEGER NOT NULL,
+             enabled INTEGER NOT NULL,
+             rule_json TEXT NOT NULL
          );",
     )
 }

@@ -3,7 +3,7 @@ use iced::{Alignment, Element, Length, Padding};
 use rustman_core::capture::CaptureKind;
 
 use crate::app::AppState;
-use crate::message::{CaptureMsg, Message};
+use crate::message::{CaptureMsg, Message, RulesMsg};
 use crate::state::capture::{CaptureField, CaptureMenu, Shell};
 use crate::ui::components::button::{Size, Variant, button, button_with_icon};
 use crate::ui::components::icon_button::{IconSize, icon_button};
@@ -65,6 +65,13 @@ fn controls<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
     };
     let hosts =
         button(t, "Hosts", Variant::Ghost, Size::Compact).on_press(send(CaptureMsg::HostsToggled));
+    let enabled = panel.rules.iter().filter(|rule| rule.enabled).count();
+    let rules_label = match enabled {
+        0 => "Rules".to_owned(),
+        count => format!("Rules ({count})"),
+    };
+    let rules = button(t, rules_label, Variant::Ghost, Size::Compact)
+        .on_press(send(CaptureMsg::Rules(RulesMsg::Toggled)));
     let has_captures = !panel.buffer.is_empty();
     let export_label = match panel.selected.len() {
         0 => "Export as HAR".to_owned(),
@@ -86,6 +93,7 @@ fn controls<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
             Space::new().width(Length::Fill),
             proxy_settings(state, t),
             tooltip::tooltip(t, hosts, "Which hosts are recorded and decrypted", None),
+            tooltip::tooltip(t, rules, "What the proxy changes in calls", None),
             export,
             clear,
             tooltip::tooltip(t, close, "Back to the request", Some("Esc".to_owned())),

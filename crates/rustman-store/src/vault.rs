@@ -17,7 +17,7 @@ use rustman_core::domain::variable::Variable;
 use rustman_core::secrets::{auth_credentials, request_credentials, variable_credentials};
 
 use crate::error::{DbError, atomically};
-use crate::{collections, environments, globals, groups, requests};
+use crate::{collections, environments, globals, groups, proxy_rules, requests};
 
 pub const SEALED_PREFIX: &str = "enc:v1:";
 
@@ -525,6 +525,7 @@ fn seal_database(conn: &Connection, key: &VaultKey) -> Result<(), DbError> {
             environments::save(conn, &environment)?;
         }
         globals::save(conn, &globals::load(conn)?)?;
+        proxy_rules::replace(conn, &proxy_rules::all(conn)?)?;
         conn.execute(
             "INSERT OR REPLACE INTO vault_meta (key, value) VALUES ('key_check', ?1), ('sealed_at', ?2)",
             params![
@@ -579,6 +580,7 @@ pub fn sealed_count(conn: &Connection) -> Result<u64, String> {
         ("groups", "auth_json"),
         ("environments", "variables"),
         ("globals", "variables_json"),
+        ("proxy_rules", "rule_json"),
         ("session", "data"),
     ]
     .iter()

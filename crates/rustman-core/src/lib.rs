@@ -22,6 +22,7 @@ pub mod jwt;
 pub mod leaks;
 pub mod load;
 pub mod matrix;
+pub mod mime;
 pub mod mock;
 pub mod past_run;
 pub mod retry;

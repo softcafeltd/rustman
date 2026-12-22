@@ -21,6 +21,7 @@ mod history;
 mod load_runs;
 mod mocks;
 mod proxy_ca;
+mod proxy_rules;
 mod requests;
 mod rows;
 mod runs;

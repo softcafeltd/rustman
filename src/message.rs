@@ -297,6 +297,42 @@ pub enum CaptureMsg {
     ProxySettingsCopied(crate::state::capture::Shell),
     ExportAsked,
     Cleared,
+    Rules(RulesMsg),
+    Paused(PausedMsg),
+}
+
+/// What the capture proxy changes in calls.
+#[derive(Debug, Clone)]
+pub enum RulesMsg {
+    Toggled,
+    Added,
+    /// Starts a rule for calls like a capture.
+    AddedFor(u64),
+    Edited(String),
+    FormClosed,
+    Saved,
+    KindSelected(crate::state::capture::rules::ActionKind),
+    FieldEdited(crate::state::capture::rules::RuleField, String),
+    FilePicked,
+    FileChosen(String),
+    MockSelected(String),
+    SideSelected(rustman_core::capture::MessageSide),
+    PauseToggled(rustman_core::capture::MessageSide),
+    EnabledToggled(String),
+    MovedUp(String),
+    Deleted(String),
+}
+
+/// The call that waits at a breakpoint.
+#[derive(Debug, Clone)]
+pub enum PausedMsg {
+    MethodEdited(String),
+    UrlEdited(String),
+    StatusEdited(String),
+    HeadersEdited(iced::widget::text_editor::Action),
+    BodyEdited(iced::widget::text_editor::Action),
+    Continued,
+    Aborted,
 }
 
 /// The Mocks panel. Ids are collection ids unless named otherwise.
