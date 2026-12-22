@@ -126,7 +126,7 @@ pub struct AppState {
     pub protection: crate::state::protection::Protection,
     pub history_keeps_secrets: bool,
     pub pending_export: Option<crate::state::export::PendingExport>,
-    pub history_export: Option<crate::state::export::HistoryExport>,
+    pub har_export: Option<crate::state::export::HarExport>,
     /// What an imported HAR file leaves out.
     pub har_options: rustman_formats::har::HarOptions,
     pub var_card: Option<crate::state::var_card::VarCard>,
@@ -249,7 +249,7 @@ impl AppState {
         self.palette_open
             || self.protection.pending.is_some()
             || self.pending_export.is_some()
-            || self.history_export.is_some()
+            || self.har_export.is_some()
             || !self.close_confirm_tabs.is_empty()
             || self.git_restore_confirm.is_some()
             || self.export_dialog_collection.is_some()

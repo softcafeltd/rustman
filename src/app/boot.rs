@@ -205,6 +205,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         if !restored.is_empty() {
             let active = sess.active_tab.min(restored.len() - 1);
             tabs = Some(TabManager {
+                times_shown: 0,
                 tabs: restored,
                 active,
             });
@@ -266,7 +267,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         protection: Default::default(),
         history_keeps_secrets: false,
         pending_export: None,
-        history_export: None,
+        har_export: None,
         har_options: Default::default(),
         var_card: None,
         export_dialog_collection: None,
@@ -311,10 +312,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         network: crate::state::network::NetworkSettings::default(),
         network_draft: crate::state::network::NetworkSettings::default(),
         network_error: None,
-        capture: crate::state::capture::CapturePanel {
-            ca: proxy_ca,
-            ..Default::default()
-        },
+        capture: crate::state::capture::CapturePanel::new(proxy_ca),
         vault: crate::state::vault::VaultPanel::new(keys, vault_status, require_vault, sealed),
         session_dirty: newly_sealed,
         session_changed_at: std::time::Instant::now(),

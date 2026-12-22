@@ -1439,6 +1439,8 @@ pub fn make_code_editor(content: &str, syntax: &str) -> CodeEditor {
 pub struct TabManager {
     pub tabs: Vec<RequestTabState>,
     pub active: usize,
+    /// Counts the times a tab was asked for, the active one included.
+    pub times_shown: u64,
 }
 
 impl Default for TabManager {
@@ -1446,6 +1448,7 @@ impl Default for TabManager {
         Self {
             tabs: vec![RequestTabState::new()],
             active: 0,
+            times_shown: 0,
         }
     }
 }
@@ -1512,6 +1515,7 @@ impl TabManager {
     pub fn switch_to(&mut self, idx: usize) {
         if idx < self.tabs.len() {
             self.active = idx;
+            self.times_shown += 1;
             // Belt-and-suspenders redraw: this tab's editors may not have
             // been drawn since a viewport change (window resize, panel
             // split drag) while it wasn't visible, so force a clean render
@@ -1528,6 +1532,7 @@ impl TabManager {
     }
 
     pub fn open_request(&mut self, req: &SavedRequest) {
+        self.times_shown += 1;
         let req_id = &req.id;
         if let Some(idx) = self
             .tabs

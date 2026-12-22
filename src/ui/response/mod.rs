@@ -14,7 +14,7 @@ pub mod cookies;
 pub mod diff;
 pub mod header;
 pub mod headers;
-pub mod sent;
+pub(in crate::ui) mod sent;
 pub mod states;
 pub mod tabs;
 pub mod tests;

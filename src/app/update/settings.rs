@@ -107,6 +107,7 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         SettingsMsg::ProxyCaReplaceAsked => return super::capture_ca::replace(state),
         SettingsMsg::ProxyCaReplaced(result) => {
             super::capture_ca::finish_replacing(state, result);
+            return super::capture::authority_changed(state);
         }
     }
     Task::none()

@@ -97,8 +97,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::cookies_dialog(state)
     } else if state.curl_modal_open {
         dialogs::curl_modal(state)
-    } else if state.history_export.is_some() {
-        dialogs::history_export_dialog(state)
+    } else if state.har_export.is_some() {
+        dialogs::har_export_dialog(state)
     } else if state.import_dialog_open {
         dialogs::import_dialog(state)
     } else if state.runner.is_some() {
@@ -192,6 +192,17 @@ fn icon_rail(state: &AppState) -> Element<'_, Message> {
             label,
         ));
     }
+    let capture_label = if state.capture.running.is_some() {
+        "Capture (running)"
+    } else {
+        "Capture"
+    };
+    top_col = top_col.push(icon_btn(
+        icons::network(),
+        Message::Capture(crate::message::CaptureMsg::Toggled),
+        state.capture.is_open,
+        capture_label,
+    ));
 
     let settings_active = state.settings_page.is_some();
     let collapsed = state.sidebar.collapsed;
@@ -304,6 +315,9 @@ fn icon_btn(
 }
 
 fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
+    if state.capture.is_open {
+        return capture_area(state, t);
+    }
     let active_tab = state.tabs.active_tab();
     let active_env = state.environments.iter().find(|e| e.is_active);
     let preview_env = state.effective_env();
@@ -360,6 +374,46 @@ fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+/// The capture view in place of the open request. Shortcuts that act on the
+/// request do nothing here.
+fn capture_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
+    let ignored = || Message::App(crate::message::AppMsg::Noop);
+    let is_enabled = !state.modal_open();
+    let guarded = crate::ui::widgets::key_guard::key_guard(
+        column![
+            tab_bar::multi_tab_bar(state, !custom_frame(state), t),
+            crate::ui::capture::view(state)
+        ]
+        .height(Length::Fill),
+        false,
+        ignored(),
+        ignored(),
+        ignored(),
+    )
+    .enabled(is_enabled)
+    .shortcuts(is_enabled.then_some(capture_shortcuts as _));
+    container(guarded)
+        .style(canvas_style)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn capture_shortcuts(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use crate::message::{AppMsg, CaptureMsg};
+    use iced::keyboard::{Key, key::Named};
+    if *key == Key::Named(Named::Escape) {
+        return Some(Message::Capture(CaptureMsg::Closed));
+    }
+    match app_shortcuts(key, modifiers)? {
+        Message::Request(_) | Message::App(AppMsg::FocusUrlBar) => None,
+        other => Some(other),
+    }
 }
 
 /// Shortcuts every API client has that the global key listener lacks:

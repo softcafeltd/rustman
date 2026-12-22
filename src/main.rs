@@ -13,6 +13,8 @@ mod ui;
 mod golden_tests;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod test_window;
 
 fn main() -> iced::Result {
     prefer_integrated_gpu_on_linux();

@@ -249,14 +249,15 @@ pub fn git_repos() -> Vec<GitRepo> {
     ]
 }
 
-pub fn complete(state: &mut crate::app::AppState, task: iced::Task<crate::message::Message>) {
+/// The messages `task` ends with, in order.
+pub fn outputs(task: iced::Task<crate::message::Message>) -> Vec<crate::message::Message> {
     use futures_util::StreamExt;
     use iced_runtime::Action;
 
     let Some(stream) = iced_runtime::task::into_stream(task) else {
-        return;
+        return Vec::new();
     };
-    let messages: Vec<crate::message::Message> = tokio::runtime::Builder::new_current_thread()
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
@@ -269,8 +270,12 @@ pub fn complete(state: &mut crate::app::AppState, task: iced::Task<crate::messag
                     }
                 })
                 .collect(),
-        );
-    for message in messages {
+        )
+}
+
+/// Runs `task` and everything its messages lead to.
+pub fn complete(state: &mut crate::app::AppState, task: iced::Task<crate::message::Message>) {
+    for message in outputs(task) {
         let follow_up = crate::app::update::update(state, message);
         complete(state, follow_up);
     }

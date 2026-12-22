@@ -1,7 +1,8 @@
 use iced::widget::Text;
 
 use crate::message::{
-    AppMsg, ImportMsg, LayoutMsg, Message, RequestMsg, SettingsMsg, SidebarMsg, SidebarPanel,
+    AppMsg, CaptureMsg, ImportMsg, LayoutMsg, Message, RequestMsg, SettingsMsg, SidebarMsg,
+    SidebarPanel,
 };
 use crate::ui::components::tooltip::shortcut;
 use crate::ui::icons;
@@ -45,7 +46,7 @@ const fn suggested(command: Command) -> Command {
     }
 }
 
-pub static COMMANDS: [Command; 33] = [
+pub static COMMANDS: [Command; 34] = [
     suggested(command("New Tab", Some("T"), icons::plus, || {
         Message::Request(RequestMsg::NewTab)
     })),
@@ -135,6 +136,9 @@ pub static COMMANDS: [Command; 33] = [
     }),
     command("Show Mocks", None, icons::server, || {
         Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Mocks))
+    }),
+    command("Show Capture", None, icons::network, || {
+        Message::Capture(CaptureMsg::Toggled)
     }),
     command("Show Source Control", None, icons::git_branch, || {
         Message::Sidebar(SidebarMsg::PanelSelected(SidebarPanel::Git))

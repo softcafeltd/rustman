@@ -7,7 +7,7 @@ use futures_util::TryStreamExt;
 use reqwest::header::{CONTENT_ENCODING, HeaderMap};
 use rustman_core::domain::headers::Headers;
 use rustman_core::run::{BodySize, Response};
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncBufRead, AsyncRead, AsyncReadExt};
 use tokio_util::io::StreamReader;
 
 use crate::error::SendError;
@@ -32,7 +32,11 @@ impl Encoding {
     /// The encoding `Content-Encoding` names, when it is a single one Rustman
     /// decodes. Anything else is kept as received.
     fn of(headers: &HeaderMap) -> Option<Self> {
-        match headers.get(CONTENT_ENCODING)?.as_bytes() {
+        Self::named(headers.get(CONTENT_ENCODING)?.as_bytes())
+    }
+
+    fn named(name: &[u8]) -> Option<Self> {
+        match name {
             b"gzip" => Some(Self::Gzip),
             b"deflate" => Some(Self::Deflate),
             b"br" => Some(Self::Brotli),
@@ -107,22 +111,14 @@ async fn read_decoded(
             })
             .map_err(io::Error::other),
     );
-    let decoded = match encoding {
-        Encoding::Gzip => drain(GzipDecoder::new(input), limit).await,
-        Encoding::Deflate => drain(ZlibDecoder::new(input), limit).await,
-        Encoding::Brotli => drain(BrotliDecoder::new(input), limit).await,
-        Encoding::Zstd => {
-            let mut decoder = ZstdDecoder::new(input);
-            decoder.multiple_members(true);
-            drain(decoder, limit).await
-        }
-    };
+    let mut body = Vec::new();
+    let decoded = decode(encoding, input, limit, &mut body).await;
     let wire = wire.into_inner();
-    let body = match decoded {
-        Ok(body) => body,
+    match decoded {
+        Ok(()) => {}
         // A HEAD or 304 response is labelled with the encoding but has no
         // body to decode.
-        Err(_) if wire == 0 => Vec::new(),
+        Err(_) if wire == 0 => body.clear(),
         Err(e) => {
             return Err(match e.downcast::<reqwest::Error>() {
                 Ok(e) => SendError::ReadBody(e),
@@ -137,17 +133,46 @@ async fn read_decoded(
     Ok((body, size))
 }
 
-/// Everything `reader` yields, stopping once past `limit` bytes.
-async fn drain(reader: impl AsyncRead, limit: usize) -> io::Result<Vec<u8>> {
-    let mut reader = pin!(reader);
+async fn decode(
+    encoding: Encoding,
+    input: impl AsyncBufRead,
+    limit: usize,
+    body: &mut Vec<u8>,
+) -> io::Result<()> {
+    match encoding {
+        Encoding::Gzip => drain(GzipDecoder::new(input), limit, body).await,
+        Encoding::Deflate => drain(ZlibDecoder::new(input), limit, body).await,
+        Encoding::Brotli => drain(BrotliDecoder::new(input), limit, body).await,
+        Encoding::Zstd => {
+            let mut decoder = ZstdDecoder::new(input);
+            decoder.multiple_members(true);
+            drain(decoder, limit, body).await
+        }
+    }
+}
+
+/// `bytes` without the content encoding `encoding`, at most `limit` of them.
+/// Of bytes that were cut off, what they still hold; `None` when nothing can
+/// be read or the encoding isn't a single one Rustman decodes.
+pub(crate) async fn decode_bytes(encoding: &str, bytes: &[u8], limit: usize) -> Option<Vec<u8>> {
+    let encoding = Encoding::named(encoding.trim().to_ascii_lowercase().as_bytes())?;
     let mut body = Vec::new();
+    let decoded = decode(encoding, bytes, limit, &mut body).await;
+    body.truncate(limit);
+    (decoded.is_ok() || !body.is_empty()).then_some(body)
+}
+
+/// Adds everything `reader` yields to `body`, stopping once past `limit`
+/// bytes.
+async fn drain(reader: impl AsyncRead, limit: usize, body: &mut Vec<u8>) -> io::Result<()> {
+    let mut reader = pin!(reader);
     while body.len() <= limit {
         body.reserve(READ_CHUNK);
-        if reader.read_buf(&mut body).await? == 0 {
+        if reader.read_buf(body).await? == 0 {
             break;
         }
     }
-    Ok(body)
+    Ok(())
 }
 
 #[cfg(test)]

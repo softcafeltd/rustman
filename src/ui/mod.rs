@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod capture;
 pub mod command_palette;
 pub mod components;
 pub mod envs;

@@ -17,6 +17,7 @@ pub enum Message {
     Runner(RunnerMsg),
     Load(LoadMsg),
     Mocks(MocksMsg),
+    Capture(CaptureMsg),
     Find(FindMsg),
     Env(EnvMsg),
     Protection(ProtectionMsg),
@@ -248,6 +249,54 @@ pub enum LoadMsg {
     CompareCleared,
     ExportRequested(ReportFormat),
     Exported(Result<String, String>),
+}
+
+/// The capture view. Ids are the captures' unless named otherwise.
+#[derive(Debug, Clone)]
+pub enum CaptureMsg {
+    Toggled,
+    Closed,
+    Started,
+    Stopped,
+    AuthorityLoaded {
+        result: Result<Option<std::sync::Arc<rustman_serve::CertificateAuthority>>, String>,
+        then_start: bool,
+    },
+    Events {
+        generation: u64,
+        events: Vec<rustman_serve::ProxyEvent>,
+    },
+    FieldEdited(crate::state::capture::CaptureField, String),
+    HostsToggled,
+    /// Adds a host to the ones to decrypt.
+    HostDecrypted(String),
+    /// Tries hosts again whose clients refused the certificate.
+    RefusedRetried,
+    SearchEdited(String),
+    KindSelected(rustman_core::capture::CaptureKind),
+    Scrolled {
+        offset: f32,
+        is_at_end: bool,
+    },
+    RowPressed(u64),
+    DetailClosed,
+    DetailReady(Box<crate::state::capture::ReadableCapture>),
+    SideSelected(crate::state::capture::Side),
+    CredentialsToggled,
+    BodyCopied,
+    Used(u64, crate::state::capture::CaptureUse),
+    /// A capture as recorded and with its bodies decoded.
+    Decoded {
+        raw: std::sync::Arc<rustman_core::capture::Capture>,
+        readable: std::sync::Arc<rustman_core::capture::Capture>,
+        purpose: crate::state::capture::CaptureUse,
+    },
+    ExamplesListed(u64),
+    ProxySettingsListed,
+    MenuClosed,
+    ProxySettingsCopied(crate::state::capture::Shell),
+    ExportAsked,
+    Cleared,
 }
 
 /// The Mocks panel. Ids are collection ids unless named otherwise.
@@ -1022,11 +1071,15 @@ pub enum ImportMsg {
     ExportEnvironment(String, bool),
     HarRepeatsToggled,
     HarStaticFilesToggled,
-    HistoryExportOpened,
-    HistoryExportSecretsToggled,
-    HistoryExportClosed,
-    HistoryExportConfirmed,
+    HarExportOpened,
+    HarExportSecretsToggled,
+    HarExportClosed,
+    HarExportConfirmed,
     /// The entries to export, read off the UI thread.
+    CapturesExported {
+        text: String,
+        include_secrets: bool,
+    },
     HistoryExportRead {
         entries: Result<Vec<crate::domain::history::HistoryEntry>, String>,
         include_secrets: bool,

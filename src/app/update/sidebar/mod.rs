@@ -91,4 +91,4 @@ fn select_panel(state: &mut AppState, panel: SidebarPanel) -> Task<Message> {
 }
 
 #[cfg(test)]
-mod open_bench;
+pub(in crate::app::update) mod open_bench;

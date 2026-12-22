@@ -91,6 +91,12 @@ pub struct AppSession {
     pub require_vault: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub history_keeps_secrets: bool,
+    /// The capture proxy's port and host lists.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::state::capture::CaptureSettings::is_default"
+    )]
+    pub capture: crate::state::capture::CaptureSettings,
 }
 
 fn default_timeout_ms() -> u64 {

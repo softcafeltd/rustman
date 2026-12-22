@@ -586,6 +586,7 @@ fn bench_shutdown() {
         let tabs = std::mem::replace(
             &mut state.tabs,
             TabManager {
+                times_shown: 0,
                 tabs: Vec::new(),
                 active: 0,
             },

@@ -1,6 +1,6 @@
 # Capturing HTTPS traffic
 
-Rustman's capture proxy passes HTTPS connections through without reading them. To see inside the connections to hosts you choose, a program has to trust the certificate Rustman signs with. Rustman never installs that certificate for you.
+Rustman's capture proxy passes HTTPS connections through without reading them. To see inside the connections to hosts you choose (**Hosts** in the **Capture** view, **Decrypt HTTPS for**), a program has to trust the certificate Rustman signs with. Rustman never installs that certificate for you.
 
 HTTPS capture needs encrypted storage (**Settings > Security**), because the certificate's private key must never be on disk unencrypted. It is not available on a computer without an OS keyring.
 

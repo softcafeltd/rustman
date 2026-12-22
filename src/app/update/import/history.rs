@@ -16,11 +16,8 @@ use crate::services::import::ExportOptions;
 const FILE_NAME: &str = "rustman-history.har";
 const TITLE: &str = "Export History";
 
-/// Closes the dialog and reads the listed entries.
-pub(super) fn read(state: &mut AppState) -> Task<Message> {
-    let Some(export) = state.history_export.take() else {
-        return Task::none();
-    };
+/// Reads the listed entries.
+pub(super) fn read(state: &mut AppState, include_secrets: bool) -> Task<Message> {
     let Some(store) = &state.store else {
         state.status_message =
             Some("History is unavailable: the database couldn't be opened".to_owned());
@@ -31,7 +28,7 @@ pub(super) fn read(state: &mut AppState) -> Task<Message> {
     Task::perform(reading, move |entries| {
         Message::Import(ImportMsg::HistoryExportRead {
             entries,
-            include_secrets: export.include_secrets,
+            include_secrets,
         })
     })
 }
@@ -137,7 +134,7 @@ mod tests {
             ..crate::domain::variable::Variable::new_empty()
         });
         entry.request.url = "https://a.test/typed-secret".into();
-        send(&mut state, ImportMsg::HistoryExportOpened);
+        send(&mut state, ImportMsg::HarExportOpened);
         assert!(state.modal_open());
         send(
             &mut state,
@@ -155,11 +152,11 @@ mod tests {
     fn the_secrets_switch_starts_off_every_time() {
         let dir = TempDir::new("history-har-switch");
         let (mut state, _) = state_and_entry(&dir);
-        send(&mut state, ImportMsg::HistoryExportOpened);
-        send(&mut state, ImportMsg::HistoryExportSecretsToggled);
-        assert!(state.history_export.unwrap().include_secrets);
-        send(&mut state, ImportMsg::HistoryExportClosed);
-        send(&mut state, ImportMsg::HistoryExportOpened);
-        assert!(!state.history_export.unwrap().include_secrets);
+        send(&mut state, ImportMsg::HarExportOpened);
+        send(&mut state, ImportMsg::HarExportSecretsToggled);
+        assert!(state.har_export.as_ref().unwrap().include_secrets);
+        send(&mut state, ImportMsg::HarExportClosed);
+        send(&mut state, ImportMsg::HarExportOpened);
+        assert!(!state.har_export.as_ref().unwrap().include_secrets);
     }
 }

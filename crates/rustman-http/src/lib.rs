@@ -3,6 +3,7 @@
 //! [`websocket`] drives WebSocket connections.
 
 mod auth;
+mod capture;
 mod client;
 mod cookies;
 mod digest;
@@ -16,6 +17,7 @@ mod timing;
 mod transport;
 pub mod websocket;
 
+pub use capture::{captured_response, decoded_capture};
 pub use client::{
     ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with,
     try_build_client, try_build_client_with, try_build_forwarding_client,

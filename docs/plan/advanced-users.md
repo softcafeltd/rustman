@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 23 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, CP2, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: CP3 (capture inspector). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 24 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP3, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: CP4 (breakpoints and rewrite rules). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -58,7 +58,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|---|---|
 | CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | DONE | CP2, CP3 | MK1 |
 | CP2 | HTTPS interception with a local root CA | DONE | CP4 | CP1, SV1, G4 |
-| CP3 | Capture inspector: replay, edit, save, HAR | NOT STARTED | CP4 | CP1, PE4 |
+| CP3 | Capture inspector: replay, edit, save, HAR | DONE | CP4 | CP1, PE4 |
 | CP4 | Breakpoints and rewrite rules | NOT STARTED | none | CP3 |
 
 ### Track FL: Request flows (new concept)
@@ -621,15 +621,24 @@ Exit criteria:
 
 ## Phase CP3: Capture inspector
 
-Status: NOT STARTED · Blocks: CP4 · Depends on: CP1, PE4 · Est: 4 days
+Status: DONE · Blocks: CP4 · Depends on: CP1, PE4 · Est: 4 days
 
-- [ ] CP3.1 New main view "Capture": start/stop, port, live table (method, host, path, status, type, size, time), filters, search.
-- [ ] CP3.2 Detail pane reusing request/response views (`src/ui/response/*`).
-- [ ] CP3.3 Actions: Replay, Open in tab (editable), Save to collection, Save as example, Export selection as HAR, Clear.
-- [ ] CP3.4 "Copy proxy settings" button: `HTTP_PROXY` lines for shells.
+- [x] CP3.1 New main view "Capture": start/stop, port, live table (method, host, path, status, type, size, time), filters, search.
+- [x] CP3.2 Detail pane reusing request/response views (`src/ui/response/*`).
+- [x] CP3.3 Actions: Replay, Open in tab (editable), Save to collection, Save as example, Export selection as HAR, Clear.
+- [x] CP3.4 "Copy proxy settings" button: `HTTP_PROXY` lines for shells.
+
+Notes:
+- Code: `src/ui/capture/`, `src/app/update/capture/`, `src/state/capture.rs`, `crates/rustman-core/src/capture/search.rs`, `crates/rustman-http/src/capture.rs` (decodes the bodies, which are recorded as sent). It opens from the icon rail or **Show Capture** in the palette and takes the place of the open request.
+- The detail pane shares the header and body views of the response pane's Request tab. A long body shows its first 32 KB there; **Open in tab** shows the whole answer in the normal response pane, next to the editable request.
+- Replay opens the call in a tab and presses Send, so protected environments and network settings apply, and the new answer can be compared with the captured one. A request whose body was cut off is not replayed.
+- **Save as example** offers the saved requests that make the same call, using the mock router; up to three leading path segments may belong to the base URL.
+- Port and host lists are kept in the session; captures never are. HAR export masks credentials unless told otherwise.
+- Measured with 5 000 captures in a debug build: a search takes 9 ms; laying out a frame takes 1.4 ms, or about 17 ms when every row in it is new. New rows arrive in batches every 50 ms.
+- `src/test_window.rs` draws the window in software with its widget state, for tests of scrolling; with `RM_BENCH_SHOTS` set it saves screenshots.
 
 Exit criteria:
-- [ ] 5 000 captures keep the table smooth (virtualized list); buffer trims at the cap.
+- [x] 5 000 captures keep the table smooth (virtualized list); buffer trims at the cap.
 
 ## Phase CP4: Breakpoints and rewrite rules
 
@@ -853,7 +862,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | CP2 | this commit | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |
+| 2026-12-22 | CP3 | this commit | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |
+| 2026-12-22 | CP2 | `33169f6` | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |
 | 2026-12-22 | PE4 | `03dc2b0` | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |
 | 2026-12-22 | CP1 | `228a974` | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |
 | 2026-12-22 | MK4 | `f604ce7` | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |

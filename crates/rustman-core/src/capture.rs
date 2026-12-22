@@ -2,11 +2,14 @@
 //! hold other programs' secrets.
 
 mod request;
+mod search;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::leaks::is_allowed_host;
+
+pub use search::{CaptureKind, CaptureSearch};
 
 pub const MAX_CAPTURES: usize = 5_000;
 pub const MAX_CAPTURED_BYTES: usize = 200 * 1024 * 1024;
@@ -64,6 +67,34 @@ pub struct Capture {
 }
 
 impl Capture {
+    /// The host called, with its port when the URL has one.
+    pub fn host(&self) -> &str {
+        let rest = self
+            .url
+            .split_once("://")
+            .map_or(&*self.url, |(_, rest)| rest);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host)
+    }
+
+    /// The path and query called; empty for a tunnel.
+    pub fn target(&self) -> &str {
+        if self.tunnel {
+            return "";
+        }
+        let rest = self
+            .url
+            .split_once("://")
+            .map_or(&*self.url, |(_, rest)| rest);
+        rest.find(['/', '?']).map_or("/", |start| &rest[start..])
+    }
+
+    pub fn has_failed(&self) -> bool {
+        self.error.is_some() || self.status.is_some_and(|status| status >= 400)
+    }
+
     fn weight(&self) -> usize {
         let text = |headers: &[(String, String)]| {
             headers
@@ -221,6 +252,27 @@ mod tests {
 
     fn ids(buffer: &CaptureBuffer) -> Vec<u64> {
         buffer.iter().map(|capture| capture.id).collect()
+    }
+
+    #[test]
+    fn a_capture_names_its_host_and_target() {
+        let parts = |url: &str, tunnel| {
+            let capture = Capture {
+                url: url.into(),
+                tunnel,
+                ..Capture::default()
+            };
+            (capture.host().to_owned(), capture.target().to_owned())
+        };
+        let both = |host: &str, target: &str| (host.to_owned(), target.to_owned());
+        assert_eq!(
+            parts("http://a.test:81/x/y?q=1", false),
+            both("a.test:81", "/x/y?q=1")
+        );
+        assert_eq!(parts("https://u:p@a.test?q", false), both("a.test", "?q"));
+        assert_eq!(parts("http://a.test", false), both("a.test", "/"));
+        assert_eq!(parts("a.test:443", true), both("a.test:443", ""));
+        assert_eq!(parts("", false), both("", "/"));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Background, Element, Length};
 
-use crate::domain::response::SentRequest;
+use crate::domain::response::{SentHeader, SentRequest};
 use crate::message::{Message, ResponseMsg};
 use crate::state::tabs::RequestTabState;
 use crate::ui::components::button::{Size, Variant, button};
@@ -23,8 +23,8 @@ pub fn view<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Element<'a, Message>
     let reveal = tab.sent_secrets_shown;
     let content = column![
         request_line(sent, reveal, t),
-        headers(sent, reveal, t),
-        body(sent, t)
+        headers(&sent.headers, reveal, t),
+        body(&sent.body, t)
     ]
     .spacing(SPACE_LG);
     crate::ui::components::scroll::vertical(t, container(content).padding([SPACE_MD, SPACE_LG]))
@@ -72,9 +72,13 @@ fn request_line<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Eleme
     .into()
 }
 
-fn headers<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Element<'a, Message> {
+pub(in crate::ui) fn headers<'a>(
+    headers: &'a [SentHeader],
+    reveal: bool,
+    t: &'a Tokens,
+) -> Element<'a, Message> {
     let mut rows = column![section_label("Headers", t)].spacing(0);
-    for (i, header) in sent.headers.iter().enumerate() {
+    for (i, header) in headers.iter().enumerate() {
         let masked = header.secret && !reveal;
         let stripe =
             (i % 2 == 0).then_some(Background::Color(crate::ui::theme::Palette::row_odd()));
@@ -103,17 +107,17 @@ fn headers<'a>(sent: &'a SentRequest, reveal: bool, t: &'a Tokens) -> Element<'a
             .width(Length::Fill),
         );
     }
-    if sent.headers.is_empty() {
+    if headers.is_empty() {
         rows = rows.push(text("No headers").size(TEXT_SM).color(t.text_muted));
     }
     rows.into()
 }
 
-fn body<'a>(sent: &'a SentRequest, t: &'a Tokens) -> Element<'a, Message> {
-    let content: Element<'a, Message> = if sent.body.is_empty() {
+pub(in crate::ui) fn body<'a>(body: &'a str, t: &'a Tokens) -> Element<'a, Message> {
+    let content: Element<'a, Message> = if body.is_empty() {
         text("No body").size(TEXT_SM).color(t.text_muted).into()
     } else {
-        text(sent.body.as_str())
+        text(body)
             .size(TEXT_SM)
             .font(MONO)
             .color(t.text)

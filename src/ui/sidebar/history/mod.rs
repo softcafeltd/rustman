@@ -57,7 +57,7 @@ fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
         (!state.history.is_empty()).then_some(Message::Sidebar(SidebarMsg::ClearHistory)),
     );
     let export = button(t, "Export", Variant::Ghost, Size::Compact).on_press_maybe(
-        (!state.history.is_empty()).then_some(Message::Import(ImportMsg::HistoryExportOpened)),
+        (!state.history.is_empty()).then_some(Message::Import(ImportMsg::HarExportOpened)),
     );
     container(
         row![

@@ -60,7 +60,10 @@ pub(super) fn ready_to_export(
         Ok(info) => {
             let pem = info.cert_pem.clone();
             state.capture.ca = Some(info);
-            super::import::save_text(FILE_NAME.to_owned(), "Export Certificate", pem)
+            Task::batch([
+                super::capture::authority_changed(state),
+                super::import::save_text(FILE_NAME.to_owned(), "Export Certificate", pem),
+            ])
         }
         Err(e) => {
             state.capture.ca_outcome = Some(Err(e));

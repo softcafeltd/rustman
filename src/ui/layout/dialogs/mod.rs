@@ -230,22 +230,30 @@ pub(super) fn export_dialog(state: &AppState) -> Element<'_, Message> {
     .view(t)
 }
 
-pub(super) fn history_export_dialog(state: &AppState) -> Element<'_, Message> {
+pub(super) fn har_export_dialog(state: &AppState) -> Element<'_, Message> {
     let t = state.tokens();
-    let include_secrets = state
-        .history_export
-        .is_some_and(|export| export.include_secrets);
-    let count = state.history.len();
+    let export = state.har_export.as_ref();
+    let include_secrets = export.is_some_and(|export| export.include_secrets);
+    let captures = export.and_then(|export| export.captures.as_ref());
+    let count = captures.map_or(state.history.len(), Vec::len);
     let requests = if count == 1 { "request" } else { "requests" };
-    Dialog {
-        width: MEDIUM,
-        title: title(t, "Export history as HAR"),
-        subtitle: Some(paragraph(
-            t,
+    let (heading, contents) = if captures.is_some() {
+        (
+            "Export captures as HAR",
+            format!("Saves {count} captured {requests} with their responses."),
+        )
+    } else {
+        (
+            "Export history as HAR",
             format!(
                 "Saves the {count} {requests} in History with status and time. Responses aren't kept in history, so they aren't in the file."
             ),
-        )),
+        )
+    };
+    Dialog {
+        width: MEDIUM,
+        title: title(t, heading),
+        subtitle: Some(paragraph(t, contents)),
         body: crate::ui::settings::setting_row(
             t,
             "Include secrets",
@@ -253,22 +261,22 @@ pub(super) fn history_export_dialog(state: &AppState) -> Element<'_, Message> {
             crate::ui::settings::switch(
                 t,
                 include_secrets,
-                Message::Import(ImportMsg::HistoryExportSecretsToggled),
+                Message::Import(ImportMsg::HarExportSecretsToggled),
             ),
         ),
         footer: vec![
             cancel(
                 t,
                 "Cancel",
-                Message::Import(ImportMsg::HistoryExportClosed),
+                Message::Import(ImportMsg::HarExportClosed),
             ),
             confirm(
                 t,
                 "Export",
-                Message::Import(ImportMsg::HistoryExportConfirmed),
+                Message::Import(ImportMsg::HarExportConfirmed),
             ),
         ],
-        dismiss: Message::Import(ImportMsg::HistoryExportClosed),
+        dismiss: Message::Import(ImportMsg::HarExportClosed),
     }
     .view(t)
 }

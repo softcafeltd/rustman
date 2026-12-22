@@ -49,7 +49,7 @@ pub(super) fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// What the app registers at startup, so text measures as it does there.
-pub(super) fn load_fonts() {
+pub(in crate::app::update) fn load_fonts() {
     let mut fonts = font_system().write().unwrap();
     for bytes in FONTS {
         fonts.load_font(Cow::Borrowed(bytes));
@@ -73,13 +73,13 @@ fn char_width(content: &str) -> f32 {
 
 /// Software frames of the whole window: view and layout, the widget draw
 /// pass (where the editor canvases build their geometry), and rasterizing.
-pub(super) struct Frames {
+pub(in crate::app::update) struct Frames {
     renderer: iced::Renderer,
     cache: Option<Cache>,
 }
 
 impl Frames {
-    pub(super) fn new() -> Self {
+    pub(in crate::app::update) fn new() -> Self {
         let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
             UI_FONT,
             Pixels(16.0),
@@ -92,7 +92,7 @@ impl Frames {
         }
     }
 
-    pub(super) fn frame(&mut self, label: &str, state: &AppState) {
+    pub(in crate::app::update) fn frame(&mut self, label: &str, state: &AppState) {
         let theme = crate::ui::theme::Palette::iced_theme();
         let style = Style {
             text_color: state.tokens().text,

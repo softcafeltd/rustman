@@ -1,5 +1,9 @@
+mod captures;
 mod clash;
 mod history;
+
+#[cfg(test)]
+pub(in crate::app::update) use captures::write as write_captures;
 
 use std::fmt::Write as _;
 
@@ -7,6 +11,7 @@ use iced::Task;
 
 use crate::app::AppState;
 use crate::message::{AppMsg, ImportMsg, Message};
+use crate::state::export::HarExport;
 
 pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
     match msg {
@@ -124,24 +129,36 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             Task::none()
         }
 
-        ImportMsg::HistoryExportOpened => {
-            state.history_export = Some(crate::state::export::HistoryExport::default());
+        ImportMsg::HarExportOpened => {
+            state.har_export = Some(HarExport::default());
             Task::none()
         }
 
-        ImportMsg::HistoryExportSecretsToggled => {
-            if let Some(export) = &mut state.history_export {
+        ImportMsg::HarExportSecretsToggled => {
+            if let Some(export) = &mut state.har_export {
                 export.include_secrets = !export.include_secrets;
             }
             Task::none()
         }
 
-        ImportMsg::HistoryExportClosed => {
-            state.history_export = None;
+        ImportMsg::HarExportClosed => {
+            state.har_export = None;
             Task::none()
         }
 
-        ImportMsg::HistoryExportConfirmed => history::read(state),
+        ImportMsg::HarExportConfirmed => match state.har_export.take() {
+            Some(HarExport {
+                include_secrets,
+                captures: Some(captures),
+            }) => captures::write(captures, include_secrets),
+            Some(export) => history::read(state, export.include_secrets),
+            None => Task::none(),
+        },
+
+        ImportMsg::CapturesExported {
+            text,
+            include_secrets,
+        } => captures::save(state, text, include_secrets),
 
         ImportMsg::HistoryExportRead {
             entries,

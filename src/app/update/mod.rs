@@ -1,10 +1,11 @@
 use iced::Task;
 
-use crate::message::{LayoutMsg, Message};
+use crate::message::{CaptureMsg, LayoutMsg, Message};
 
 use super::AppState;
 
 mod app_msg;
+mod capture;
 mod capture_ca;
 mod checks;
 mod cookies;
@@ -39,6 +40,7 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
     let message = shift_click_extends_selection(state.keyboard_modifiers, message);
     let dirty = marks_session_dirty(&message);
     let before = (state.tabs.active, state.tabs.tabs.len());
+    let shown_before = state.tabs.times_shown;
     let task = dispatch(state, message);
     mocks::follow_collections(state);
     crate::ui::layout::sync_strip_labels(&mut state.tabs);
@@ -47,6 +49,12 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
     } else {
         Task::batch([task, crate::ui::layout::reveal_active_tab(state)])
     };
+
+    if before != (state.tabs.active, state.tabs.tabs.len())
+        || shown_before != state.tabs.times_shown
+    {
+        state.capture.is_open = false;
+    }
 
     if dirty {
         state.session_dirty = true;
@@ -81,6 +89,12 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
         && editor_message_is_pointer_only(editor_msg)
     {
         return false;
+    }
+    if let Message::Capture(msg) = message {
+        return matches!(
+            msg,
+            CaptureMsg::FieldEdited(..) | CaptureMsg::HostDecrypted(_) | CaptureMsg::Decoded { .. }
+        );
     }
     !matches!(
         message,
@@ -199,6 +213,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Runner(msg) => runner::handle(state, msg),
         Message::Load(msg) => load::handle(state, msg),
         Message::Mocks(msg) => mocks::handle(state, msg),
+        Message::Capture(msg) => capture::handle(state, msg),
         Message::Find(msg) => find::handle(state, msg),
         Message::Env(msg) => envs::handle(state, msg),
         Message::Protection(msg) => protection::handle(state, msg),
