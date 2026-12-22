@@ -25,23 +25,10 @@ fn resolve_with(name: &str, now_millis: i64, random: uuid::Uuid) -> Option<Strin
     match name {
         "$guid" | "$randomUUID" => Some(random.to_string()),
         "$timestamp" => Some(now_millis.div_euclid(1000).to_string()),
-        "$isoTimestamp" => Some(iso_timestamp(now_millis)),
+        "$isoTimestamp" => Some(crate::time::iso_timestamp(now_millis)),
         "$randomInt" => Some((random.as_u128() % 1001).to_string()),
         _ => None,
     }
-}
-
-fn iso_timestamp(millis: i64) -> String {
-    let seconds = millis.div_euclid(1000);
-    let milli = millis.rem_euclid(1000);
-    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
-    let in_day = seconds.rem_euclid(86_400);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{milli:03}Z",
-        in_day / 3600,
-        in_day % 3600 / 60,
-        in_day % 60
-    )
 }
 
 pub(crate) fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
@@ -65,6 +52,7 @@ pub(crate) fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::iso_timestamp;
 
     #[test]
     fn the_iso_timestamp_matches_known_instants() {

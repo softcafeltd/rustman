@@ -3,6 +3,7 @@
 
 pub mod codegen;
 pub mod curl;
+pub mod har;
 pub mod html;
 pub mod import;
 pub mod report;

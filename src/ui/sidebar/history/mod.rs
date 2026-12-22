@@ -7,7 +7,7 @@ use iced::widget::{Space, column, container, mouse_area, row, text, text_input};
 use iced::{Alignment, Background, Element, Length, Padding};
 
 use crate::app::AppState;
-use crate::message::{Message, RequestMsg, SidebarMsg};
+use crate::message::{ImportMsg, Message, RequestMsg, SidebarMsg};
 use crate::ui::components::button::{Size, Variant, button, button_with_icon};
 use crate::ui::components::menu::{self, Align, Entry, Item};
 use crate::ui::components::{field, hairline, scroll, tooltip};
@@ -56,6 +56,9 @@ fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
     let clear = button(t, "Clear", Variant::Ghost, Size::Compact).on_press_maybe(
         (!state.history.is_empty()).then_some(Message::Sidebar(SidebarMsg::ClearHistory)),
     );
+    let export = button(t, "Export", Variant::Ghost, Size::Compact).on_press_maybe(
+        (!state.history.is_empty()).then_some(Message::Import(ImportMsg::HistoryExportOpened)),
+    );
     container(
         row![
             text("History")
@@ -63,6 +66,7 @@ fn header<'a>(state: &AppState, t: &'static Tokens) -> Element<'a, Message> {
                 .font(UI_FONT_MEDIUM)
                 .color(t.text),
             Space::new().width(Length::Fill),
+            tooltip::tooltip(t, export, "Save the history as a HAR file", None),
             tooltip::tooltip(t, clear, "Delete all history entries", None),
         ]
         .align_y(Alignment::Center),

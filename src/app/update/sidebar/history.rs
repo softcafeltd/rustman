@@ -60,7 +60,7 @@ pub(super) fn loaded(
 }
 
 /// The saved request `id` as it is sent now, with the auth it inherits.
-fn live_request(state: &AppState, id: &str) -> Option<SavedRequest> {
+pub(in crate::app::update) fn live_request(state: &AppState, id: &str) -> Option<SavedRequest> {
     let saved = state.requests.values().flatten().find(|r| r.id == id)?;
     let collection = state
         .collections

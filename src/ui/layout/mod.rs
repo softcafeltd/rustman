@@ -97,6 +97,8 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
         dialogs::cookies_dialog(state)
     } else if state.curl_modal_open {
         dialogs::curl_modal(state)
+    } else if state.history_export.is_some() {
+        dialogs::history_export_dialog(state)
     } else if state.import_dialog_open {
         dialogs::import_dialog(state)
     } else if state.runner.is_some() {

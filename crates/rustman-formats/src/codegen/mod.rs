@@ -206,7 +206,7 @@ fn has(headers: &[(String, String)], name: &str) -> bool {
     headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name))
 }
 
-fn auth_header(auth: &Auth<String>, options: Options) -> Option<(String, String)> {
+pub(crate) fn auth_header(auth: &Auth<String>, options: Options) -> Option<(String, String)> {
     let authorization = |value: String| Some(("Authorization".to_owned(), value));
     match auth {
         Auth::Bearer { token } if !token.is_empty() => authorization(format!("Bearer {token}")),

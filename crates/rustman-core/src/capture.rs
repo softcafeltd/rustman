@@ -1,6 +1,8 @@
 //! Traffic recorded by the capture proxy. Kept in memory only: captures
 //! hold other programs' secrets.
 
+mod request;
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 

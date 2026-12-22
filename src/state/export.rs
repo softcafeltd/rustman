@@ -6,3 +6,9 @@ pub struct PendingExport {
     pub json: String,
     pub names: Vec<String>,
 }
+
+/// The open "Export history" dialog.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HistoryExport {
+    pub include_secrets: bool,
+}

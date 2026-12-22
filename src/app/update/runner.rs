@@ -1023,6 +1023,7 @@ fn render_report(state: &AppState, format: ReportFormat) -> Option<String> {
     Some(match format {
         ReportFormat::Json => rustman_formats::report::json(&entries),
         ReportFormat::Junit => rustman_formats::report::junit(&entries),
+        ReportFormat::Har => rustman_formats::har::run(&entries, runner.started_at),
         ReportFormat::Html => {
             rustman_formats::report::html(&format!("Run of {}", runner.title), &entries)
         }
@@ -1265,6 +1266,8 @@ mod tests {
         );
         let html = render_report(&state, ReportFormat::Html).unwrap();
         assert!(html.contains("2 requests, 1 failed") && html.contains("Broken"));
+        let har = render_report(&state, ReportFormat::Har).unwrap();
+        assert!(har.contains("\"entries\""), "{har}");
         let json = render_report(&state, ReportFormat::Json).unwrap();
         assert!(json.contains("\"failed\": 1"));
         std::hint::black_box(crate::ui::layout::view(&state));

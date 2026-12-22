@@ -441,7 +441,7 @@ fn render_report(state: &AppState, format: ReportFormat) -> Option<String> {
             &format!("Load test of {}", load.title),
             summary,
         )),
-        ReportFormat::Junit => None,
+        ReportFormat::Junit | ReportFormat::Har => None,
     }
 }
 

@@ -21,8 +21,8 @@ use crate::ui::theme::{
 
 mod auth;
 mod cookies;
-mod locations;
 mod held_export;
+mod locations;
 mod protected_send;
 mod script_help;
 mod scripts;
@@ -30,8 +30,8 @@ mod variables;
 
 pub(super) use auth::auth_dialog;
 pub(super) use cookies::cookies_dialog;
-pub(super) use locations::{folder_dialog, save_dialog};
 pub(super) use held_export::held_export_dialog;
+pub(super) use locations::{folder_dialog, save_dialog};
 pub(super) use protected_send::protected_send_dialog;
 pub(super) use script_help::script_help_dialog;
 pub(super) use scripts::scripts_dialog;
@@ -226,6 +226,49 @@ pub(super) fn export_dialog(state: &AppState) -> Element<'_, Message> {
             Message::Import(ImportMsg::CloseExportDialog),
         )],
         dismiss: Message::Import(ImportMsg::CloseExportDialog),
+    }
+    .view(t)
+}
+
+pub(super) fn history_export_dialog(state: &AppState) -> Element<'_, Message> {
+    let t = state.tokens();
+    let include_secrets = state
+        .history_export
+        .is_some_and(|export| export.include_secrets);
+    let count = state.history.len();
+    let requests = if count == 1 { "request" } else { "requests" };
+    Dialog {
+        width: MEDIUM,
+        title: title(t, "Export history as HAR"),
+        subtitle: Some(paragraph(
+            t,
+            format!(
+                "Saves the {count} {requests} in History with status and time. Responses aren't kept in history, so they aren't in the file."
+            ),
+        )),
+        body: crate::ui::settings::setting_row(
+            t,
+            "Include secrets",
+            "Credential headers, cookies and values named like a secret are masked unless this is on.",
+            crate::ui::settings::switch(
+                t,
+                include_secrets,
+                Message::Import(ImportMsg::HistoryExportSecretsToggled),
+            ),
+        ),
+        footer: vec![
+            cancel(
+                t,
+                "Cancel",
+                Message::Import(ImportMsg::HistoryExportClosed),
+            ),
+            confirm(
+                t,
+                "Export",
+                Message::Import(ImportMsg::HistoryExportConfirmed),
+            ),
+        ],
+        dismiss: Message::Import(ImportMsg::HistoryExportClosed),
     }
     .view(t)
 }
@@ -519,9 +562,30 @@ pub(super) fn import_dialog(state: &AppState) -> Element<'_, Message> {
                 t,
                 icons::file_input(),
                 "Import a collection…",
-                "Postman, OpenAPI, HTTPie or a Rustman export",
+                "Postman, OpenAPI, HTTPie, a browser's HAR file or a Rustman export",
                 None,
                 Message::Import(ImportMsg::ImportCollectionFile),
+            ),
+            Space::new().height(SPACE_XL),
+            crate::ui::settings::setting_row(
+                t,
+                "Skip static files in HAR files",
+                "Leaves out the images, styles, scripts and fonts a page loads.",
+                crate::ui::settings::switch(
+                    t,
+                    state.har_options.skip_static,
+                    Message::Import(ImportMsg::HarStaticFilesToggled),
+                ),
+            ),
+            crate::ui::settings::setting_row(
+                t,
+                "Skip repeated calls in HAR files",
+                "Keeps one of several calls with the same method, URL and body.",
+                crate::ui::settings::switch(
+                    t,
+                    state.har_options.skip_repeats,
+                    Message::Import(ImportMsg::HarRepeatsToggled),
+                ),
             ),
         ]
         .into()

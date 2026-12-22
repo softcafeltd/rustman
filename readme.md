@@ -93,6 +93,7 @@ The app makes no network call you didn't ask for. There is no update check and n
 - **Code generation.** Ctrl/Cmd+Shift+E opens Generate code: the same request as JavaScript (fetch, axios), Python (requests), Go (net/http), Rust (reqwest), Java (HttpClient), C# (HttpClient), PHP (cURL) or cURL. Auth, form and multipart bodies, and **Keep {{variables}}** work in every language.
 - **Postman.** Import v2.0 and v2.1 collections with their folders, auth (inherited auth too), text and XML bodies, URL-encoded and form-data bodies with file fields, disabled rows, descriptions, URL path variables, collection variables, and collection, folder and request scripts. Postman environment files import and export. Export a collection as Postman v2.1, or as Rustman JSON, which imports back without loss. **Include secrets** in the export dialog is off by default: passwords, tokens, API keys, cookies and credential headers are left out of the file, and `{{variables}}` are always kept.
 - **OpenAPI.** Import a JSON or YAML spec from the file picker.
+- **HAR.** Import the calls a browser recorded, and export history or a collection run. Secrets are masked in exports unless you ask for them.
 - Import errors and warnings name the item at fault. Importing a collection you already have asks whether to replace it, skip it or import a copy.
 
 ### Collections, history and Git

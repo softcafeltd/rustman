@@ -22,27 +22,47 @@ const SECRET_PARAMETERS: [&str; 12] = [
     "auth",
 ];
 
+/// `url` without the password before its host and the values of parameters
+/// named like a secret.
 pub fn masked_url(url: &str) -> String {
+    let url = without_password(url);
     let Some((base, rest)) = url.split_once('?') else {
-        return url.to_owned();
+        return url;
     };
     let (query, fragment) = match rest.split_once('#') {
         Some((query, fragment)) => (query, Some(fragment)),
         None => (rest, None),
     };
-    let masked: Vec<String> = query
-        .split('&')
-        .map(|pair| match pair.split_once('=') {
-            Some((name, _)) if is_secret_parameter(name) => format!("{name}=***"),
-            _ => pair.to_owned(),
-        })
-        .collect();
-    let mut out = format!("{base}?{}", masked.join("&"));
+    let mut out = format!("{base}?{}", masked_query(query));
     if let Some(fragment) = fragment {
         out.push('#');
         out.push_str(fragment);
     }
     out
+}
+
+fn without_password(url: &str) -> String {
+    let parts = url.split_once("://").and_then(|(scheme, rest)| {
+        let authority = rest.split(['/', '?', '#']).next()?;
+        let (user, _) = authority.rsplit_once('@')?;
+        let (name, _) = user.split_once(':')?;
+        Some((scheme, name, &rest[user.len()..]))
+    });
+    match parts {
+        Some((scheme, name, rest)) => format!("{scheme}://{name}:***{rest}"),
+        None => url.to_owned(),
+    }
+}
+
+pub(crate) fn masked_query(query: &str) -> String {
+    query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((name, _)) if is_secret_parameter(name) => format!("{name}=***"),
+            _ => pair.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 fn is_secret_parameter(name: &str) -> bool {
@@ -339,6 +359,14 @@ mod tests {
             "https://a.test/x?Token=***&page=2&api_key=***#top"
         );
         assert_eq!(masked_url("https://a.test/x"), "https://a.test/x");
+        assert_eq!(
+            masked_url("https://ada:pw@a.test/x@y?key=1"),
+            "https://ada:***@a.test/x@y?key=***"
+        );
+        assert_eq!(
+            masked_url("https://a.test/?q=a:b@c"),
+            "https://a.test/?q=a:b@c"
+        );
     }
 
     #[test]
@@ -464,7 +492,11 @@ pub fn load_html(title: &str, summary: &rustman_core::load::LoadSummary) -> Stri
         html_escape(title)
     );
     let _ = writeln!(page, "<h1>{}</h1>", html_escape(title));
-    let verdict = if summary.passed() { "all thresholds passed" } else { "a threshold failed" };
+    let verdict = if summary.passed() {
+        "all thresholds passed"
+    } else {
+        "a threshold failed"
+    };
     let _ = writeln!(
         page,
         "<p class=\"summary\">{} requests in {:.1} s, {:.1} per second, {} failed ({:.2} %), {verdict}{}</p>",
@@ -473,7 +505,11 @@ pub fn load_html(title: &str, summary: &rustman_core::load::LoadSummary) -> Stri
         summary.rps,
         summary.errors,
         summary.error_rate * 100.0,
-        if summary.stopped_early { ", stopped early" } else { "" }
+        if summary.stopped_early {
+            ", stopped early"
+        } else {
+            ""
+        }
     );
     let latency = &summary.latency;
     let _ = writeln!(
@@ -490,7 +526,11 @@ pub fn load_html(title: &str, summary: &rustman_core::load::LoadSummary) -> Stri
     if !summary.thresholds.is_empty() {
         page.push_str("<h2>Thresholds</h2>\n<table>\n<thead><tr><th>Result</th><th>Threshold</th><th>Measured</th></tr></thead>\n<tbody>\n");
         for threshold in &summary.thresholds {
-            let (class, label) = if threshold.passed { ("pass", "Passed") } else { ("fail", "Failed") };
+            let (class, label) = if threshold.passed {
+                ("pass", "Passed")
+            } else {
+                ("fail", "Failed")
+            };
             let _ = writeln!(
                 page,
                 "<tr><td class=\"{class}\">{label}</td><td class=\"mono\">{}</td><td>{:.2}</td></tr>",
@@ -548,9 +588,15 @@ pub fn load_junit(title: &str, summary: &rustman_core::load::LoadSummary) -> Str
     for threshold in &summary.thresholds {
         let case = xml_escape(&threshold.text);
         if threshold.passed {
-            let _ = writeln!(xml, "    <testcase classname=\"{name}\" name=\"{case}\" time=\"0\"/>");
+            let _ = writeln!(
+                xml,
+                "    <testcase classname=\"{name}\" name=\"{case}\" time=\"0\"/>"
+            );
         } else {
-            let message = xml_escape(&format!("{} (measured {:.2})", threshold.text, threshold.actual));
+            let message = xml_escape(&format!(
+                "{} (measured {:.2})",
+                threshold.text, threshold.actual
+            ));
             let _ = writeln!(
                 xml,
                 "    <testcase classname=\"{name}\" name=\"{case}\" time=\"0\">\n      <failure message=\"{message}\"/>\n    </testcase>"

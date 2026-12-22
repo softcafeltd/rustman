@@ -1,4 +1,5 @@
 mod clash;
+mod history;
 
 use std::fmt::Write as _;
 
@@ -11,7 +12,7 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
     match msg {
         ImportMsg::ImportCollectionFile => {
             state.import_dialog_open = false;
-            pick_collection_file()
+            pick_collection_file(state.har_options)
         }
 
         ImportMsg::OpenExportDialog(col_id) => {
@@ -112,6 +113,40 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             }
             save_without_secrets(state, &[], file_name, title, json)
         }
+
+        ImportMsg::HarRepeatsToggled => {
+            state.har_options.skip_repeats = !state.har_options.skip_repeats;
+            Task::none()
+        }
+
+        ImportMsg::HarStaticFilesToggled => {
+            state.har_options.skip_static = !state.har_options.skip_static;
+            Task::none()
+        }
+
+        ImportMsg::HistoryExportOpened => {
+            state.history_export = Some(crate::state::export::HistoryExport::default());
+            Task::none()
+        }
+
+        ImportMsg::HistoryExportSecretsToggled => {
+            if let Some(export) = &mut state.history_export {
+                export.include_secrets = !export.include_secrets;
+            }
+            Task::none()
+        }
+
+        ImportMsg::HistoryExportClosed => {
+            state.history_export = None;
+            Task::none()
+        }
+
+        ImportMsg::HistoryExportConfirmed => history::read(state),
+
+        ImportMsg::HistoryExportRead {
+            entries,
+            include_secrets,
+        } => history::save(state, entries, include_secrets),
 
         ImportMsg::HeldExportConfirmed => match state.pending_export.take() {
             Some(held) => save_json(held.file_name, held.title, held.json),
@@ -310,7 +345,7 @@ enum Picked {
     Globals(crate::services::import::postman_environment::ImportedGlobals),
 }
 
-fn read_picked(text: &str) -> Result<Picked, String> {
+fn read_picked(text: &str, har: rustman_formats::har::HarOptions) -> Result<Picked, String> {
     use crate::services::import::postman_environment as environment;
     if environment::looks_like_globals(text) {
         return environment::import_globals(text).map(Picked::Globals);
@@ -318,7 +353,9 @@ fn read_picked(text: &str) -> Result<Picked, String> {
     if environment::looks_like_environment(text) {
         return environment::import(text).map(Picked::Environment);
     }
-    crate::services::import::import_collection(text).map(Picked::Collections)
+    crate::services::import::FormatRegistry::with_har_options(har)
+        .import(text)
+        .map(Picked::Collections)
 }
 
 /// The collection and its export as JSON.
@@ -372,20 +409,20 @@ fn pick_spec_file(collection_id: String) -> Task<Message> {
     )
 }
 
-fn pick_collection_file() -> Task<Message> {
+fn pick_collection_file(har: rustman_formats::har::HarOptions) -> Task<Message> {
     Task::perform(
-        async {
+        async move {
             let file = rfd::AsyncFileDialog::new()
-                .add_filter("JSON | YAML", &["json", "yml", "yaml"])
+                .add_filter("JSON | YAML | HAR", &["json", "yml", "yaml", "har"])
                 .set_title(
-                    "Import a collection or environment (Postman, OpenAPI, HTTPie or Rustman)",
+                    "Import a collection or environment (Postman, OpenAPI, HTTPie, HAR or Rustman)",
                 )
                 .pick_file()
                 .await?;
             let limit = crate::consts::IMPORT_FILE_LIMIT;
             Some(
                 match crate::services::files::read_capped(file.path(), limit).await {
-                    Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes)),
+                    Ok(bytes) => read_picked(&String::from_utf8_lossy(&bytes), har),
                     Err(e) => Err(e.describe(&file.file_name(), limit)),
                 },
             )
@@ -437,11 +474,15 @@ fn import_summary(requests: usize, warnings: &[String]) -> String {
 /// Ask where to save `json`, write it, and report the outcome. Cancelling
 /// the dialog is silent; a failed write is reported, never shown as success.
 fn save_json(file_name: String, title: &'static str, json: String) -> Task<Message> {
+    let is_har = std::path::Path::new(&file_name)
+        .extension()
+        .is_some_and(|extension| extension == "har");
+    let kind = if is_har { "har" } else { "json" };
     Task::perform(
         async move {
             let file = rfd::AsyncFileDialog::new()
                 .set_file_name(&file_name)
-                .add_filter("JSON", &["json"])
+                .add_filter(kind.to_ascii_uppercase(), &[kind])
                 .set_title(title)
                 .save_file()
                 .await?;
@@ -560,7 +601,9 @@ mod tests {
             {"key": "tenant", "value": "acme", "enabled": true},
             {"key": "region", "value": "eu", "enabled": true}
         ]}"#;
-        let super::Picked::Globals(imported) = super::read_picked(file).expect("reads") else {
+        let super::Picked::Globals(imported) =
+            super::read_picked(file, Default::default()).expect("reads")
+        else {
             panic!("a globals file is neither a collection nor an environment")
         };
         let _ = crate::app::update::update(
@@ -591,7 +634,7 @@ mod tests {
         let mut state = crate::app::boot::load(dir.path().to_path_buf());
         let file = r#"{"name": "Staging", "values": [{"key": "base_url", "value": "https://s.test", "enabled": true}]}"#;
         for _ in 0..2 {
-            let picked = super::read_picked(file).expect("reads");
+            let picked = super::read_picked(file, Default::default()).expect("reads");
             let super::Picked::Environment(imported) = picked else {
                 panic!("an environment file is not a collection")
             };
@@ -620,7 +663,7 @@ mod tests {
     fn a_collection_file_is_still_read_as_a_collection() {
         let file = r#"{"info": {"name": "c"}, "item": []}"#;
         assert!(matches!(
-            super::read_picked(file),
+            super::read_picked(file, Default::default()),
             Ok(super::Picked::Collections(_))
         ));
     }

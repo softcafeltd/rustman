@@ -407,6 +407,9 @@ fn actions_bar<'a>(
         button_on(t, Surface::Raised, "HTML", Variant::Ghost, Size::Regular).on_press_maybe(
             can_export.then_some(send(RunnerMsg::ExportRequested(ReportFormat::Html)))
         ),
+        button_on(t, Surface::Raised, "HAR", Variant::Ghost, Size::Regular).on_press_maybe(
+            can_export.then_some(send(RunnerMsg::ExportRequested(ReportFormat::Har)))
+        ),
         button_on(
             t,
             Surface::Raised,

@@ -18,6 +18,7 @@ use rustman_core::domain::request::{
     ApiKeyLocation, AuthType, BodyType, FormField, FormFieldType, HttpMethod, KeyValue,
 };
 use rustman_core::secrets::strip_collection_secrets;
+use rustman_formats::har::{self, HarOptions};
 use rustman_formats::import::{
     ExportOptions, FormatRegistry, httpie_export, import_collection, native_export,
     native_export_all, native_import, postman, swagger,
@@ -481,6 +482,8 @@ fn fixture(name: &str) -> String {
 }
 
 const FIXTURES: &[&str] = &[
+    "chrome.har",
+    "firefox.har",
     "openapi-generator-sample.json",
     "petstore-oas3.json",
     "petstore-swagger2.json",
@@ -489,13 +492,87 @@ const FIXTURES: &[&str] = &[
     "storefront-oas3.json",
 ];
 
+const EVERY_ENTRY: HarOptions = HarOptions {
+    skip_repeats: false,
+    skip_static: false,
+};
+
+fn har_list(rng: &mut Rng) -> Value {
+    let rows = (0..rng.below(4))
+        .map(|_| {
+            let row = json!({
+                "name": text(rng),
+                "value": text(rng),
+                "fileName": text(rng),
+                "contentType": text(rng),
+            });
+            w(row, rng)
+        })
+        .collect();
+    w(Value::Array(rows), rng)
+}
+
+fn har_file(rng: &mut Rng) -> Value {
+    let entries = (0..rng.below(5))
+        .map(|_| {
+            let mime_type = *rng.pick(&[
+                "application/json",
+                "application/x-www-form-urlencoded",
+                "multipart/form-data; boundary=x",
+                "",
+            ]);
+            let encoding = *rng.pick(&["base64", "", "utf-8"]);
+            let post = json!({
+                "mimeType": mime_type,
+                "encoding": encoding,
+                "text": text(rng),
+                "params": har_list(rng),
+            });
+            let request = json!({
+                "method": text(rng),
+                "url": format!("https://{}", rng.text(12)),
+                "headers": har_list(rng),
+                "cookies": har_list(rng),
+                "postData": w(post, rng),
+            });
+            let entry = json!({
+                "request": w(request, rng),
+                "response": { "content": { "mimeType": text(rng) } },
+            });
+            w(entry, rng)
+        })
+        .collect();
+    json!({ "log": { "creator": {}, "entries": w(Value::Array(entries), rng) } })
+}
+
+#[test]
+fn har_shaped_values_never_panic_and_their_requests_export_again() {
+    let generate = |rng: &mut Rng| har_file(rng).to_string();
+    fuzz(0x1_0013, cases(2000), generate, |text| {
+        import_everything(text);
+        let Ok(outcome) = har::import(text, EVERY_ENTRY) else {
+            return;
+        };
+        let requests = &outcome.collections[0].requests;
+        let calls: Vec<_> = requests
+            .iter()
+            .map(|request| har::sent(&request.resolve(None)))
+            .collect();
+        for include_secrets in [false, true] {
+            let exported = har::export(&calls, ExportOptions { include_secrets });
+            let again = har::import(&exported, EVERY_ENTRY).expect("an export imports");
+            assert_eq!(again.collections[0].requests.len(), requests.len());
+        }
+    });
+}
+
 // ── No panics ────────────────────────────────────────────────────────────────
 
 /// Every entry point a dropped file can reach. Errors must say something.
 fn import_everything(text: &str) {
     let registry = FormatRegistry::standard();
     let ranked = registry.ranked(text);
-    assert_eq!(ranked.len(), 4, "every importer is ranked");
+    assert_eq!(ranked.len(), 5, "every importer is ranked");
     let check = |what: &str, result: Result<(), String>| {
         if let Err(message) = result {
             assert!(
@@ -509,6 +586,7 @@ fn import_everything(text: &str) {
     check("openapi", swagger::import(text).map(drop));
     check("httpie export", httpie_export::import(text).map(drop));
     check("native", native_import(text).map(drop));
+    check("har", har::import(text, EVERY_ENTRY).map(drop));
 }
 
 fn as_text(rng: &mut Rng, value: &Value) -> String {

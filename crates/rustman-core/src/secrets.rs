@@ -37,7 +37,7 @@ pub fn credential_values<'a>(
     auth.into_iter().chain(cookies).chain(headers)
 }
 
-fn is_credential_header(name: &str) -> bool {
+pub fn is_credential_header(name: &str) -> bool {
     CREDENTIAL_HEADERS
         .iter()
         .any(|known| known.eq_ignore_ascii_case(name.trim()))

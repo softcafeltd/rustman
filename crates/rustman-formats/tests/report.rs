@@ -130,22 +130,37 @@ fn a_script_tag_in_a_request_name_cannot_reach_either_format() {
 
 #[test]
 fn a_load_report_is_one_offline_page_that_escapes_names() {
-    use rustman_core::load::{LatencyStats, LoadSummary, RequestSummary, SecondStats, ThresholdResult};
+    use rustman_core::load::{
+        LatencyStats, LoadSummary, RequestSummary, SecondStats, ThresholdResult,
+    };
     let summary = LoadSummary {
         requests: 120,
         errors: 3,
         error_rate: 0.025,
         rps: 40.0,
         duration_ms: 3_000,
-        latency: LatencyStats { p95_us: 1_500_000, ..LatencyStats::default() },
+        latency: LatencyStats {
+            p95_us: 1_500_000,
+            ..LatencyStats::default()
+        },
         per_request: vec![RequestSummary {
             name: "<script>alert(1)</script>".to_owned(),
             requests: 120,
             errors: 3,
             latency: LatencyStats::default(),
         }],
-        series: (1..=3).map(|second| SecondStats { second, requests: 40 + second, ..SecondStats::default() }).collect(),
-        thresholds: vec![ThresholdResult { text: "p95<500ms".to_owned(), actual: 1500.0, passed: false }],
+        series: (1..=3)
+            .map(|second| SecondStats {
+                second,
+                requests: 40 + second,
+                ..SecondStats::default()
+            })
+            .collect(),
+        thresholds: vec![ThresholdResult {
+            text: "p95<500ms".to_owned(),
+            actual: 1500.0,
+            passed: false,
+        }],
         ..LoadSummary::default()
     };
     let page = rustman_formats::report::load_html("Load <test>", &summary);

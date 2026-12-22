@@ -90,6 +90,7 @@ pub enum ReportFormat {
     Json,
     Junit,
     Html,
+    Har,
 }
 
 impl ReportFormat {
@@ -98,6 +99,7 @@ impl ReportFormat {
             Self::Json => "run.json",
             Self::Junit => "xml",
             Self::Html => "html",
+            Self::Har => "har",
         }
     }
 
@@ -106,6 +108,7 @@ impl ReportFormat {
             Self::Json => "JSON",
             Self::Junit => "JUnit XML",
             Self::Html => "HTML",
+            Self::Har => "HAR",
         }
     }
 }
@@ -1017,6 +1020,17 @@ pub enum ImportMsg {
     /// Save the environment with this id as a Postman environment file.
     /// An environment as a Postman file; `true` keeps secret values.
     ExportEnvironment(String, bool),
+    HarRepeatsToggled,
+    HarStaticFilesToggled,
+    HistoryExportOpened,
+    HistoryExportSecretsToggled,
+    HistoryExportClosed,
+    HistoryExportConfirmed,
+    /// The entries to export, read off the UI thread.
+    HistoryExportRead {
+        entries: Result<Vec<crate::domain::history::HistoryEntry>, String>,
+        include_secrets: bool,
+    },
     HeldExportConfirmed,
     HeldExportCancelled,
     /// The answer to an imported collection whose ids are taken.

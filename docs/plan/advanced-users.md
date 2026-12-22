@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 21 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PE4 (HAR), which CP3 needs, then CP2. SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 22 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: CP2 (HTTPS interception), starting with its G4 review. SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -76,7 +76,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | PE1 | Workspace find and replace | DONE | none | G1 |
 | PE2 | Multi-select and bulk actions in the tree | DONE | none | G1 |
 | PE3 | Compare across environments; variable matrix | DONE | none | G1 |
-| PE4 | HAR import and export | NOT STARTED | CP3 | G1 |
+| PE4 | HAR import and export | DONE | CP3 | G1 |
 
 ### Track PR: Protocols
 
@@ -712,13 +712,20 @@ Exit criteria:
 
 ## Phase PE4: HAR import and export
 
-Status: NOT STARTED · Blocks: CP3 · Depends on: G1 · Est: 2 days
+Status: DONE · Blocks: CP3 · Depends on: G1 · Est: 2 days
 
-- [ ] PE4.1 `rustman-formats::har`: HAR 1.2 parse (never panics, fuzz test like `crates/rustman-formats/tests/fuzz_*.rs`) into an imported collection, optional "dedupe same method+URL" and "drop static assets"; registered in `FormatRegistry`.
-- [ ] PE4.2 Export history entries, a runner run or captures as HAR; secrets masked unless "include secrets".
+- [x] PE4.1 `rustman-formats::har`: HAR 1.2 parse (never panics, fuzz test like `crates/rustman-formats/tests/fuzz_*.rs`) into an imported collection, optional "dedupe same method+URL" and "drop static assets"; registered in `FormatRegistry`.
+- [x] PE4.2 Export history entries, a runner run or captures as HAR; secrets masked unless "include secrets".
+
+Notes:
+- Code: `crates/rustman-formats/src/har/`, `crates/rustman-core/src/capture/request.rs` (a captured call as an editable request), `src/app/update/import/history.rs`. `Capture` is the one model history, runs and captures are exported through.
+- Repeats are calls with the same method, URL and body, not only the same method and URL, so different GraphQL calls to one address are all kept. Both filters are on by default, have a switch each in the Import dialog, and what they left out is counted in the import summary.
+- History is exported from its header with an "Include secrets" switch; its `{{variables}}` take the values they have at export, and responses are not in the file because history does not keep them. A run is exported from "Save report", always without secrets, with only method, URL, status, time and size.
+- A multipart body is imported as raw text with its boundary, not as form rows.
+- Reports now also mask a password in a URL (`https://user:***@host`).
 
 Exit criteria:
-- [ ] Chrome and Firefox HAR fixtures import; export re-imports equal.
+- [x] Chrome and Firefox HAR fixtures import; export re-imports equal.
 
 ---
 
@@ -837,7 +844,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | CP1 | this commit | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |
+| 2026-12-22 | PE4 | this commit | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |
+| 2026-12-22 | CP1 | `228a974` | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |
 | 2026-12-22 | MK4 | `f604ce7` | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |
 | 2026-12-22 | MK3 | `911de92` | Mocks panel, call log, `{{mockUrl}}`, automatic start, example conditions in the Examples tab, `rustman-cli mock`. |
 | 2026-12-22 | MK2 | `dca798c` | Templates in example headers and bodies, body conditions and status override on examples. |

@@ -2,6 +2,8 @@
 
 use rustman_core::text::head_capped;
 
+use crate::har::{self, HarOptions};
+
 use super::{ImportOutcome, httpie_export, native_import, postman, swagger};
 
 /// Bytes of a file the importers look at to recognise it.
@@ -30,14 +32,20 @@ pub struct FormatRegistry {
 }
 
 impl FormatRegistry {
-    /// Postman, Rustman, HTTPie exports and OpenAPI/Swagger.
+    /// Postman, Rustman, HTTPie exports, OpenAPI/Swagger and HAR.
     pub fn standard() -> Self {
+        Self::with_har_options(HarOptions::default())
+    }
+
+    /// [`Self::standard`], leaving out of HAR files what `options` say.
+    pub fn with_har_options(options: HarOptions) -> Self {
         Self {
             importers: vec![
                 Box::new(Postman),
                 Box::new(Native),
                 Box::new(HttpieExport),
                 Box::new(OpenApi),
+                Box::new(Har(options)),
             ],
         }
     }
@@ -192,6 +200,26 @@ impl Importer for OpenApi {
     }
 }
 
+struct Har(HarOptions);
+
+impl Importer for Har {
+    fn name(&self) -> &'static str {
+        "HAR file"
+    }
+
+    fn sniff(&self, head: &str) -> Confidence {
+        match (head.contains("\"log\""), head.contains("\"creator\"")) {
+            (true, true) => Confidence::Certain,
+            (true, false) => Confidence::Possible,
+            (false, _) => Confidence::No,
+        }
+    }
+
+    fn import(&self, text: &str) -> Result<ImportOutcome, String> {
+        har::import(text, self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rustman_testkit::{sample_collection, second_collection};
@@ -234,6 +262,8 @@ mod tests {
             (fixture("petstore-oas3.json"), "OpenAPI spec"),
             (fixture("petstore-swagger2.json"), "OpenAPI spec"),
             (fixture("storefront-oas3.json"), "OpenAPI spec"),
+            (fixture("chrome.har"), "HAR file"),
+            (fixture("firefox.har"), "HAR file"),
             (native, "Rustman collection"),
             (httpie.to_owned(), "HTTPie export"),
         ];
@@ -280,7 +310,7 @@ mod tests {
         let err = registry.import("hello").unwrap_err();
         assert_eq!(
             err,
-            "Not a Postman collection, Rustman collection, HTTPie export, OpenAPI spec or line list."
+            "Not a Postman collection, Rustman collection, HTTPie export, OpenAPI spec, HAR file or line list."
         );
     }
 }
