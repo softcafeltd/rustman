@@ -132,7 +132,7 @@ fn suites<'a>(entries: &'a [Entry<'a>]) -> Vec<(&'a str, Vec<&'a Outcome>)> {
 }
 
 fn is_error(outcome: &Outcome) -> bool {
-    !outcome.skipped && outcome.error.is_some()
+    !outcome.passed && outcome.error.is_some()
 }
 
 pub fn xml_escape(text: &str) -> String {

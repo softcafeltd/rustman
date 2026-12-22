@@ -2,6 +2,7 @@
 //! command line, for scripts and CI.
 
 mod args;
+mod flow;
 mod load;
 mod mock;
 mod report;
@@ -37,6 +38,14 @@ fn main() -> ExitCode {
             }
         },
         Ok(Command::Load(options)) => match load::load(&options) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("rustman-cli: {e}");
+                ExitCode::from(2)
+            }
+        },
+        Ok(Command::Flow(args)) => match flow::flow(&args) {
             Ok(true) => ExitCode::SUCCESS,
             Ok(false) => ExitCode::FAILURE,
             Err(e) => {

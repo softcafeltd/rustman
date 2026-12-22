@@ -1702,3 +1702,199 @@ fn a_mock_of_an_api_spec_answers_and_validates_without_examples() {
     assert!(mock.get("/pets/7").ends_with(r#"{"id":1}"#));
     assert!(mock.get("/pets/rex").starts_with("HTTP/1.1 400 "));
 }
+
+/// Two ids listed, each fetched in turn, after a call whose failure leads on.
+fn flow_shop(base: &str, first_path: &str) -> ImportedCollection {
+    use rustman_core::checks::VariableScope;
+    use rustman_core::flow::{Assignment, Flow, NodeKind, Port};
+
+    let (mut collection, _) = collection();
+    collection.variables = vec![Variable {
+        key: "base".into(),
+        value: base.into(),
+        ..Variable::new_empty()
+    }];
+    let requests = vec![
+        request(&collection, "First", first_path, 0),
+        request(&collection, "Detail", "/items/{{id}}", 1),
+    ];
+    let mut flow = Flow::new(collection.id.clone(), "Checkout".into());
+    let send = |request: &SavedRequest| NodeKind::Request {
+        request_id: request.id.clone(),
+    };
+    let ids = NodeKind::SetVariables {
+        assignments: vec![Assignment {
+            scope: VariableScope::Environment,
+            name: "ids".into(),
+            template: "[4,5]".into(),
+        }],
+    };
+    let each = NodeKind::ForEach {
+        variable: "ids".into(),
+        path: "$".into(),
+        item_var: "id".into(),
+    };
+    let first = flow.add("First".into(), send(&requests[0]), (0.0, 0.0));
+    let ids = flow.add("Ids".into(), ids, (300.0, 0.0));
+    let each = flow.add("Each".into(), each, (600.0, 0.0));
+    let detail = flow.add("Detail".into(), send(&requests[1]), (900.0, 0.0));
+    flow.connect(&first, Port::Ok, &ids);
+    flow.connect(&ids, Port::Next, &each);
+    flow.connect(&each, Port::Each, &detail);
+    flow.connect(&detail, Port::Ok, &each);
+    ImportedCollection {
+        collection,
+        requests,
+        groups: Vec::new(),
+        flows: vec![flow],
+    }
+}
+
+fn shared(dir: &TempDir, shop: &ImportedCollection) -> String {
+    let path = dir.path().join("shop.json");
+    std::fs::write(&path, native_export(shop, ExportOptions::default())).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+fn paths(sent: &Receiver<String>) -> Vec<String> {
+    let path = |head: &String| head.split(' ').nth(1).unwrap_or_default().to_owned();
+    heads(sent).iter().map(path).collect()
+}
+
+#[test]
+fn a_flow_runs_from_a_file_and_from_the_saved_data() {
+    let dir = TempDir::new("cli-flow");
+    let (base, sent) = serve();
+    let shop = flow_shop(&base, "/ok");
+    let file = shared(&dir, &shop);
+    let strict = ["flow", &file, "--flow", "Checkout", "--strict"];
+    assert_eq!(cli(&strict).status.code(), Some(1), "{{token}} is missing");
+    paths(&sent);
+    let output = cli(&[&strict[..], &["--var", "token=x"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(paths(&sent), ["/ok", "/items/4", "/items/5"]);
+    let printed = stdout(&output);
+    let labels: Vec<&str> = printed
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        labels,
+        ["200", "set", "1/2", "200", "2/2", "200", "done", "3"]
+    );
+    assert!(printed.ends_with("3 requests, 0 failed\n"), "{printed}");
+
+    let data = TempDir::new("cli-flow-data");
+    let mut store = SqliteStore::open(data.path()).unwrap();
+    let mut changes = vec![Change::PutCollection(shop.collection.clone())];
+    for request in &shop.requests {
+        changes.push(Change::PutRequest(Box::new(request.clone())));
+    }
+    changes.push(Change::PutFlow(Box::new(shop.flows[0].clone())));
+    store.apply(&changes).unwrap();
+    drop(store);
+    let id = &shop.flows[0].id;
+    let data_dir = data_dir_arg(&data);
+    let output = cli(&["flow", "Shop", "--flow", id, "--data-dir", &data_dir]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(paths(&sent).len(), 3);
+}
+
+#[test]
+fn a_failure_nothing_handles_ends_the_flow_and_a_handled_one_does_not() {
+    use rustman_core::flow::Port;
+
+    let dir = TempDir::new("cli-flow-fail");
+    let (base, sent) = serve();
+    let mut shop = flow_shop(&base, "/fail");
+    let junit = dir.path().join("junit.xml");
+    let junit_arg = junit.to_string_lossy().into_owned();
+    let run = |shop: &ImportedCollection| {
+        let file = shared(&dir, shop);
+        let reports = ["--reporter", "junit", "--out", &junit_arg];
+        cli(&[&["flow", &file, "--flow", "Checkout"][..], &reports].concat())
+    };
+    let output = run(&shop);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(paths(&sent), ["/fail"]);
+    let said = stderr(&output);
+    assert!(said.contains("its fail port leads nowhere"), "{said}");
+    let report = std::fs::read_to_string(&junit).unwrap();
+    assert!(report.contains("failures=\"1\""), "{report}");
+    assert!(report.contains("classname=\"Checkout\""), "{report}");
+
+    let nodes = &shop.flows[0].nodes;
+    let (first, ids) = (nodes[0].id.clone(), nodes[1].id.clone());
+    shop.flows[0].connect(&first, Port::Fail, &ids);
+    let output = run(&shop);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(paths(&sent), ["/fail", "/items/4", "/items/5"]);
+    let report = std::fs::read_to_string(&junit).unwrap();
+    assert!(report.contains("failures=\"0\""), "{report}");
+    assert!(
+        report.contains("-&gt; 500"),
+        "still says what came: {report}"
+    );
+}
+
+#[test]
+fn a_step_that_goes_wrong_fails_the_flow_and_is_in_the_report() {
+    use rustman_core::flow::NodeKind;
+
+    let dir = TempDir::new("cli-flow-step");
+    let (base, sent) = serve();
+    let mut shop = flow_shop(&base, "/ok");
+    if let NodeKind::SetVariables { assignments } = &mut shop.flows[0].nodes[1].kind {
+        assignments[0].template = "not json".into();
+    }
+    let file = shared(&dir, &shop);
+    let output = cli(&["flow", &file, "--flow", "Checkout", "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(paths(&sent), ["/ok"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["failed"], 1);
+    assert_eq!(report["requests"][1]["name"], "Each");
+    assert!(stderr(&output).contains("Each: "), "{}", stderr(&output));
+}
+
+#[test]
+fn a_flow_that_cannot_run_exits_2_and_sends_nothing() {
+    let dir = TempDir::new("cli-flow-usage");
+    let (base, sent) = serve();
+    let mut shop = flow_shop(&base, "/ok");
+    let file = shared(&dir, &shop);
+    let output = cli(&["flow", &file, "--flow", "Nope"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("there is Checkout"));
+    shop.requests.remove(0);
+    let file = shared(&dir, &shop);
+    let output = cli(&["flow", &file, "--flow", "Checkout"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("First: The request this node sends no longer exists"));
+    let output = cli(&["flow", &collection_file(&dir), "--flow", "Checkout"]);
+    assert!(stderr(&output).contains("has no flows"));
+    assert!(paths(&sent).is_empty());
+}
+
+/// The golden flow: its script node needs the engine.
+#[cfg(feature = "js-scripts")]
+#[test]
+fn the_golden_flow_runs() {
+    let dir = TempDir::new("cli-flow-golden");
+    let (base, sent) = serve();
+    let golden = include_str!("../../../tests/fixtures/golden/flow.json");
+    let mut shop = flow_shop(&base, "/ok");
+    let mut flow: rustman_core::flow::Flow = serde_json::from_str(golden).unwrap();
+    shop.requests[0].id = "req-full".into();
+    flow.collection_id = shop.collection.id.clone();
+    shop.flows = vec![flow];
+    let file = shared(&dir, &shop);
+    let output = cli(&["flow", &file, "--flow", "flow-login"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(paths(&sent), ["/ok"]);
+    let printed = stdout(&output);
+    for (label, count) in [("true", 1), ("waited", 1), ("done", 4), ("stop", 1)] {
+        let found = printed.lines().filter(|line| line.starts_with(label));
+        assert_eq!(found.count(), count, "{label}: {printed}");
+    }
+}

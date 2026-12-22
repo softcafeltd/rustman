@@ -2,7 +2,7 @@
 
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Border, Element, Length};
-use rustman_core::flow::{Flow, FlowEnd, NodeResult};
+use rustman_core::flow::{Flow, NodeResult};
 
 use crate::message::{FlowMsg, Message};
 use crate::state::flows::{FlowEditor, FlowRun, ShownVariable, Step};
@@ -87,19 +87,9 @@ fn summary(flow: &Flow, run: &FlowRun) -> String {
         let state = if run.stopped { "Stopped" } else { "Running" };
         return format!("{state} after {count} {steps}");
     };
-    match &summary.end {
-        FlowEnd::Finished | FlowEnd::Stopped => format!("Finished after {count} {steps}"),
-        FlowEnd::UnhandledFailure { node } => format!(
-            "{} failed, and its fail port leads nowhere",
-            node_name(flow, node)
-        ),
-        FlowEnd::Error {
-            node: Some(node),
-            message,
-        } => format!("{}: {message}", node_name(flow, node)),
-        FlowEnd::Error { message, .. } => message.clone(),
-        FlowEnd::StepCap => format!("Ended after {count} steps, the most a flow may take"),
-    }
+    summary
+        .problem(flow)
+        .unwrap_or_else(|| format!("Finished after {count} {steps}"))
 }
 
 /// How a step went, in a word or two.

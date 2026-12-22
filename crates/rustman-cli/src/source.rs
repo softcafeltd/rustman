@@ -261,11 +261,14 @@ fn saved_collection(ws: &Workspace, name: &str) -> Result<ImportedCollection, St
         .filter(|r| r.collection_id == collection.id)
         .cloned()
         .collect();
-    Ok(ImportedCollection::from_parts(
-        collection.clone(),
-        &ws.groups,
-        &requests,
-    ))
+    let flows = ws.flows.iter();
+    Ok(ImportedCollection {
+        flows: flows
+            .filter(|flow| flow.collection_id == collection.id)
+            .cloned()
+            .collect(),
+        ..ImportedCollection::from_parts(collection.clone(), &ws.groups, &requests)
+    })
 }
 
 fn allowed(env: AppEnvironment, options: &RunOptions) -> Result<AppEnvironment, String> {

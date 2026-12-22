@@ -86,6 +86,30 @@ impl FlowSummary {
     pub fn passed(&self) -> bool {
         matches!(self.end, FlowEnd::Finished | FlowEnd::Stopped)
     }
+
+    /// Why the run of `flow` did not go through.
+    pub fn problem(&self, flow: &Flow) -> Option<String> {
+        let name = |id: &NodeId| {
+            flow.node(id)
+                .map_or("Deleted node", |node| node.name.as_str())
+        };
+        match &self.end {
+            FlowEnd::Finished | FlowEnd::Stopped => None,
+            FlowEnd::UnhandledFailure { node } => Some(format!(
+                "{} failed, and its fail port leads nowhere",
+                name(node)
+            )),
+            FlowEnd::Error {
+                node: Some(node),
+                message,
+            } => Some(format!("{}: {message}", name(node))),
+            FlowEnd::Error { message, .. } => Some(message.clone()),
+            FlowEnd::StepCap => Some(format!(
+                "Ended after {} steps, the most a flow may take",
+                self.steps
+            )),
+        }
+    }
 }
 
 struct Loop {
@@ -166,9 +190,7 @@ where
                         let step = batch
                             .run_step(runner, host, collection, groups, saved)
                             .await;
-                        let failed = !step.outcome.passed
-                            || step.outcome.status == 0
-                            || step.outcome.status >= 400;
+                        let failed = !step.outcome.passed;
                         last_response = step.run.response.clone();
                         let logs = step.run.pre_request.logs.into_iter();
                         let result = RequestResult {

@@ -294,6 +294,22 @@ fn a_for_each_over_missing_or_non_json_data_fails_clearly() {
 }
 
 #[test]
+fn a_request_its_script_skips_goes_on_through_ok() {
+    let c = collection();
+    let mut skipped = request(&c, "a", "http://t/ok");
+    skipped.pre_request_script = "skip".into();
+    let host = crate::script::tests::FakeHost {
+        effects: vec![("skip", vec![crate::script::Effect::SkipRequest])],
+        ..Default::default()
+    };
+    let nodes = vec![request_node("a"), node("end", NodeKind::Stop)];
+    let flow = flow("a", nodes, vec![edge("a", Port::Ok, "end")]);
+    let (summary, urls, _) = execute_with(&flow, &[skipped], &host);
+    assert_eq!(summary.end, FlowEnd::Stopped);
+    assert!(urls.is_empty());
+}
+
+#[test]
 fn a_variable_to_set_needs_a_name() {
     let set = |name: &str| NodeKind::SetVariables {
         assignments: vec![Assignment {

@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 26 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1, FL2). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: FL3 (`rustman-cli flow`). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 27 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PR0 (request protocol field). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -67,7 +67,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 |---|---|---|---|---|
 | FL1 | Flow model, storage and engine | DONE | FL2, FL3 | TA1, G3 |
 | FL2 | Flow canvas editor with live run | DONE | none | FL1 |
-| FL3 | `rustman-cli flow` | NOT STARTED | none | FL1, TA5 |
+| FL3 | `rustman-cli flow` | DONE | none | FL1, TA5 |
 
 ### Track PE: Power editing
 
@@ -703,12 +703,12 @@ Exit criteria:
 
 ## Phase FL3: `rustman-cli flow`
 
-Status: NOT STARTED · Blocks: none · Depends on: FL1, TA5 · Est: 1 day
+Status: DONE · Blocks: none · Depends on: FL1, TA5 · Est: 1 day
 
-- [ ] FL3.1 `rustman-cli flow <SOURCE> --flow <NAME|ID> [--env] [--allow-protected] [--var] [--reporter ...]`; exit 1 when the flow ends through a `fail` path with no handler or a step fails.
+- [x] FL3.1 `rustman-cli flow <SOURCE> --flow <NAME|ID> [--env] [--allow-protected] [--var] [--reporter ...]`; exit 1 when the flow ends through a `fail` path with no handler or a step fails. A failure with a connected fail port counts as passed in the output and the reports, so they agree with the exit status. A request that its own script skips now leaves through `ok`, not `fail`.
 
 Exit criteria:
-- [ ] Integration test on the FL1 fixture.
+- [x] Integration test on the FL1 fixture (`the_golden_flow_runs`, and four more in `crates/rustman-cli/tests/cli.rs`).
 
 ---
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | FL2 | this commit | Flow editor: canvas, inspector, live run, undo, keyboard, flows in the tree and in native exports; `iced_tiny_skia` 0.14.1. |
+| 2026-12-22 | FL3 | this commit | `rustman-cli flow` with the options, output and reports of `run`. |
+| 2026-12-22 | FL2 | `4d9acd5` | Flow editor: canvas, inspector, live run, undo, keyboard, flows in the tree and in native exports; `iced_tiny_skia` 0.14.1. |
 | 2026-12-22 | CP4 | `adfe40a` | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |
 | 2026-12-22 | CP3 | `cffc560` | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |
 | 2026-12-22 | CP2 | `33169f6` | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |

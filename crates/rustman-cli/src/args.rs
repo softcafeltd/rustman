@@ -60,6 +60,14 @@ above that pick requests, an environment, TLS and a proxy, plus:
 Load exit status: 0 when every threshold passed, 1 when one failed, 2 when
 nothing could be run. Ctrl-C stops early and still reports.
 
+       rustman-cli flow <SOURCE> --flow <NAME> [OPTIONS]
+
+Runs a flow (name or id) of a collection and prints one line per step. Takes
+the options of run except --request, --data, -n and --baseline. A failed
+request whose fail port leads on does not fail the flow. Flow exit status: 0
+when the flow went through, 1 when a request failed with nothing on its fail
+port or a step went wrong, 2 when nothing could be run.
+
        rustman-cli mock <SOURCE> [OPTIONS]
 
 Answers calls on 127.0.0.1 with the examples saved in a collection, and
@@ -85,6 +93,7 @@ nothing could be run.";
 pub(crate) enum Command {
     Run(Box<RunOptions>),
     Load(Box<LoadOptions>),
+    Flow(Box<FlowArgs>),
     Mock(Box<MockArgs>),
     Help,
     Version,
@@ -124,6 +133,12 @@ pub(crate) struct LoadOptions {
     pub(crate) profile: Profile,
     pub(crate) think: Duration,
     pub(crate) thresholds: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FlowArgs {
+    pub(crate) run: RunOptions,
+    pub(crate) flow: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -172,6 +187,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, S
     match args.next().as_deref() {
         Some("run") => parse_run(args).map(|options| Command::Run(Box::new(options))),
         Some("load") => parse_load(args).map(|options| Command::Load(Box::new(options))),
+        Some("flow") => parse_flow(args).map(|args| Command::Flow(Box::new(args))),
         Some("mock") => parse_mock(args).map(|args| Command::Mock(Box::new(args))),
         Some("-h" | "--help" | "help") => Ok(Command::Help),
         Some("-V" | "--version") => Ok(Command::Version),
@@ -306,6 +322,27 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
     options.source = source.ok_or("missing SOURCE")?;
     settle_reporters(&mut options, chosen)?;
     Ok(options)
+}
+
+fn parse_flow(mut args: impl Iterator<Item = String>) -> Result<FlowArgs, String> {
+    let mut rest = Vec::new();
+    let mut flow = None;
+    while let Some(arg) = args.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        match flag {
+            "--flow" => flow = Some(inline.or_else(|| args.next()).ok_or("--flow needs a value")?),
+            "--request" | "--data" | "-n" | "--iterations" | "--baseline" | "--baseline-env" => {
+                return Err(format!("flow doesn't take the option '{flag}'"));
+            }
+            _ => rest.push(arg),
+        }
+    }
+    let run = parse_run(rest.into_iter())?;
+    let flow = flow.ok_or("flow needs --flow <NAME>")?;
+    Ok(FlowArgs { run, flow })
 }
 
 fn parse_mock(mut args: impl Iterator<Item = String>) -> Result<MockArgs, String> {
@@ -567,6 +604,31 @@ mod tests {
             let error = mock(args).unwrap_err();
             assert!(error.contains(problem), "{error}");
         }
+    }
+
+    #[test]
+    fn a_flow_is_named_and_takes_no_options_that_pick_requests() {
+        let flow = |args: &[&str]| -> Result<FlowArgs, String> {
+            let args = std::iter::once("flow").chain(args.iter().copied());
+            match parse(args.map(str::to_owned))? {
+                Command::Flow(args) => Ok(*args),
+                other => panic!("{other:?}"),
+            }
+        };
+        for args in [
+            &["Shop", "--flow", "Checkout", "--env=Local"][..],
+            &["--flow=Checkout", "--env", "Local", "Shop"],
+        ] {
+            let args = flow(args).unwrap();
+            assert_eq!((args.run.source.as_str(), args.flow.as_str()), ("Shop", "Checkout"));
+            assert_eq!(args.run.env.as_deref(), Some("Local"));
+        }
+        assert_eq!(flow(&["Shop"]).unwrap_err(), "flow needs --flow <NAME>");
+        assert_eq!(flow(&["Shop", "--flow"]).unwrap_err(), "--flow needs a value");
+        assert_eq!(
+            flow(&["Shop", "--flow", "a", "--data=x.csv"]).unwrap_err(),
+            "flow doesn't take the option '--data'"
+        );
     }
 
     fn load(args: &[&str]) -> Result<LoadOptions, String> {

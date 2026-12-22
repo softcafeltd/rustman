@@ -67,6 +67,20 @@ Every request becomes one JUnit test case, grouped into one test suite per colle
 
 `--baseline check` compares each response with the one recorded by `--baseline record`. Baselines are kept in the app's local database, so they are meant for a machine that has the app's data, not for a fresh CI runner. A collection with an API spec attached to it, or `--spec FILE`, is checked against the spec on every run.
 
+## Flows
+
+`rustman-cli flow` runs one flow of a collection, by name or id, from a Rustman collection file or the app's saved data:
+
+```yaml
+      - name: Checkout flow
+        run: |
+          rustman-cli flow collection.json --flow Checkout \
+            --var token=${{ secrets.API_TOKEN }} \
+            --reporter junit --out flow.xml
+```
+
+It takes the options of `run` except the ones that pick or repeat requests. Exit status is 0 when the flow went through, 1 when a request failed and nothing is connected to its fail port, or another step went wrong, and 2 when the flow could not be run. A failed request that the flow handles counts as passed in the reports, which still show its status.
+
 ## Load testing
 
 `rustman-cli load` runs the requests of a collection under load and checks thresholds, so a pipeline can fail when the API gets slower or starts erroring.
