@@ -228,6 +228,21 @@ impl<T: HttpTransport, C: Clock> Runner<T, C> {
         mut request: Request,
         mut env: Option<&mut AppEnvironment>,
     ) -> Run {
+        let protocol = request.protocol.or_from_url(&request.url);
+        if !protocol.is_http() {
+            return Run {
+                request,
+                pre_request: ScriptsOutcome::default(),
+                response: Some(HttpResponse {
+                    error: Some(format!(
+                        "{} requests can't be part of a run. Open the request to use it.",
+                        protocol.name()
+                    )),
+                    ..HttpResponse::default()
+                }),
+                tests: ScriptsOutcome::default(),
+            };
+        }
         let pre_request = prepare(host, pre, &mut request, env.as_deref_mut());
         if pre_request.error.is_some() || pre_request.skipped {
             return Run {
@@ -456,6 +471,26 @@ mod tests {
         assert_eq!(execution.duration, Duration::from_millis(250));
         assert_eq!(execution.outcome, Ok(response(b"hi", false)));
         assert_eq!(*runner.transport.sent.borrow(), ["https://x.io/a"]);
+    }
+
+    #[test]
+    fn a_request_of_another_protocol_fails_with_a_reason_and_is_never_sent() {
+        let runner = Runner::new(
+            Fake {
+                reply: Ok(response(b"hi", false)),
+                sent: RefCell::default(),
+            },
+            SendOptions::default(),
+        );
+        let mut request = SavedRequest::new_in("c".into(), "r".into());
+        request.url = "ws://x.io".into();
+        let host = FakeHost::default();
+        let chain = ScriptChain::default();
+        let run = block_on(runner.run(&host, &chain, &chain, request.into(), None));
+        let error = run.response.unwrap().error.unwrap();
+        assert!(error.starts_with("WebSocket requests can't"), "{error}");
+        assert!(runner.transport.sent.borrow().is_empty());
+        assert!(host.inputs.borrow().is_empty(), "no script ran");
     }
 
     #[test]

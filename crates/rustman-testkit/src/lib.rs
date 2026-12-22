@@ -224,6 +224,7 @@ pub fn blank_request(id: &str, name: &str) -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        protocol: Default::default(),
         retry: None,
         checks: Default::default(),
         examples: Vec::new(),
@@ -329,6 +330,7 @@ pub fn full_saved_request() -> SavedRequest {
         path_variables: Vec::new(),
         timeout_ms: None,
         follow_redirects: None,
+        protocol: Default::default(),
         retry: None,
         checks: Default::default(),
         examples: Vec::new(),
@@ -502,6 +504,25 @@ pub fn request_variants() -> Vec<SavedRequest> {
         r.sort_order = i64::try_from(i).expect("a handful of variants");
     }
     out
+}
+
+/// One saved request per protocol other than HTTP.
+pub fn protocol_requests() -> Vec<SavedRequest> {
+    use rustman_core::domain::protocol::Protocol;
+    [
+        (Protocol::WebSocket, "req-ws", "{{ws_url}}/live"),
+        (Protocol::SocketIo, "req-socketio", "{{base_url}}"),
+        (Protocol::Mqtt, "req-mqtt", "mqtt://localhost:1883"),
+        (Protocol::Grpc, "req-grpc", "http://localhost:50051"),
+    ]
+    .into_iter()
+    .map(|(protocol, id, url)| {
+        let mut request = blank_request(id, protocol.name());
+        request.protocol = protocol;
+        request.url = url.into();
+        request
+    })
+    .collect()
 }
 
 fn variant(id: &str) -> SavedRequest {

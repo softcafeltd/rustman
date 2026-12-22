@@ -203,6 +203,30 @@ enum Format {
     Rustman,
 }
 
+/// What a Postman file can't hold of a collection with `flows` flows and
+/// `sockets` requests made for another protocol than HTTP.
+fn lost_in_postman(flows: usize, sockets: usize) -> Option<String> {
+    let flows = match flows {
+        0 => None,
+        1 => Some("1 flow isn't in the Postman file".to_owned()),
+        n => Some(format!("{n} flows aren't in the Postman file")),
+    };
+    let sockets = match sockets {
+        0 => None,
+        1 => Some("1 request that isn't HTTP is a plain GET in the Postman file".to_owned()),
+        n => Some(format!(
+            "{n} requests that aren't HTTP are plain GETs in the Postman file"
+        )),
+    };
+    let lost: Vec<String> = flows.into_iter().chain(sockets).collect();
+    (!lost.is_empty()).then(|| {
+        format!(
+            "{}. Export as Rustman JSON to keep everything.",
+            lost.join("; ")
+        )
+    })
+}
+
 /// Closes the Export dialog and saves the collection in `format`, with
 /// secrets only when the dialog's switch was on.
 fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task<Message> {
@@ -210,16 +234,15 @@ fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task
     let Some((collection, json)) = exported(state, col_id, format) else {
         return Task::none();
     };
-    if matches!(format, Format::Postman) && !collection.flows.is_empty() {
-        let count = collection.flows.len();
-        let flows = if count == 1 {
-            "flow isn't"
-        } else {
-            "flows aren't"
-        };
-        state.status_message = Some(format!(
-            "{count} {flows} in the Postman file, which has no place for them. Export as Rustman JSON to keep them."
-        ));
+    if matches!(format, Format::Postman)
+        && let Some(lost) = lost_in_postman(
+            collection.flows.len(),
+            state.requests.get(col_id).map_or(0, |requests| {
+                requests.iter().filter(|r| !r.protocol.is_http()).count()
+            }),
+        )
+    {
+        state.status_message = Some(lost);
     }
     let name = &collection.collection.name;
     let (file_name, title) = match format {
@@ -561,6 +584,18 @@ mod tests {
     use super::{import_summary, write_atomically};
     use crate::services::import::ImportOutcome;
     use crate::test_support::TempDir;
+
+    #[test]
+    fn a_postman_export_says_what_it_loses() {
+        use super::lost_in_postman;
+        assert_eq!(lost_in_postman(0, 0), None);
+        let both = lost_in_postman(2, 1).unwrap();
+        assert!(
+            both.starts_with("2 flows aren't in the Postman file; 1 request"),
+            "{both}"
+        );
+        assert!(lost_in_postman(0, 3).unwrap().starts_with("3 requests"));
+    }
 
     #[test]
     fn the_import_summary_names_what_did_not_carry_over() {

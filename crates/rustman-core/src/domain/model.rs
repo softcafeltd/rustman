@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::collection::SavedRequest;
 use super::ids::{CollectionId, GroupId, RequestId};
 use super::oauth2::OAuth2Auth;
+use super::protocol::Protocol;
 use super::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
 };
@@ -32,6 +33,7 @@ pub struct Request {
     /// Manual order among the siblings that share this request's parent.
     pub sort_order: i64,
     pub name: String,
+    pub protocol: Protocol,
     pub method: HttpMethod,
     pub url: String,
     pub params: Vec<KeyValue>,
@@ -690,6 +692,7 @@ impl From<SavedRequest> for Request {
             path_variables: r.path_variables,
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
+            protocol: r.protocol,
             retry: r.retry,
             headers: r.headers,
             body: BodySettings {
@@ -761,6 +764,7 @@ impl From<Request> for SavedRequest {
             path_variables: r.path_variables,
             timeout_ms: r.timeout_ms,
             follow_redirects: r.follow_redirects,
+            protocol: r.protocol,
             retry: r.retry,
             body: r.body.text,
             body_type: r.body.kind.into(),
@@ -800,6 +804,8 @@ struct SavedRequestRef<'a> {
     group_id: &'a Option<GroupId>,
     sort_order: i64,
     name: &'a str,
+    #[serde(skip_serializing_if = "Protocol::is_http")]
+    protocol: Protocol,
     method: &'a HttpMethod,
     url: &'a str,
     headers: &'a [KeyValue],
@@ -853,6 +859,7 @@ impl Serialize for Request {
             group_id: &self.group_id,
             sort_order: self.sort_order,
             name: &self.name,
+            protocol: self.protocol,
             method: &self.method,
             url: &self.url,
             headers: &self.headers,

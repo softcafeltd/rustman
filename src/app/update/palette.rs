@@ -82,7 +82,7 @@ fn corpus(state: &AppState) -> Corpus<'_> {
         .flat_map(|c| state.requests.get(&c.id).into_iter().flatten())
         .map(|r| RequestItem {
             id: &r.id,
-            method: r.method.as_str(),
+            method: r.method_label(),
             name: &r.name,
             url: &r.url,
             path: path(&r.collection_id, r.group_id.as_deref()),
@@ -98,11 +98,7 @@ fn corpus(state: &AppState) -> Corpus<'_> {
         .map(|(index, tab)| TabItem {
             id: &tab.id,
             index,
-            method: if tab.is_websocket() {
-                "WS"
-            } else {
-                tab.method.as_str()
-            },
+            method: tab.method_label(),
             title: &tab.title,
             url: &tab.url,
             path: tab

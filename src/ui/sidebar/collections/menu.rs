@@ -11,8 +11,12 @@ use crate::ui::icons;
 use crate::ui::theme::{Tokens, UI_FONT};
 
 use super::model::{Row, RowKind};
+use rustman_core::domain::protocol::Protocol;
 
-const ROW_MENU_WIDTH: f32 = 200.0;
+/// The protocols besides HTTP that a new request can be made for.
+const OTHER_PROTOCOLS: [Protocol; 1] = [Protocol::WebSocket];
+
+const ROW_MENU_WIDTH: f32 = 220.0;
 const NEW_MENU_WIDTH: f32 = 320.0;
 
 /// The actions of one tree row, shown under its "…" button.
@@ -29,7 +33,10 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
     match &row.kind {
         RowKind::Collection { .. } | RowKind::Folder { .. } => {
             let parent_is_collection = matches!(row.kind, RowKind::Collection { .. });
-            entries.push(new_request(id.clone(), parent_is_collection));
+            entries.push(new_request(&id, parent_is_collection, Protocol::Http));
+            entries.extend(
+                OTHER_PROTOCOLS.map(|protocol| new_request(&id, parent_is_collection, protocol)),
+            );
             entries.push(new_folder(id.clone(), parent_is_collection));
             if parent_is_collection {
                 entries.push(
@@ -201,11 +208,21 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
 
 /// The sidebar header's "New" menu. "New folder" asks where the folder goes.
 pub fn new_menu(t: &'static Tokens) -> Element<'static, Message> {
-    let entries = vec![
+    let mut entries: Vec<Entry<'static, Message>> = vec![
         Item::new("New request", Message::Request(RequestMsg::NewTab))
             .icon(icons::file_plus())
             .shortcut(shortcut("T"))
             .into(),
+    ];
+    entries.extend(OTHER_PROTOCOLS.map(|protocol| {
+        Item::new(
+            new_request_label(protocol),
+            Message::Request(RequestMsg::NewTabFor(protocol)),
+        )
+        .icon(new_request_icon(protocol))
+        .into()
+    }));
+    entries.extend([
         Item::new(
             "New collection",
             Message::Sidebar(SidebarMsg::NewCollection),
@@ -229,20 +246,41 @@ pub fn new_menu(t: &'static Tokens) -> Element<'static, Message> {
         Item::new("Export…", Message::Import(ImportMsg::ExportAllCollections))
             .icon(icons::export())
             .into(),
-    ];
+    ]);
     menu::panel(t, entries, NEW_MENU_WIDTH)
 }
 
-fn new_request(parent_id: String, parent_is_collection: bool) -> Entry<'static, Message> {
+fn new_request(
+    parent_id: &str,
+    parent_is_collection: bool,
+    protocol: Protocol,
+) -> Entry<'static, Message> {
     Item::new(
-        "New request",
+        new_request_label(protocol),
         Message::Sidebar(SidebarMsg::NewRequestIn {
-            parent_id,
+            parent_id: parent_id.to_owned(),
             parent_is_collection,
+            protocol,
         }),
     )
-    .icon(icons::file_plus())
+    .icon(new_request_icon(protocol))
     .into()
+}
+
+fn new_request_label(protocol: Protocol) -> String {
+    if protocol.is_http() {
+        "New request".to_owned()
+    } else {
+        format!("New {} request", protocol.name())
+    }
+}
+
+fn new_request_icon(protocol: Protocol) -> iced::widget::Text<'static> {
+    if protocol.is_http() {
+        icons::file_plus()
+    } else {
+        icons::network()
+    }
 }
 
 fn new_folder(parent_id: String, parent_is_collection: bool) -> Entry<'static, Message> {

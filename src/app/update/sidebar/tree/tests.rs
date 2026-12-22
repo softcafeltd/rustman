@@ -378,6 +378,7 @@ fn every_workspace_mutation_reaches_the_rendered_tree() {
         side(SidebarMsg::NewRequestIn {
             parent_id: "b".into(),
             parent_is_collection: true,
+            protocol: Default::default(),
         }),
     );
     assert!(names(&state).contains(&"New Request".to_owned()));
@@ -460,7 +461,7 @@ fn every_workspace_mutation_reaches_the_rendered_tree() {
     assert!(matches!(
         r3.kind,
         model::RowKind::Request {
-            method: HttpMethod::Delete,
+            method: "DELETE",
             ..
         }
     ));
@@ -746,4 +747,32 @@ fn filtering_a_thousand_requests_stays_fast() {
         per_keystroke < std::time::Duration::from_millis(50),
         "{per_keystroke:?}"
     );
+}
+
+#[test]
+fn a_websocket_request_is_made_from_the_tree_and_shows_its_badge() {
+    use rustman_core::domain::protocol::Protocol;
+    let (mut state, _dir) = app();
+    send(
+        &mut state,
+        side(SidebarMsg::NewRequestIn {
+            parent_id: "b".into(),
+            parent_is_collection: true,
+            protocol: Protocol::WebSocket,
+        }),
+    );
+    let tab = state.tabs.active_tab();
+    assert_eq!(tab.effective_protocol(), Protocol::WebSocket);
+    assert_eq!(
+        state.requests["b"].last().unwrap().protocol,
+        Protocol::WebSocket
+    );
+    assert!(
+        model::rows(&state)
+            .iter()
+            .any(|row| matches!(row.kind, model::RowKind::Request { method: "WS", .. }))
+    );
+    let snapshot = crate::state::tabs::TabSnapshot::from(tab);
+    let restored = crate::state::tabs::RequestTabState::from_snapshot(snapshot);
+    assert_eq!(restored.protocol, Protocol::WebSocket);
 }

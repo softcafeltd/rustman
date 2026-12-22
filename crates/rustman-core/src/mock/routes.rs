@@ -214,8 +214,7 @@ impl RouteTable {
         options: &MockOptions,
     ) -> Self {
         let callable = |request: &&SavedRequest| {
-            let url = request.url.trim().to_ascii_lowercase();
-            !url.is_empty() && !url.starts_with("ws://") && !url.starts_with("wss://")
+            !request.url.trim().is_empty() && request.effective_protocol().is_http()
         };
         Self {
             routes: requests

@@ -1,4 +1,5 @@
 use crate::services::http::HttpResult;
+use rustman_core::domain::protocol::Protocol;
 use tokio::sync::mpsc;
 
 #[derive(Debug, Clone)]
@@ -523,6 +524,7 @@ pub enum SidebarMsg {
     NewRequestIn {
         parent_id: String,
         parent_is_collection: bool,
+        protocol: Protocol,
     },
     NewGroupIn {
         parent_id: String,
@@ -783,6 +785,7 @@ pub enum RequestMsg {
     WsSend,
     // Tabs
     NewTab,
+    NewTabFor(Protocol),
     /// By tab id: an index would point at another tab once an earlier
     /// close lands.
     CloseTab(String),

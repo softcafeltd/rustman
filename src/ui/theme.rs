@@ -648,10 +648,13 @@ impl Tokens {
         }
     }
 
-    /// Text color for a method label; "WS" (a socket, not a method) uses the
-    /// accent, matching the WebSocket chip.
+    /// Text color for a method label; a protocol's badge (not a method) uses
+    /// the accent, matching the chip in the URL bar.
     pub fn method_color(&self, method: &str) -> Color {
-        if method.eq_ignore_ascii_case("WS") {
+        if ["WS", "SIO", "MQTT", "gRPC"]
+            .iter()
+            .any(|badge| badge.eq_ignore_ascii_case(method))
+        {
             self.accent_text
         } else {
             self.methods.for_method(method)

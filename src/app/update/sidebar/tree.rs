@@ -24,7 +24,8 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         SidebarMsg::NewRequestIn {
             parent_id,
             parent_is_collection,
-        } => new_request(state, &parent_id, parent_is_collection),
+            protocol,
+        } => new_request(state, &parent_id, parent_is_collection, protocol),
         SidebarMsg::NewGroupIn {
             parent_id,
             parent_is_collection,
@@ -258,7 +259,12 @@ pub(in crate::app::update) fn new_collection(state: &mut AppState, name: &str) -
     id
 }
 
-fn new_request(state: &mut AppState, parent_id: &str, parent_is_collection: bool) {
+fn new_request(
+    state: &mut AppState,
+    parent_id: &str,
+    parent_is_collection: bool,
+    protocol: rustman_core::domain::protocol::Protocol,
+) {
     let collection_id = if parent_is_collection {
         Some(parent_id.to_owned())
     } else {
@@ -273,12 +279,13 @@ fn new_request(state: &mut AppState, parent_id: &str, parent_is_collection: bool
         .map_or(&[][..], Vec::as_slice);
     let order = workspace::next_request_order(siblings, parent_id, parent_is_collection);
     let group_id = (!parent_is_collection).then(|| parent_id.to_owned());
-    let request = SavedRequest::new_in_group(
+    let mut request = SavedRequest::new_in_group(
         collection_id.clone(),
         group_id,
         "New Request".to_owned(),
         order,
     );
+    request.protocol = protocol;
     add_request(state, request);
 }
 

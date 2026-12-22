@@ -1,5 +1,6 @@
 use base64::Engine as _;
 use iced::Task;
+use rustman_core::domain::protocol::Protocol;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -141,6 +142,13 @@ fn duplicate_tab(state: &mut AppState, id: &str) {
 }
 
 fn send(state: &mut AppState) -> Task<Message> {
+    let tab = state.tabs.active_tab();
+    match tab.effective_protocol() {
+        Protocol::Http => {}
+        Protocol::WebSocket if tab.ws.connected || tab.ws.connecting => return Task::none(),
+        Protocol::WebSocket => return handle(state, RequestMsg::WsConnect),
+        Protocol::SocketIo | Protocol::Mqtt | Protocol::Grpc => return Task::none(),
+    }
     let tab_id = state.tabs.active_tab().id.clone();
     state.protection.forget_confirmation(&tab_id);
     ask_or_send(state)
@@ -386,6 +394,10 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         }
         RequestMsg::NewTab => {
             state.tabs.new_tab();
+            return super::app_msg::focus_url_bar(state);
+        }
+        RequestMsg::NewTabFor(protocol) => {
+            state.tabs.new_tab_for(protocol);
             return super::app_msg::focus_url_bar(state);
         }
         RequestMsg::CloseTab(id) => {
@@ -742,7 +754,9 @@ pub(super) fn handle(state: &mut AppState, msg: RequestMsg) -> Task<Message> {
         RequestMsg::WsConnect => {
             let env = state.effective_env();
             let tab = state.tabs.active_tab_mut();
-            tab.ws.url = rustman_core::template::resolve_url(&tab.url, env.as_ref());
+            tab.ws.url = rustman_core::domain::protocol::socket_url(
+                &rustman_core::template::resolve_url(&tab.url, env.as_ref()),
+            );
             tab.ws.connecting = true;
             tab.ws.connected = false;
             tab.ws.messages.clear();

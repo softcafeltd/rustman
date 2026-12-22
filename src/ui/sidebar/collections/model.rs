@@ -10,7 +10,6 @@ use crate::app::AppState;
 use crate::app::tree::NodeKind;
 use crate::domain::collection::SavedRequest;
 use crate::domain::group::Group;
-use crate::domain::request::HttpMethod;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RowKind {
@@ -23,7 +22,8 @@ pub enum RowKind {
     },
     Request {
         collection_id: String,
-        method: HttpMethod,
+        /// The method, or the badge of a protocol without methods.
+        method: &'static str,
     },
     Flow,
     /// Stands in for the children of an open collection or folder that has none.
@@ -243,7 +243,7 @@ impl<'a> Index<'a> {
             depth,
             kind: RowKind::Request {
                 collection_id: request.collection_id.clone(),
-                method: request.method.clone(),
+                method: request.method_label(),
             },
         }));
         out.extend(flows.into_iter().map(|flow| Row {
@@ -275,7 +275,7 @@ pub fn fingerprint(state: &AppState) -> u64 {
     for (collection_id, requests) in &state.requests {
         collection_id.hash(&mut h);
         for r in requests {
-            (&r.id, &r.group_id, r.sort_order, &r.name, r.method.as_str()).hash(&mut h);
+            (&r.id, &r.group_id, r.sort_order, &r.name, r.method_label()).hash(&mut h);
         }
     }
     for flow in &state.flows {

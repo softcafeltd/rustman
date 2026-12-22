@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 27 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: PR0 (request protocol field). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 28 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1-FL3, PR0). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PR1 (Server-Sent Events). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -82,7 +82,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| PR0 | Explicit request protocol field | NOT STARTED | PR1-PR5 | G1, G3 |
+| PR0 | Explicit request protocol field | DONE | PR1-PR5 | G1, G3 |
 | PR1 | Server-Sent Events stream view | NOT STARTED | none | PR0 |
 | PR2 | Socket.IO | NOT STARTED | none | PR0 |
 | PR3 | MQTT | NOT STARTED | none | PR0, G2 |
@@ -160,7 +160,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | AGREED (2026-12-22), implemented in CP2; no plaintext fallback |
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | AGREED (2026-12-22), implemented in CP1 (`CaptureBuffer`) |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only. A Postman export of a collection with flows says they are left out | AGREED |
-| 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | PROPOSED |
+| 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | AGREED |
 | 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | PROPOSED |
 | 21 | Socket.IO implemented over the existing tokio-tungstenite client (Engine.IO v4 framing in `rustman-http`), no new crate | Protocol is small; avoids a dependency | PROPOSED |
 | 22 | `.proto` parsing with `protox` (pure Rust), no `protoc` binary needed | Build and runtime stay self-contained | PROPOSED |
@@ -764,14 +764,14 @@ Exit criteria:
 
 ## Phase PR0: Explicit request protocol
 
-Status: NOT STARTED · Blocks: PR1-PR5 · Depends on: G1, G3 · Est: 1 day
+Status: DONE · Blocks: PR1-PR5 · Depends on: G1, G3 · Est: 1 day
 
-- [ ] PR0.1 `SavedRequest.protocol: Protocol { Http, WebSocket, SocketIo, Mqtt, Grpc }`, default `Http` skipped on write (decision 19); scheme inference kept for old files.
-- [ ] PR0.2 New-request menu offers each protocol; tab view switches editor by protocol.
-- [ ] PR0.3 Goldens unchanged for HTTP requests; new golden for each protocol (G3).
+- [x] PR0.1 `SavedRequest.protocol: Protocol { Http, WebSocket, SocketIo, Mqtt, Grpc }`, default `Http` skipped on write (decision 19); scheme inference kept for old files.
+- [x] PR0.2 New-request menu offers each protocol; tab view switches editor by protocol. The menus offer WebSocket now; PR2, PR3 and PR4 each add their entry (`OTHER_PROTOCOLS` in `src/ui/sidebar/collections/menu.rs`) together with the editor, so no entry leads to an empty view.
+- [x] PR0.3 Goldens unchanged for HTTP requests; new golden for each protocol (G3): `saved_request_protocols.json`.
 
 Exit criteria:
-- [ ] Old collections load unchanged; `ws://` still opens the WebSocket editor.
+- [x] Old collections load unchanged; `ws://` still opens the WebSocket editor.
 
 ## Phase PR1: Server-Sent Events
 
@@ -877,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | FL3 | this commit | `rustman-cli flow` with the options, output and reports of `run`. |
+| 2026-12-22 | PR0 | this commit | Requests store their protocol; new fixture only, no existing one changed. |
+| 2026-12-22 | FL3 | `f8dcc42` | `rustman-cli flow` with the options, output and reports of `run`. |
 | 2026-12-22 | FL2 | `4d9acd5` | Flow editor: canvas, inspector, live run, undo, keyboard, flows in the tree and in native exports; `iced_tiny_skia` 0.14.1. |
 | 2026-12-22 | CP4 | `adfe40a` | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |
 | 2026-12-22 | CP3 | `cffc560` | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |

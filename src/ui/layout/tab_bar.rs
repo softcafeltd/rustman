@@ -72,11 +72,7 @@ fn is_named(tab: &RequestTabState) -> bool {
 }
 
 fn method_text(tab: &RequestTabState) -> &str {
-    if tab.is_websocket() {
-        "WS"
-    } else {
-        tab.method.as_str()
-    }
+    tab.method_label()
 }
 
 /// A dot instead of the close button: edits not yet saved, or a request

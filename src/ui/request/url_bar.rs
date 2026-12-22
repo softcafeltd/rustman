@@ -25,6 +25,7 @@ use crate::ui::theme::{
 use crate::ui::widgets::var_hover::{
     FieldText, VariableColors, VariableHighlighter, variable_format,
 };
+use rustman_core::domain::protocol::Protocol;
 
 /// Widget id of the URL editor, for Ctrl+L focus.
 pub const URL_EDITOR_ID: &str = "url-bar";
@@ -45,22 +46,21 @@ pub fn view<'a>(
     vars: Vars<'a>,
     t: &'a Tokens,
 ) -> Element<'a, Message> {
-    let ws = tab.is_websocket();
-    let lead: Element<'a, Message> = if ws {
-        ws_badge(t)
-    } else {
-        method_menu(tab, open_menu == Some(MenuId::Method), t)
+    let protocol = tab.effective_protocol();
+    let lead: Element<'a, Message> = match protocol.badge() {
+        Some(badge) => protocol_badge(badge, t),
+        None => method_menu(tab, open_menu == Some(MenuId::Method), t),
     };
     let mut bar = row![url_field(lead, tab, preview_env, vars, t)]
         .spacing(SPACE_MD)
         .align_y(Alignment::Center)
         .padding([SPACE_MD, SPACE_LG]);
-    bar = bar.push(if ws {
-        ws_action(tab, t)
-    } else {
-        send_or_cancel(tab, t)
-    });
-    if !ws {
+    match protocol {
+        Protocol::Http => bar = bar.push(send_or_cancel(tab, t)),
+        Protocol::WebSocket => bar = bar.push(ws_action(tab, t)),
+        Protocol::SocketIo | Protocol::Mqtt | Protocol::Grpc => {}
+    }
+    if protocol.is_http() {
         bar = bar.push(actions_menu(open_menu == Some(MenuId::UrlActions), t));
     }
     // The environment chip sits a step further out than the other controls.
@@ -77,7 +77,7 @@ pub fn view<'a>(
         }),
     );
     let mut outer = column![in_flight(bar, tab, t)];
-    if let Some(preview) = expanded_url(tab, preview_env, ws, t) {
+    if let Some(preview) = expanded_url(tab, preview_env, t) {
         outer = outer.push(preview);
     }
     if let Some(warning) = unresolved_line(tab, preview_env, t) {
@@ -261,8 +261,8 @@ fn method_entries<'a>(tab: &RequestTabState, t: &'a Tokens) -> Vec<Entry<'a, Mes
         .collect()
 }
 
-fn ws_badge(t: &Tokens) -> Element<'_, Message> {
-    container(text("WS").font(MONO).size(TEXT_SM).color(t.accent_text))
+fn protocol_badge<'a>(badge: &'static str, t: &'a Tokens) -> Element<'a, Message> {
+    container(text(badge).font(MONO).size(TEXT_SM).color(t.accent_text))
         .center_y(Length::Fill)
         .width(METHOD_WIDTH)
         .padding(Padding {
@@ -477,10 +477,9 @@ fn env_entries<'a>(
 fn expanded_url<'a>(
     tab: &RequestTabState,
     env: Option<&AppEnvironment>,
-    ws: bool,
     t: &'a Tokens,
 ) -> Option<Element<'a, Message>> {
-    if ws || env.is_none() || !tab.url.contains("{{") {
+    if !tab.effective_protocol().is_http() || env.is_none() || !tab.url.contains("{{") {
         return None;
     }
     let mut url = rustman_core::template::resolve_url(&tab.url, env);

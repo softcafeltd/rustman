@@ -13,6 +13,7 @@ use crate::domain::{
     response::HttpResponse,
 };
 use crate::jobs::{JobKind, JobManager};
+use rustman_core::domain::protocol::Protocol;
 
 #[derive(Debug, Default)]
 pub struct WsState {
@@ -171,6 +172,9 @@ pub struct RequestTabState {
     pub timeout_text: String,
     /// Whether a redirect response is followed; `None` follows.
     pub follow_redirects: Option<bool>,
+    /// The protocol chosen when the request was made; what the tab shows is
+    /// [`Self::effective_protocol`].
+    pub protocol: Protocol,
     /// How the request is sent again after a failure; `None` sends once.
     pub retry: Option<rustman_core::retry::Retry>,
     pub body_type: BodyType,
@@ -496,6 +500,7 @@ impl RequestTabState {
             path_variables: self.path_variables.clone(),
             timeout_ms: self.timeout_ms(),
             follow_redirects: self.follow_redirects,
+            protocol: self.protocol,
             retry: self.retry,
             checks: self.checks.clone(),
             examples: self.examples.clone(),
@@ -560,6 +565,7 @@ impl RequestTabState {
             path_variables: Vec::new(),
             timeout_text: String::new(),
             follow_redirects: None,
+            protocol: Protocol::Http,
             retry: None,
             body_type: BodyType::None,
             body_editor: make_code_editor(text.body, text.body_syntax),
@@ -940,9 +946,15 @@ impl RequestTabState {
         }
     }
 
-    pub fn is_websocket(&self) -> bool {
-        let u = self.url.trim_start().to_ascii_lowercase();
-        u.starts_with("ws://") || u.starts_with("wss://")
+    pub fn effective_protocol(&self) -> Protocol {
+        self.protocol.or_from_url(&self.url)
+    }
+
+    /// The method, or the protocol's badge when it has no methods.
+    pub fn method_label(&self) -> &'static str {
+        self.effective_protocol()
+            .badge()
+            .unwrap_or_else(|| self.method.as_str())
     }
 
     pub fn from_saved(req: &SavedRequest) -> Self {
@@ -958,6 +970,7 @@ impl RequestTabState {
             ),
             timeout_text: req.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: req.follow_redirects,
+            protocol: req.protocol,
             retry: req.retry,
             body_type: req.body_type.clone().resolve_legacy(&req.form_data_fields),
             form_fields: req.form_data_fields.clone(),
@@ -1051,6 +1064,7 @@ impl RequestTabState {
             ),
             timeout_text: snap.timeout_ms.map(|ms| ms.to_string()).unwrap_or_default(),
             follow_redirects: snap.follow_redirects,
+            protocol: snap.protocol,
             retry: snap.retry,
             headers: snap.headers,
             params,
@@ -1470,7 +1484,12 @@ impl TabManager {
 
     /// A new tab the user asked for, so it is revealed at once.
     pub fn new_tab(&mut self) {
+        self.new_tab_for(Protocol::Http);
+    }
+
+    pub fn new_tab_for(&mut self, protocol: Protocol) {
         let mut tab = RequestTabState::new();
+        tab.protocol = protocol;
         tab.revealed = true;
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
@@ -1554,6 +1573,8 @@ impl TabManager {
 pub struct TabSnapshot {
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Protocol::is_http")]
+    pub protocol: Protocol,
     pub method: HttpMethod,
     pub url: String,
     pub headers: Vec<KeyValue>,
@@ -1649,6 +1670,7 @@ impl From<&RequestTabState> for TabSnapshot {
             path_variables: t.path_variables.clone(),
             timeout_ms: t.timeout_ms(),
             follow_redirects: t.follow_redirects,
+            protocol: t.protocol,
             retry: t.retry,
             body_type: t.body_type.clone(),
             body: t.body_editor.content(),

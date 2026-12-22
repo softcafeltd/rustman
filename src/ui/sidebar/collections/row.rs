@@ -18,6 +18,7 @@ use crate::ui::theme::{
     TEXT_CAPTION, TEXT_MD, Tokens,
 };
 use crate::ui::tree_label::{Face, Measured};
+use rustman_core::domain::protocol::Protocol;
 
 use super::cache::Line;
 use super::drag_row::drag_row;
@@ -242,7 +243,7 @@ fn lead_width(row: &Row) -> f32 {
 fn body(t: &'static Tokens, line: &Line) -> Element<'static, Message> {
     let lead: Element<'static, Message> = match &line.row.kind {
         RowKind::Request { method, .. } => {
-            crate::ui::components::status_dot::method_badge(t, method.as_str(), *METHOD_COLUMN)
+            crate::ui::components::status_dot::method_badge(t, method, *METHOD_COLUMN)
         }
         RowKind::Collection { expanded, .. } | RowKind::Folder { expanded } => {
             let chevron = if *expanded {
@@ -328,6 +329,7 @@ fn empty_row(
         .on_press(Message::Sidebar(SidebarMsg::NewRequestIn {
             parent_id,
             parent_is_collection,
+            protocol: Protocol::Http,
         }))
         .padding([0.0, SPACE_XS])
         .height(CONTROL_SM)

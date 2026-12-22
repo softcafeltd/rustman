@@ -4,6 +4,7 @@ use super::model::AuthSettings;
 use super::model::{AwsSigV4Auth, DigestAuth};
 use super::oauth2::OAuth2Auth;
 use super::passthrough::Passthrough;
+use super::protocol::Protocol;
 use super::request::{
     ApiKeyLocation, AuthType, BinaryFile, BodyType, FormField, HttpMethod, KeyValue,
 };
@@ -77,6 +78,8 @@ pub struct SavedRequest {
     #[serde(default)]
     pub sort_order: i64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Protocol::is_http")]
+    pub protocol: Protocol,
     pub method: HttpMethod,
     pub url: String,
     pub headers: Vec<KeyValue>,
@@ -131,6 +134,17 @@ pub struct SavedRequest {
 }
 
 impl SavedRequest {
+    pub fn effective_protocol(&self) -> Protocol {
+        self.protocol.or_from_url(&self.url)
+    }
+
+    /// The method, or the protocol's badge when it has no methods.
+    pub fn method_label(&self) -> &'static str {
+        self.effective_protocol()
+            .badge()
+            .unwrap_or_else(|| self.method.as_str())
+    }
+
     /// A copy of this request under a fresh id, in `collection_id`, named `name`.
     pub fn duplicate_in(&self, collection_id: String, name: String) -> Self {
         Self {
@@ -167,6 +181,7 @@ impl SavedRequest {
             path_variables: Vec::new(),
             timeout_ms: None,
             follow_redirects: None,
+            protocol: Protocol::Http,
             retry: None,
             body: String::new(),
             body_type: BodyType::None,

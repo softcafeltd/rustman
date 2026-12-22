@@ -274,7 +274,7 @@ impl Pen<'_> {
         if let NodeKind::Request { request_id } = &node.kind
             && let Some(request) = canvas.requests.get(request_id.as_str())
         {
-            let method = request.method.as_str();
+            let method = request.method_label();
             self.label(Label {
                 text: method,
                 at: Point::new(left, detail_y),

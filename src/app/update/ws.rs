@@ -57,6 +57,35 @@ mod tests {
     use crate::test_support::TempDir;
 
     #[test]
+    fn sending_a_websocket_request_connects_it_once() {
+        use crate::message::RequestMsg;
+        use rustman_core::domain::protocol::Protocol;
+        let dir = TempDir::new("ws-send");
+        let mut state = crate::app::boot::load(dir.path().to_path_buf());
+        let send = |state: &mut AppState| {
+            let _ = crate::app::update::update(state, Message::Request(RequestMsg::Send));
+        };
+        let _ = crate::app::update::update(
+            &mut state,
+            Message::Request(RequestMsg::NewTabFor(Protocol::WebSocket)),
+        );
+        let tab = state.tabs.active_tab_mut();
+        assert_eq!(tab.method_label(), "WS");
+        tab.set_url("http://127.0.0.1:9/live".to_owned());
+        send(&mut state);
+        let tab = state.tabs.active_tab_mut();
+        assert!(tab.ws.connecting && !tab.is_loading);
+        assert_eq!(tab.ws.url, "ws://127.0.0.1:9/live");
+        tab.ws.connecting = false;
+        tab.ws.connected = true;
+        send(&mut state);
+        assert!(
+            state.tabs.active_tab().ws.connected,
+            "still the same socket"
+        );
+    }
+
+    #[test]
     fn frames_land_in_their_own_tab_not_the_active_one() {
         let dir = TempDir::new("ws");
         let mut state = crate::app::boot::load(dir.path().to_path_buf());

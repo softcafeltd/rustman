@@ -404,6 +404,20 @@ fn requests_saved_before_retry_load_without_it() {
 }
 
 #[test]
+fn every_protocol_reads_back_and_http_writes_none() {
+    let name = "saved_request_protocols.json";
+    let requests = rustman_testkit::protocol_requests();
+    assert_golden(name, &as_written(&requests));
+    let read: Vec<SavedRequest> = decode(name);
+    for (read, written) in read.iter().zip(&requests) {
+        assert_eq!(read.protocol, written.protocol);
+        assert_eq!(read.effective_protocol(), written.protocol);
+    }
+    assert_resaves_unchanged(name, &read);
+    assert!(as_written(&full_saved_request()).get("protocol").is_none());
+}
+
+#[test]
 fn saved_request_variants_golden_matches_serializer() {
     assert_golden(
         "saved_request_variants.json",

@@ -11,6 +11,7 @@ pub mod ids;
 pub mod model;
 pub mod oauth2;
 pub mod passthrough;
+pub mod protocol;
 pub mod request;
 pub mod resolved;
 pub mod response;
