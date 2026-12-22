@@ -26,6 +26,11 @@ pub(super) fn edit_check(checks: &mut Checks, id: &str, edit: CheckEdit) -> bool
     }
     let check = &mut checks.rules[index];
     let before = check.clone();
+    edit_rule(check, edit);
+    *check != before
+}
+
+pub(super) fn edit_rule(check: &mut Check, edit: CheckEdit) {
     match edit {
         CheckEdit::Toggle => check.enabled = !check.enabled,
         CheckEdit::Kind(kind) => check.subject = check.subject.with_kind(&kind),
@@ -34,7 +39,6 @@ pub(super) fn edit_check(checks: &mut Checks, id: &str, edit: CheckEdit) -> bool
         CheckEdit::Expected(expected) => check.expected = expected,
         CheckEdit::Remove => {}
     }
-    *check != before
 }
 
 pub(super) fn edit_extractor(checks: &mut Checks, id: &str, edit: ExtractEdit) -> bool {

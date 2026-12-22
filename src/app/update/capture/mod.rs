@@ -24,6 +24,9 @@ pub(super) fn handle(state: &mut AppState, msg: CaptureMsg) -> Task<Message> {
     match msg {
         CaptureMsg::Toggled => {
             panel.is_open = !panel.is_open;
+            if let Some(editor) = &mut state.flow_editor {
+                editor.is_open = false;
+            }
             panel.is_scrolled_back = false;
             panel.scroll_offset = 0.0;
             return follow_end(state);

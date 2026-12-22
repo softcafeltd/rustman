@@ -1,3 +1,4 @@
+use crate::flow::Flow;
 use serde::{Deserialize, Serialize};
 
 use super::collection::{Collection, SavedRequest};
@@ -106,6 +107,7 @@ pub struct ImportedCollection {
     pub collection: Collection,
     pub requests: Vec<SavedRequest>,
     pub groups: Vec<ImportedGroup>,
+    pub flows: Vec<Flow>,
 }
 
 impl ImportedCollection {
@@ -115,6 +117,7 @@ impl ImportedCollection {
         Self {
             requests: direct_requests(requests, &collection.id, true),
             groups: subtree(groups, requests, &collection.id, true),
+            flows: Vec::new(),
             collection,
         }
     }

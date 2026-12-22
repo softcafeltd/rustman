@@ -220,9 +220,9 @@ Roughly in order of how much it matters to users. The user-facing version is [RO
 
 ### 1. Flows
 
-A saved flow is a named chain of requests that runs start to finish, carrying values out of one response into the next. It needs a `Flow` domain type (an ordered list of request ids plus the extract-and-bind steps between them), storage next to collections, a runner, and a panel to build and watch a run. `rustman-cli run` already sends a collection in order through `Runner::run` with one environment carried across requests, so the runner can share that loop. `set_env` between steps is the cheap first version of extraction; a per-flow variable scope is the proper one.
+`rustman_core::flow` holds the model, `validate`, the edits (`flow/edit.rs`) and the engine: `flow::run` walks the graph over a `Batch`, so variables, scripts and auth work as in a collection run, and reports `FlowEvent`s. The editor is `src/ui/flows/` over `src/state/flows.rs`; `src/app/update/flows/edit.rs` is the only place that changes a flow, which is what makes undo and saving cover every edit.
 
-Browser capture is the harder half: open a browser from the app, record what it fires, and write it into a flow. Rustman has no embedded webview, so capture needs an external browser plus a proxy or a CDP-style hook. Unstarted and unscoped.
+Not done: recording browser calls straight into a flow. The capture proxy records them, and they can be saved to a collection and used in a flow from there.
 
 ### 2. Finish the git story
 

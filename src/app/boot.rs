@@ -314,6 +314,7 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         network_draft: crate::state::network::NetworkSettings::default(),
         network_error: None,
         capture: crate::state::capture::CapturePanel::new(proxy_ca, proxy_rules),
+        flow_editor: None,
         vault: crate::state::vault::VaultPanel::new(keys, vault_status, require_vault, sealed),
         session_dirty: newly_sealed,
         session_changed_at: std::time::Instant::now(),

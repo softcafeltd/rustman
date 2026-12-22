@@ -204,6 +204,7 @@ pub struct AppState {
     pub keyboard_modifiers: iced::keyboard::Modifiers,
     pub vault: crate::state::vault::VaultPanel,
     pub capture: crate::state::capture::CapturePanel,
+    pub flow_editor: Option<crate::state::flows::FlowEditor>,
 }
 
 /// A state booted from an empty data dir, for tests that render views.
@@ -243,6 +244,16 @@ impl AppState {
     /// keyboard.
     pub(crate) fn is_animating(&self) -> bool {
         self.splash.active() || self.tabs.tabs.iter().any(|t| t.is_loading)
+    }
+
+    /// Keys go to the flow editor's canvas.
+    pub(crate) fn flow_canvas_has_keys(&self) -> bool {
+        !self.modal_open()
+            && self.sidebar.renaming.is_none()
+            && self
+                .flow_editor
+                .as_ref()
+                .is_some_and(|editor| editor.is_open && editor.canvas_focused)
     }
 
     pub(crate) fn modal_open(&self) -> bool {
@@ -454,6 +465,14 @@ impl AppState {
         // Ctrl+Z and Tab must not reach the request tab underneath.
         if self.settings_page == Some(crate::ui::settings::Page::General) {
             return true;
+        }
+        if self.capture.is_open
+            || self
+                .flow_editor
+                .as_ref()
+                .is_some_and(|editor| editor.is_open)
+        {
+            return false;
         }
 
         let tab = self.tabs.active_tab();

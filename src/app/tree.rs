@@ -61,17 +61,29 @@ pub fn next_group_order(groups: &[Group], parent_id: &str, parent_is_collection:
 /// shape importers, exporters and git sync all speak.
 pub fn collection_from_state(state: &AppState, col: &Collection) -> ImportedCollection {
     let requests = state.requests.get(&col.id).map_or(&[][..], Vec::as_slice);
-    ImportedCollection::from_parts(col.clone(), &state.groups, requests)
+    let flows = state.flows.iter();
+    ImportedCollection {
+        flows: flows
+            .filter(|flow| flow.collection_id == col.id)
+            .cloned()
+            .collect(),
+        ..ImportedCollection::from_parts(col.clone(), &state.groups, requests)
+    }
 }
 
 /// Apply an imported (or git-synced) collection into state and the database:
 /// the collection row, every group, and every request with stable sort orders
 /// and group/collection links matching the tree. Re-applying the same
-/// collection replaces its old subtree (idempotent).
+/// collection replaces its old subtree (idempotent). Flows are only added or
+/// replaced: a source without them leaves the ones here alone.
 pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
     let col = imported.collection.clone();
     let requests: Vec<SavedRequest> = imported.all_requests().into_iter().cloned().collect();
     let groups: Vec<Group> = imported.all_groups().into_iter().map(Group::from).collect();
+    let mut flows = imported.flows.clone();
+    for flow in &mut flows {
+        flow.collection_id.clone_from(&col.id);
+    }
     let exists = state.collections.iter().any(|c| c.id == col.id);
     let old_group_ids: Vec<String> = state
         .groups
@@ -97,8 +109,20 @@ pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
             .iter()
             .map(|r| Change::PutRequest(Box::new(r.clone()))),
     );
+    changes.extend(
+        flows
+            .iter()
+            .cloned()
+            .map(|flow| Change::PutFlow(Box::new(flow))),
+    );
     state.write(changes);
 
+    for flow in flows {
+        match state.flows.iter_mut().find(|own| own.id == flow.id) {
+            Some(own) => *own = flow,
+            None => state.flows.push(flow),
+        }
+    }
     if exists {
         if let Some(existing) = state.collections.iter_mut().find(|c| c.id == col.id) {
             existing.name = col.name.clone();
@@ -114,7 +138,7 @@ pub fn insert_collection(state: &mut AppState, imported: ImportedCollection) {
 }
 
 /// `imported` under a fresh id, with fresh ids for every folder, request,
-/// example and variable in it, the links between them kept and passthrough
+/// example, flow and variable in it, the links between them kept and passthrough
 /// entries following their items.
 pub fn with_fresh_ids(mut imported: ImportedCollection) -> ImportedCollection {
     let id = fresh_id();
@@ -130,6 +154,9 @@ pub fn with_fresh_ids(mut imported: ImportedCollection) -> ImportedCollection {
         remint_group(group, &id, true, &id, &mut renames);
     }
     imported.collection.passthrough.rekey(&renames);
+    for flow in &mut imported.flows {
+        *flow = flow.copied_to(&id, &renames);
+    }
     imported
 }
 

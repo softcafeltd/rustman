@@ -16,10 +16,10 @@ use crate::{
     },
 };
 
-const KINDS: [&str; 6] = ["Status", "Time", "Header", "JSON path", "Body", "Size"];
+pub const KINDS: [&str; 6] = ["Status", "Time", "Header", "JSON path", "Body", "Size"];
 const SCOPES: [&str; 3] = ["Environment", "Collection", "Global"];
 
-fn op_labels() -> Vec<&'static str> {
+pub fn op_labels() -> Vec<&'static str> {
     Op::ALL.iter().map(|op| op.label()).collect()
 }
 

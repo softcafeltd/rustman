@@ -12,6 +12,7 @@ mod cookies;
 mod envs;
 mod examples;
 mod find;
+pub(crate) mod flows;
 mod git;
 mod import;
 use import::export_requests;
@@ -41,8 +42,12 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
     let dirty = marks_session_dirty(&message);
     let before = (state.tabs.active, state.tabs.tabs.len());
     let shown_before = state.tabs.times_shown;
+    let may_change_flow = !only_moves_or_runs(&message);
     let task = dispatch(state, message);
     mocks::follow_collections(state);
+    if may_change_flow {
+        flows::follow(state);
+    }
     crate::ui::layout::sync_strip_labels(&mut state.tabs);
     let task = if before == (state.tabs.active, state.tabs.tabs.len()) {
         task
@@ -54,6 +59,9 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
         || shown_before != state.tabs.times_shown
     {
         state.capture.is_open = false;
+        if let Some(editor) = &mut state.flow_editor {
+            editor.is_open = false;
+        }
     }
 
     if dirty {
@@ -61,6 +69,16 @@ pub(crate) fn update(state: &mut AppState, message: Message) -> Task<Message> {
         state.session_changed_at = std::time::Instant::now();
     }
     task
+}
+
+/// The flow editor's messages that come many a second and leave every flow
+/// and request as it was.
+fn only_moves_or_runs(message: &Message) -> bool {
+    use crate::message::{FlowMsg, FlowRunMsg};
+    matches!(
+        message,
+        Message::Flows(FlowMsg::View(_) | FlowMsg::Run(FlowRunMsg::Events { .. }))
+    )
 }
 
 /// Whether `message` changes persisted session state. Transient UI (autosave
@@ -88,6 +106,9 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
     ) = message
         && editor_message_is_pointer_only(editor_msg)
     {
+        return false;
+    }
+    if let Message::Flows(_) = message {
         return false;
     }
     if let Message::Capture(msg) = message {
@@ -214,6 +235,7 @@ fn dispatch(state: &mut AppState, message: Message) -> Task<Message> {
         Message::Load(msg) => load::handle(state, msg),
         Message::Mocks(msg) => mocks::handle(state, msg),
         Message::Capture(msg) => capture::handle(state, msg),
+        Message::Flows(msg) => flows::handle(state, msg),
         Message::Find(msg) => find::handle(state, msg),
         Message::Env(msg) => envs::handle(state, msg),
         Message::Protection(msg) => protection::handle(state, msg),
@@ -240,7 +262,7 @@ fn shift_click_extends_selection(
     modifiers: iced::keyboard::Modifiers,
     message: Message,
 ) -> Message {
-    use crate::message::{CaptureMsg, PausedMsg, RequestMsg, ResponseMsg, SettingsMsg};
+    use crate::message::{CaptureMsg, FlowMsg, PausedMsg, RequestMsg, ResponseMsg, SettingsMsg};
     use iced::widget::text_editor::Action;
 
     if !modifiers.shift() {
@@ -271,6 +293,9 @@ fn shift_click_extends_selection(
         }
         Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(a))) => {
             Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(extend(a))))
+        }
+        Message::Flows(FlowMsg::ScriptEdited(a)) => {
+            Message::Flows(FlowMsg::ScriptEdited(extend(a)))
         }
         Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(a))) => {
             Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(extend(a))))

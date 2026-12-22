@@ -110,6 +110,7 @@ fn collection_file(dir: &TempDir) -> String {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -145,6 +146,7 @@ fn collection_file_with_variables(dir: &TempDir, base: &str) -> String {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -241,6 +243,7 @@ fn a_request_that_inherits_sends_its_folders_auth_and_a_collection_auth_above_it
             group("open", AuthSettings::inheriting(), vec![in_open_folder]),
         ],
         collection,
+        flows: Vec::new(),
     };
     let path = dir.path().join("inherit.json");
     std::fs::write(
@@ -623,6 +626,7 @@ fn scripted_file(dir: &TempDir) -> String {
         collection,
         requests: vec![login, profile],
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -806,6 +810,7 @@ fn a_request_s_own_timeout_beats_the_flag() {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
 
@@ -911,6 +916,7 @@ fn checks_collection_file(dir: &TempDir, base: &str, expected_status: &str) -> S
         collection,
         requests: vec![first, second],
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -967,6 +973,7 @@ fn healthy_only(dir: &TempDir, base: &str) -> String {
         collection,
         requests: requests[..1].to_vec(),
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -1111,6 +1118,7 @@ fn flow_file(dir: &TempDir, scripts: [(&str, &str); 3]) -> String {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     path.to_string_lossy().into_owned()
@@ -1206,6 +1214,7 @@ fn a_pre_request_script_fetches_a_token_with_send_request_and_the_request_sends_
         collection,
         requests: vec![request],
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     let (base, server) = serve();
@@ -1257,6 +1266,7 @@ fn a_spec_checks_every_response_and_a_mismatch_fails_the_run() {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     std::fs::write(&path, native_export(&file, ExportOptions::default())).unwrap();
     let path = path.to_string_lossy().into_owned();
@@ -1547,7 +1557,13 @@ fn a_load_junit_report_has_one_case_per_threshold_and_marks_the_failed_one() {
             &report_path,
         ],
     ));
-    assert_eq!(output.status.code(), Some(1), "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
     let xml = std::fs::read_to_string(&report).unwrap();
     assert_eq!(xml.matches("<testcase ").count(), 2, "{xml}");
     assert_eq!(xml.matches("<failure ").count(), 1, "{xml}");
@@ -1561,7 +1577,11 @@ fn a_load_run_that_cannot_start_exits_2_and_says_why() {
 
     let none = cli(&["load", &file]);
     assert_eq!(none.status.code(), Some(2));
-    assert!(stderr(&none).contains("exactly one of --vus, --stages or --rps"), "{}", stderr(&none));
+    assert!(
+        stderr(&none).contains("exactly one of --vus, --stages or --rps"),
+        "{}",
+        stderr(&none)
+    );
 
     let bad = cli(&["load", &file, "--vus", "5", "--threshold", "p95 under 5"]);
     assert_eq!(bad.status.code(), Some(2));
@@ -1569,7 +1589,11 @@ fn a_load_run_that_cannot_start_exits_2_and_says_why() {
 
     let missing = cli(&["load", &file, "--vus", "1", "--request", "Nope"]);
     assert_eq!(missing.status.code(), Some(2));
-    assert!(stderr(&missing).contains("no request is called 'Nope'"), "{}", stderr(&missing));
+    assert!(
+        stderr(&missing).contains("no request is called 'Nope'"),
+        "{}",
+        stderr(&missing)
+    );
 }
 
 /// The CLI serving a mock, ended when the test ends, passed or not.
@@ -1638,11 +1662,10 @@ fn a_mock_serves_the_saved_examples_and_logs_each_call() {
     let dir = TempDir::new("cli-mock");
     let (collection, mut requests) = collection();
     requests[0].url = "{{base}}/items/{{id}}".into();
-    requests[0].examples =
-        vec![
-            rustman_core::example::SavedExample::from_parts("ok", 200, "OK", &[], "{\"a\":1}", 0)
-                .unwrap(),
-        ];
+    requests[0].examples = vec![
+        rustman_core::example::SavedExample::from_parts("ok", 200, "OK", &[], "{\"a\":1}", 0)
+            .unwrap(),
+    ];
     let file = dir.path().join("api.json");
     let exported = native_export(
         &ImportedCollection::from_parts(collection, &[], &requests),

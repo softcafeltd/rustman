@@ -10,11 +10,12 @@ use crate::message::{Message, SidebarMsg};
 use crate::state::sidebar::{Rename, TreeDrag, rename_input_id};
 use crate::ui::components::icon_button::{IconSize, icon_button_toggled};
 use crate::ui::components::menu::{self, Align};
+use crate::ui::components::status_dot::BADGE_INLINE;
 use crate::ui::components::{button, field};
 use crate::ui::icons;
 use crate::ui::theme::{
-    CONTROL_SM, ICON_LG, ICON_SM, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR, TEXT_CAPTION,
-    TEXT_MD, Tokens,
+    CONTROL_SM, ICON_LG, ICON_SM, MONO, ROW_HEIGHT, SPACE_MD, SPACE_XS, TAB_INDICATOR,
+    TEXT_CAPTION, TEXT_MD, Tokens,
 };
 use crate::ui::tree_label::{Face, Measured};
 
@@ -97,7 +98,7 @@ pub fn view(cx: &Context<'_>, index: usize, line: &Line) -> Element<'static, Mes
     let panel = menu_open.then(|| row_menu(cx.t, row));
     let id = row.id.clone();
     let selected = (cx.selected == Some(row.id.as_str()) || cx.marked.contains(&row.id))
-        && matches!(row.kind, RowKind::Request { .. });
+        && matches!(row.kind, RowKind::Request { .. } | RowKind::Flow);
     let base = draggable(cx, index, line, selected);
     let actions = actions_button(cx.t, id, menu_open);
     if cx.drag.is_some() {
@@ -233,7 +234,7 @@ pub fn label_budget(row: &Row, width: f32) -> f32 {
 
 fn lead_width(row: &Row) -> f32 {
     match row.kind {
-        RowKind::Request { .. } => *METHOD_COLUMN,
+        RowKind::Request { .. } | RowKind::Flow => *METHOD_COLUMN,
         _ => INDENT,
     }
 }
@@ -257,6 +258,15 @@ fn body(t: &'static Tokens, line: &Line) -> Element<'static, Message> {
             ]
             .into()
         }
+        RowKind::Flow => container(
+            text("FLOW")
+                .size(TEXT_CAPTION)
+                .font(MONO)
+                .color(t.text_muted),
+        )
+        .padding([0.0, BADGE_INLINE])
+        .width(*METHOD_COLUMN)
+        .into(),
         RowKind::Empty { .. } => Space::new().into(),
     };
     let label = line.label.view(line.fitted.as_deref(), t.text, t);

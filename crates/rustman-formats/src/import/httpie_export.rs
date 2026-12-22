@@ -99,5 +99,6 @@ pub fn import(json: &str) -> Result<Vec<ImportedCollection>, String> {
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     }])
 }

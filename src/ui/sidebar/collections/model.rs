@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
+use rustman_core::flow::Flow;
+
 use crate::app::AppState;
 use crate::app::tree::NodeKind;
 use crate::domain::collection::SavedRequest;
@@ -23,6 +25,7 @@ pub enum RowKind {
         collection_id: String,
         method: HttpMethod,
     },
+    Flow,
     /// Stands in for the children of an open collection or folder that has none.
     Empty {
         parent_is_collection: bool,
@@ -44,7 +47,7 @@ impl Row {
             RowKind::Collection { .. } => Some(NodeKind::Collection),
             RowKind::Folder { .. } => Some(NodeKind::Group),
             RowKind::Request { .. } => Some(NodeKind::Request),
-            RowKind::Empty { .. } => None,
+            RowKind::Flow | RowKind::Empty { .. } => None,
         }
     }
 
@@ -57,9 +60,9 @@ impl Row {
 }
 
 /// Every visible row, top to bottom: each collection, then (when open) its
-/// folders and requests in their saved order, folders first. While the
-/// panel's filter holds text, only the requests whose name or URL contains
-/// it show, under their collections and folders, all open.
+/// folders, requests and flows in their saved order. While the panel's
+/// filter holds text, only the requests whose name or URL contains it and
+/// the flows whose name does show, under their collections and folders, all open.
 pub fn rows(state: &AppState) -> Vec<Row> {
     let mut index = Index::new(state);
     index.matches = Matches::find(state, &state.sidebar.tree_filter);
@@ -92,10 +95,11 @@ struct Index<'a> {
     matches: Option<Matches<'a>>,
 }
 
-/// What a filter keeps: the matching requests and every folder and
+/// What a filter keeps: the matching requests and flows and every folder and
 /// collection above one.
 struct Matches<'a> {
     requests: HashSet<&'a str>,
+    flows: HashSet<&'a str>,
     folders: HashSet<&'a str>,
     collections: HashSet<&'a str>,
 }
@@ -111,6 +115,7 @@ impl<'a> Matches<'a> {
             state.groups.iter().map(|g| (g.id.as_str(), g)).collect();
         let mut matches = Matches {
             requests: HashSet::new(),
+            flows: HashSet::new(),
             folders: HashSet::new(),
             collections: HashSet::new(),
         };
@@ -132,6 +137,12 @@ impl<'a> Matches<'a> {
                     break;
                 }
                 next = (!group.parent_is_collection).then_some(group.parent_id.as_str());
+            }
+        }
+        for flow in &state.flows {
+            if flow.name.to_lowercase().contains(&needle) {
+                matches.flows.insert(flow.id.as_str());
+                matches.collections.insert(flow.collection_id.as_str());
             }
         }
         Some(matches)
@@ -192,11 +203,18 @@ impl<'a> Index<'a> {
         } else {
             self.grouped.get(parent).cloned().unwrap_or_default()
         };
+        let mut flows: Vec<&Flow> = state
+            .flows
+            .iter()
+            .filter(|flow| parent_is_collection && flow.collection_id == parent)
+            .collect();
         if let Some(matches) = &self.matches {
+            flows.retain(|flow| matches.flows.contains(flow.id.as_str()));
             folders.retain(|g| matches.folders.contains(g.id.as_str()));
             requests.retain(|r| matches.requests.contains(r.id.as_str()));
         }
-        if folders.is_empty() && requests.is_empty() && self.matches.is_none() {
+        let is_empty = folders.is_empty() && requests.is_empty() && flows.is_empty();
+        if is_empty && self.matches.is_none() {
             out.push(Row {
                 id: parent.to_owned(),
                 name: String::new(),
@@ -228,6 +246,12 @@ impl<'a> Index<'a> {
                 method: request.method.clone(),
             },
         }));
+        out.extend(flows.into_iter().map(|flow| Row {
+            id: flow.id.clone(),
+            name: flow.name.clone(),
+            depth,
+            kind: RowKind::Flow,
+        }));
     }
 }
 
@@ -253,6 +277,9 @@ pub fn fingerprint(state: &AppState) -> u64 {
         for r in requests {
             (&r.id, &r.group_id, r.sort_order, &r.name, r.method.as_str()).hash(&mut h);
         }
+    }
+    for flow in &state.flows {
+        (&flow.id, &flow.collection_id, &flow.name).hash(&mut h);
     }
     let expanded = state
         .sidebar

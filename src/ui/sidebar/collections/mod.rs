@@ -134,7 +134,7 @@ fn tree<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     }
     let cx = Context {
         t,
-        selected: selected_request(state),
+        selected: open_item(state),
         marked: &state.sidebar.selection,
         renaming: state.sidebar.renaming.as_ref(),
         menu: state.sidebar.context_menu.as_deref(),
@@ -153,8 +153,12 @@ fn tree<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
         .into()
 }
 
-/// The request open in the active tab: the tree highlights where you are.
-fn selected_request(state: &AppState) -> Option<&str> {
+/// The flow or request open in the main area: the tree highlights where you
+/// are.
+fn open_item(state: &AppState) -> Option<&str> {
+    if let Some(editor) = state.flow_editor.as_ref().filter(|editor| editor.is_open) {
+        return Some(&editor.flow_id);
+    }
     state
         .tabs
         .active_tab()

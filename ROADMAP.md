@@ -14,7 +14,6 @@ The best free, offline-first alternative to Postman: native, fast, account-free,
 
 ## Next
 
-- **Saved flows.** A named chain of requests that runs start to finish and carries values from one response into the next, sharing the runner used by the app and `rustman-cli`.
 - **Finish the Git story.** Optional commit on save, a `.gitignore` at init, one file per request so reordering stops rewriting a whole collection, conflict handling in the app, stable ordering, and secrets in query params.
 - **More import and export.** Map OpenAPI security schemes to auth, then HAR import, and HAR or OpenAPI export.
 - **Deterministic variable resolution.** Recursive substitution with cycle detection.
@@ -26,7 +25,7 @@ The best free, offline-first alternative to Postman: native, fast, account-free,
 - GraphQL schema awareness: autocomplete and validation from a fetched schema.
 - gRPC support.
 - Code generation beyond cURL.
-- Browser capture into a flow. It needs an external browser and a proxy or a DevTools-protocol hook, because Rustman has no embedded webview.
+- Turning captured browser calls into a flow in one step. The capture proxy records them and the flow editor runs them; saving them to a collection in between is still by hand.
 - A script formatter.
 
 ## Project health

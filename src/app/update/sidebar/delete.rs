@@ -35,6 +35,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
             return delete_request(state, &id, &collection_id);
         }
         SidebarMsg::EnvironmentDeleted(id) => return delete_environment(state, &id),
+        SidebarMsg::DeleteFlow(id) => return delete_flow(state, &id),
         SidebarMsg::UndoDelete => undo(state),
         SidebarMsg::UndoExpired(seq)
             if state.sidebar.undo.as_ref().is_some_and(|u| u.seq == seq) =>
@@ -190,6 +191,16 @@ fn delete_environment(state: &mut AppState, id: &str) -> Task<Message> {
     offer_undo(state, Deleted::Environment { env, index })
 }
 
+fn delete_flow(state: &mut AppState, id: &str) -> Task<Message> {
+    let Some(index) = state.flows.iter().position(|flow| flow.id == id) else {
+        return Task::none();
+    };
+    let flow = Box::new(state.flows.remove(index));
+    close_menu_if(state, |menu| menu == id);
+    state.write(vec![Change::DeleteFlow { id: id.to_owned() }]);
+    offer_undo(state, Deleted::Flow { flow, index })
+}
+
 fn offer_undo(state: &mut AppState, item: Deleted) -> Task<Message> {
     state.sidebar.deletions += 1;
     let seq = state.sidebar.deletions;
@@ -251,6 +262,17 @@ fn undo(state: &mut AppState) {
             state
                 .environments
                 .insert(index.min(state.environments.len()), env);
+        }
+        Deleted::Flow { flow, index } => {
+            if !state.collections.iter().any(|c| c.id == flow.collection_id) {
+                state.status_message = Some(format!(
+                    "Can't restore '{}': its collection is gone",
+                    flow.name
+                ));
+                return;
+            }
+            state.write(vec![Change::PutFlow(flow.clone())]);
+            state.flows.insert(index.min(state.flows.len()), *flow);
         }
     }
 }

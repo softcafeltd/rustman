@@ -210,6 +210,17 @@ fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task
     let Some((collection, json)) = exported(state, col_id, format) else {
         return Task::none();
     };
+    if matches!(format, Format::Postman) && !collection.flows.is_empty() {
+        let count = collection.flows.len();
+        let flows = if count == 1 {
+            "flow isn't"
+        } else {
+            "flows aren't"
+        };
+        state.status_message = Some(format!(
+            "{count} {flows} in the Postman file, which has no place for them. Export as Rustman JSON to keep them."
+        ));
+    }
     let name = &collection.collection.name;
     let (file_name, title) = match format {
         Format::Postman => (
@@ -341,6 +352,7 @@ pub(in crate::app::update) fn export_requests(
         collection,
         requests,
         groups: Vec::new(),
+        flows: Vec::new(),
     };
     let json = crate::services::import::native_export(
         &imported,

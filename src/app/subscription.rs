@@ -73,6 +73,9 @@ pub(crate) fn subscription(state: &AppState) -> Subscription<Message> {
     if !code_editor_focused {
         all.push(event::listen_with(tab_key));
     }
+    if state.flow_canvas_has_keys() {
+        all.push(event::listen_with(flow_canvas_keys));
+    }
     // While a collections-tree row is pressed or dragged, make sure the
     // gesture ends: the row widget reports the release itself, but this also
     // catches one it can't see (the row left the tree mid-drag, an overlay
@@ -203,6 +206,31 @@ fn tree_drag_events(event: Event, _status: event::Status, _window: window::Id) -
         }
         _ => None,
     }
+}
+
+fn flow_canvas_keys(event: Event, status: event::Status, _window: window::Id) -> Option<Message> {
+    use crate::message::{FlowEdit, FlowMsg};
+    use keyboard::key::Named;
+    let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event else {
+        return None;
+    };
+    if status == event::Status::Captured || modifiers.command() || modifiers.alt() {
+        return None;
+    }
+    let far = modifiers.shift();
+    let nudged = |right, down| FlowMsg::Edited(FlowEdit::Nudged { right, down, far });
+    let msg = match key {
+        keyboard::Key::Named(Named::Delete | Named::Backspace) => {
+            FlowMsg::Edited(FlowEdit::NodeDeleted)
+        }
+        keyboard::Key::Named(Named::ArrowLeft) => nudged(-1, 0),
+        keyboard::Key::Named(Named::ArrowRight) => nudged(1, 0),
+        keyboard::Key::Named(Named::ArrowUp) => nudged(0, -1),
+        keyboard::Key::Named(Named::ArrowDown) => nudged(0, 1),
+        keyboard::Key::Named(Named::Enter) => FlowMsg::InspectorOpened,
+        _ => return None,
+    };
+    Some(Message::Flows(msg))
 }
 
 fn tab_key(event: Event, _status: event::Status, _window_id: window::Id) -> Option<Message> {

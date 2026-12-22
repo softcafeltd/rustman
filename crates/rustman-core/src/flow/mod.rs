@@ -1,3 +1,4 @@
+mod edit;
 mod engine;
 #[cfg(test)]
 mod tests;
@@ -7,7 +8,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::checks::{Check, VariableScope};
 
-pub use engine::{FlowEnd, FlowEvent, FlowSummary, NodeResult, STEP_CAP, run};
+pub use edit::GRID;
+pub use engine::{
+    FlowEnd, FlowEvent, FlowSummary, NodeResult, RequestResult, STEP_CAP, VariableChange, run,
+};
 pub use validate::{MAX_NODES, Problem, Severity, validate};
 
 pub type NodeId = String;

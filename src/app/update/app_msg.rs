@@ -9,7 +9,7 @@ use crate::domain::collection::SavedRequest;
 use crate::domain::history::HistoryEntry;
 use crate::domain::response::{BinaryPreviewKind, HttpResponse};
 use crate::jobs::JobKind;
-use crate::message::{AppMsg, FormatTarget, Message};
+use crate::message::{AppMsg, FlowMsg, FormatTarget, Message};
 use crate::services::http::HttpResult;
 use crate::state::tabs::TestResult;
 
@@ -455,6 +455,10 @@ pub(super) fn handle(state: &mut AppState, msg: AppMsg) -> Task<Message> {
                 viewport,
                 content,
             };
+        }
+        AppMsg::FocusNextField | AppMsg::FocusPreviousField if state.flow_canvas_has_keys() => {
+            let backwards = matches!(msg, AppMsg::FocusPreviousField);
+            return super::flows::handle(state, FlowMsg::SelectionMoved { backwards });
         }
         AppMsg::FocusNextField => {
             return if state.modal_open() {

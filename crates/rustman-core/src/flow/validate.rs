@@ -58,6 +58,14 @@ pub fn validate(flow: &Flow, requests: &[SavedRequest]) -> Vec<Problem> {
                 "The request this node sends no longer exists",
             ));
         }
+        if let NodeKind::SetVariables { assignments } = &node.kind
+            && assignments.iter().any(|set| set.name.trim().is_empty())
+        {
+            problems.push(Problem::error(
+                Some(&node.id),
+                "A variable to set has no name",
+            ));
+        }
         if let NodeKind::ForEach {
             variable,
             path,

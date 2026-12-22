@@ -883,7 +883,7 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
         runner.past_runs.truncate(KEPT_PER_COLLECTION);
         writes.push(Change::PutRun(Box::new(run)));
     }
-    let keep_changes = runner.options.keep_changes;
+    let keeps_changes = runner.options.keep_changes;
     if !changes.recorded.is_empty() {
         writes.push(Change::PutBaselines(store_baselines(
             state,
@@ -891,12 +891,27 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
             changes.recorded.clone(),
         )));
     }
-    if !keep_changes {
+    if !keeps_changes {
         if !writes.is_empty() {
             state.write(writes);
         }
         return;
     }
+    writes.extend(keep_changes(state, &collection_id, changes));
+    if !writes.is_empty() {
+        state.sidebar.sync_env_rows(&state.environments);
+        state.write(writes);
+    }
+}
+
+/// Takes the variables a run left into the environment, the globals and the
+/// collection it ran with, and returns what is to be saved.
+pub(super) fn keep_changes(
+    state: &mut AppState,
+    collection_id: &str,
+    changes: RunChanges,
+) -> Vec<Change> {
+    let mut writes = Vec::new();
     if let Some(env) = state
         .environments
         .iter_mut()
@@ -917,10 +932,7 @@ fn finish(state: &mut AppState, generation: u64, changes: RunChanges) {
         collection.variables = vars;
         writes.push(Change::PutCollection(collection.clone()));
     }
-    if !writes.is_empty() {
-        state.sidebar.sync_env_rows(&state.environments);
-        state.write(writes);
-    }
+    writes
 }
 
 fn store_baselines(

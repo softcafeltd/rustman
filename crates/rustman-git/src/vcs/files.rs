@@ -43,6 +43,7 @@ impl From<CollectionFile> for ImportedCollection {
             collection: file.collection,
             requests: file.requests,
             groups: file.groups,
+            flows: Vec::new(),
         }
     }
 }

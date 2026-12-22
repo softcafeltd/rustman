@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 25 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: FL2 (flow editor). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 26 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1-CP4, PE1-PE4, FL1, FL2). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: FL3 (`rustman-cli flow`). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -66,7 +66,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | FL1 | Flow model, storage and engine | DONE | FL2, FL3 | TA1, G3 |
-| FL2 | Flow canvas editor with live run | NOT STARTED | none | FL1 |
+| FL2 | Flow canvas editor with live run | DONE | none | FL1 |
 | FL3 | `rustman-cli flow` | NOT STARTED | none | FL1, TA5 |
 
 ### Track PE: Power editing
@@ -159,7 +159,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 26 | Which params and headers a mock route must match is kept in the mock's options, by request id and name, not as a flag on the param and header rows | No change to the saved request format, the git files or the Postman export for something only the mock reads | AGREED (2026-12-22), implemented in MK1 |
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | AGREED (2026-12-22), implemented in CP2; no plaintext fallback |
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | AGREED (2026-12-22), implemented in CP1 (`CaptureBuffer`) |
-| 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
+| 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only. A Postman export of a collection with flows says they are left out | AGREED |
 | 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | PROPOSED |
 | 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | PROPOSED |
 | 21 | Socket.IO implemented over the existing tokio-tungstenite client (Engine.IO v4 framing in `rustman-http`), no new crate | Protocol is small; avoids a dependency | PROPOSED |
@@ -683,16 +683,23 @@ Exit criteria:
 
 ## Phase FL2: Flow editor
 
-Status: NOT STARTED · Blocks: none · Depends on: FL1 · Est: 6 days
+Status: DONE · Blocks: none · Depends on: FL1 · Est: 6 days
 
-- [ ] FL2.1 Sidebar: flows listed under their collection; new, rename, duplicate, delete with undo (`src/ui/sidebar/undo.rs`).
-- [ ] FL2.2 Canvas (iced `canvas`): pan/zoom, drag nodes, drag from port to port to connect, delete with Del, snap to grid; request nodes dragged from the tree.
-- [ ] FL2.3 Inspector for the selected node; validation problems listed and highlighted.
-- [ ] FL2.4 Run (with the protected-environment tick of SV2.3): nodes colour by state live; click a node to see its request/response; variables panel shows values after each step.
-- [ ] FL2.5 Keyboard reachable: Tab through nodes, arrows move, Enter opens inspector.
+- [x] FL2.1 Sidebar: flows listed under their collection; new, rename, duplicate, delete with undo (`src/ui/sidebar/undo.rs`).
+- [x] FL2.2 Canvas (iced `canvas`): pan/zoom, drag nodes, drag from port to port to connect, delete with Del, snap to grid; request nodes dragged from the tree.
+- [x] FL2.3 Inspector for the selected node; validation problems listed and highlighted.
+- [x] FL2.4 Run (with the protected-environment tick of SV2.3): nodes colour by state live; click a node to see its request/response; variables panel shows values after each step.
+- [x] FL2.5 Keyboard reachable: Tab through nodes, arrows move, Enter opens inspector.
+- [x] FL2.6 Moved here from FL1.5: native export and import carry flows with remapped request ids, and the Postman export says that flows are left out (decision 18).
+
+How it landed:
+- Core gained `flow/edit.rs` (every change of a flow, grid snapping, copying with new ids), and `flow::run` now reports the full response, console and changed variables of each step. Validation also refuses a set-variables node without a variable name.
+- The editor takes the place of the open request, like the capture view: `src/state/flows.rs` (viewport, undo, run), `src/app/update/flows/`, `src/ui/flows/` (canvas, inspector, result, run panel, toolbar).
+- A run keeps its last 300 steps and the first part of each body; the variables of older steps stay in the variables panel.
+- `iced_tiny_skia` goes from 0.14.0 to 0.14.1: the older version clips canvases in the wrong place when the app draws without a GPU, which also hid parts of the load charts.
 
 Exit criteria:
-- [ ] Build a login → list → for-each detail flow by hand and run it; reload keeps layout.
+- [x] Build a login → list → for-each detail flow by hand and run it; reload keeps layout. Done with pointer events on the real widgets against a local server (`a_login_list_and_detail_flow_is_built_with_the_pointer_run_and_kept`), not in the running app: see the smoke checklist.
 
 ## Phase FL3: `rustman-cli flow`
 
@@ -848,7 +855,7 @@ Exit criteria:
 - [ ] Secret in a query and a host outside the allowed list show the warning; "Send anyway" sends; a history entry opens with its credentials; an export with a token typed in a body asks first.
 - [ ] Mock: start, hit from curl, unmatched → create example.
 - [ ] Proxy: capture `curl -x`, HTTPS with exported CA, breakpoint edit, HAR export.
-- [ ] Flow: login → list → for-each detail, branch on 401.
+- [ ] Flow: login → list → for-each detail, branch on 401. Drag requests from the tree, pan and zoom with a mouse and a touchpad, undo a move, run against a protected environment.
 - [ ] Find/replace base URL across collections, undo.
 - [ ] SSE, Socket.IO, MQTT, gRPC unary and bidi against local servers.
 
@@ -870,7 +877,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | CP4 | this commit | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |
+| 2026-12-22 | FL2 | this commit | Flow editor: canvas, inspector, live run, undo, keyboard, flows in the tree and in native exports; `iced_tiny_skia` 0.14.1. |
+| 2026-12-22 | CP4 | `adfe40a` | Proxy rules: breakpoints with an editor, map remote, map local from a file or a mock, header changes, delays; migration 19. |
 | 2026-12-22 | CP3 | `cffc560` | Capture view: proxy start and stop, live list, detail, open in tab, replay, save to a collection or as an example, HAR export, proxy settings for three shells. |
 | 2026-12-22 | CP2 | `33169f6` | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |
 | 2026-12-22 | PE4 | `03dc2b0` | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |

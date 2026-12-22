@@ -29,6 +29,7 @@ pub enum RenameTarget {
     Group { id: String },
     Request { id: String, collection_id: String },
     Environment { id: String },
+    Flow { id: String },
 }
 
 impl RenameTarget {
@@ -37,7 +38,8 @@ impl RenameTarget {
             RenameTarget::Collection { id }
             | RenameTarget::Group { id }
             | RenameTarget::Request { id, .. }
-            | RenameTarget::Environment { id } => id,
+            | RenameTarget::Environment { id }
+            | RenameTarget::Flow { id } => id,
         }
     }
 }
@@ -148,6 +150,10 @@ pub enum Deleted {
         env: AppEnvironment,
         index: usize,
     },
+    Flow {
+        flow: Box<rustman_core::flow::Flow>,
+        index: usize,
+    },
 }
 
 impl Deleted {
@@ -163,6 +169,7 @@ impl Deleted {
             Self::Requests(_) => "requests",
             Self::Request { request, .. } => &request.name,
             Self::Environment { env, .. } => &env.name,
+            Self::Flow { flow, .. } => &flow.name,
         }
     }
 }

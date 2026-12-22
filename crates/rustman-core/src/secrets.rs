@@ -300,6 +300,7 @@ mod tests {
                 requests: Vec::new(),
                 groups: Vec::new(),
             }],
+            flows: Vec::new(),
         };
         tree.collection.auth.bearer.token = "root".into();
         tree.groups[0].auth.basic.pass = "folder".into();

@@ -15,6 +15,7 @@ use std::borrow::Cow;
 
 use rustman_core::domain::collection::{Collection, SavedRequest};
 use rustman_core::domain::group::{ImportedCollection, ImportedGroup};
+use rustman_core::flow::Flow;
 use rustman_core::secrets::strip_collection_secrets;
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +71,9 @@ struct NativeCollectionFile {
     /// Absent in files written before collections had folders.
     #[serde(default)]
     groups: Vec<ImportedGroup>,
+    /// Absent in files written before collections had flows.
+    #[serde(default)]
+    flows: Vec<Flow>,
 }
 
 #[derive(Serialize)]
@@ -77,6 +81,8 @@ struct NativeCollectionRef<'a> {
     collection: &'a Collection,
     requests: &'a [SavedRequest],
     groups: &'a [ImportedGroup],
+    #[serde(skip_serializing_if = "<[Flow]>::is_empty")]
+    flows: &'a [Flow],
 }
 
 impl<'a> From<&'a ImportedCollection> for NativeCollectionRef<'a> {
@@ -85,6 +91,7 @@ impl<'a> From<&'a ImportedCollection> for NativeCollectionRef<'a> {
             collection: &ic.collection,
             requests: &ic.requests,
             groups: &ic.groups,
+            flows: &ic.flows,
         }
     }
 }
@@ -109,6 +116,7 @@ pub fn native_import(json: &str) -> Result<Vec<ImportedCollection>, String> {
         collection: file.collection,
         requests: file.requests,
         groups: file.groups,
+        flows: file.flows,
     };
     let files = if json.trim_start().starts_with('[') {
         serde_json::from_str::<Vec<NativeCollectionFile>>(json)
@@ -164,6 +172,19 @@ mod native_tests {
         let back = native_import(json).expect("single-object form must import");
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].collection.id, "c1");
+    }
+
+    #[test]
+    fn flows_travel_with_their_collection_and_leave_no_trace_without_one() {
+        let mut shared = rustman_testkit::sample_collection();
+        let without = native_export(&shared, ExportOptions::default());
+        assert!(!without.contains("\"flows\""));
+        let mut flow = Flow::new(shared.collection.id.clone(), "Checkout".to_owned());
+        let stop = rustman_core::flow::NodeKind::Stop;
+        flow.add("End".to_owned(), stop, (20.0, 40.0));
+        shared.flows = vec![flow];
+        let text = native_export(&shared, ExportOptions::default());
+        assert_eq!(native_import(&text).unwrap()[0].flows, shared.flows);
     }
 }
 

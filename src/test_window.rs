@@ -9,7 +9,7 @@ use iced::advanced::graphics::text::font_system;
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::Id;
 use iced::advanced::widget::operation::{Operation, Outcome, Scrollable};
-use iced::{Color, Event, Pixels, Rectangle, Size, Task, Vector, mouse, window};
+use iced::{Color, Event, Pixels, Point, Rectangle, Size, Task, Vector, mouse, window};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 use crate::app::AppState;
@@ -119,6 +119,32 @@ impl TestWindow {
         offset.offset
     }
 
+    /// Hands `events` to the window with the pointer at `at`, and returns what
+    /// its widgets published.
+    pub fn input(&mut self, state: &AppState, at: Point, events: &[Event]) -> Vec<Message> {
+        let mut published = Vec::new();
+        self.with(state, |ui, renderer| {
+            let _ = ui.update(
+                events,
+                mouse::Cursor::Available(at),
+                renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut published,
+            );
+        });
+        published
+    }
+
+    /// Where the container `id` is in the window.
+    pub fn bounds_of(&mut self, state: &AppState, id: &'static str) -> Option<Rectangle> {
+        let mut bounds = BoundsOf {
+            id: Id::new(id),
+            bounds: None,
+        };
+        self.with(state, |ui, renderer| ui.operate(renderer, &mut bounds));
+        bounds.bounds
+    }
+
     /// Saves the window as `RM_BENCH_SHOTS/<name>.png`, when that is set.
     pub fn save(&mut self, state: &AppState, name: &str) {
         let Ok(folder) = std::env::var("RM_BENCH_SHOTS") else {
@@ -177,6 +203,23 @@ impl Operation for OffsetOf {
     ) {
         if id == Some(&self.id) {
             self.offset = Some(translation.y);
+        }
+    }
+}
+
+struct BoundsOf {
+    id: Id,
+    bounds: Option<Rectangle>,
+}
+
+impl Operation for BoundsOf {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&self.id) {
+            self.bounds = Some(bounds);
         }
     }
 }

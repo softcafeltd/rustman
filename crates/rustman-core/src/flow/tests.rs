@@ -294,6 +294,21 @@ fn a_for_each_over_missing_or_non_json_data_fails_clearly() {
 }
 
 #[test]
+fn a_variable_to_set_needs_a_name() {
+    let set = |name: &str| NodeKind::SetVariables {
+        assignments: vec![Assignment {
+            scope: VariableScope::Global,
+            name: name.to_owned(),
+            template: "1".to_owned(),
+        }],
+    };
+    for (name, expected) in [("a", 0), (" ", 1)] {
+        let flow = flow("set", vec![node("set", set(name))], vec![]);
+        assert_eq!(validate(&flow, &[]).len(), expected, "{name:?}");
+    }
+}
+
+#[test]
 fn validation_finds_unreachable_nodes_bad_ports_and_duplicate_connections() {
     let c = collection();
     let requests = [request(&c, "a", "http://t/ok")];
@@ -376,4 +391,61 @@ fn a_failing_script_node_ends_the_flow_with_its_message() {
     )];
     let (summary, _, _) = execute_with(&flow("s", nodes, vec![]), &[], &FakeHost::default());
     assert!(matches!(summary.end, FlowEnd::Error { ref message, .. } if message.contains("boom")));
+}
+
+#[test]
+fn a_node_reports_the_variables_it_changed_and_the_answer_it_got() {
+    let c = collection();
+    let flow = flow(
+        "set",
+        vec![
+            node(
+                "set",
+                NodeKind::SetVariables {
+                    assignments: vec![
+                        Assignment {
+                            scope: VariableScope::Global,
+                            name: "g".into(),
+                            template: "1".into(),
+                        },
+                        Assignment {
+                            scope: VariableScope::Environment,
+                            name: "e".into(),
+                            template: "{{g}}2".into(),
+                        },
+                    ],
+                },
+            ),
+            request_node("a"),
+        ],
+        vec![edge("set", Port::Next, "a")],
+    );
+    let (_, _, events) = execute(&flow, &[request(&c, "a", "http://x.test/a")]);
+    let finished: Vec<_> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            FlowEvent::NodeFinished {
+                result, changed, ..
+            } => Some((result, changed)),
+            _ => None,
+        })
+        .collect();
+    let set = |scope, name: &str, value: &str| VariableChange {
+        scope,
+        name: name.into(),
+        value: Some(value.into()),
+        secret: false,
+    };
+    assert_eq!(
+        finished[0].1,
+        [
+            set(VariableScope::Environment, "e", "12"),
+            set(VariableScope::Global, "g", "1")
+        ]
+    );
+    assert!(finished[1].1.is_empty());
+    let NodeResult::Request(result) = &finished[1].0 else {
+        panic!("a request ran");
+    };
+    assert_eq!(result.response.as_ref().unwrap().body, "{}");
 }

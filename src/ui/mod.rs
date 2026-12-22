@@ -4,6 +4,7 @@ pub mod command_palette;
 pub mod components;
 pub mod envs;
 pub mod find;
+pub mod flows;
 pub mod format;
 pub mod icons;
 pub mod layout;

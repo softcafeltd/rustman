@@ -577,6 +577,7 @@ pub fn sample_collection() -> ImportedCollection {
                 groups: Vec::new(),
             },
         ],
+        flows: Vec::new(),
     }
 }
 
@@ -596,6 +597,7 @@ pub fn second_collection() -> ImportedCollection {
         },
         requests: vec![req],
         groups: Vec::new(),
+        flows: Vec::new(),
     }
 }
 

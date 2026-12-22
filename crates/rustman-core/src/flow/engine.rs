@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use crate::domain::environment::{AppEnvironment, layered_with_globals};
 use crate::domain::group::Group;
 use crate::domain::model::Request;
 use crate::domain::response::HttpResponse;
-use crate::domain::variable::apply_script_changes;
+use crate::domain::variable::{Variable, VariableKind, apply_script_changes};
 use crate::json_path::JsonPath;
 use crate::run::{Clock, HttpTransport, Runner};
 use crate::script::{ScriptChain, ScriptHost, prepare};
@@ -21,8 +21,25 @@ use crate::template::substitute;
 pub const STEP_CAP: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RequestResult {
+    pub outcome: Outcome,
+    /// `None` when nothing was sent.
+    pub response: Option<HttpResponse>,
+    pub logs: Vec<String>,
+}
+
+/// A variable a node set, or removed when it has no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariableChange {
+    pub scope: VariableScope,
+    pub name: String,
+    pub value: Option<String>,
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum NodeResult {
-    Request(Box<Outcome>),
+    Request(Box<RequestResult>),
     Condition(bool),
     Delay,
     Variables,
@@ -40,6 +57,7 @@ pub enum FlowEvent {
         node: NodeId,
         result: NodeResult,
         port: Option<Port>,
+        changed: Vec<VariableChange>,
     },
     Done(FlowSummary),
 }
@@ -125,6 +143,7 @@ where
     let mut last_response: Option<HttpResponse> = None;
     let mut current = flow.entry.clone();
     let mut steps = 0;
+    let mut known = values(batch, collection);
     let end = loop {
         if steps >= STEP_CAP {
             break FlowEnd::StepCap;
@@ -151,8 +170,14 @@ where
                             || step.outcome.status == 0
                             || step.outcome.status >= 400;
                         last_response = step.run.response.clone();
+                        let logs = step.run.pre_request.logs.into_iter();
+                        let result = RequestResult {
+                            outcome: step.outcome,
+                            response: step.run.response,
+                            logs: logs.chain(step.run.tests.logs).collect(),
+                        };
                         Finished::through(
-                            NodeResult::Request(Box::new(step.outcome)),
+                            NodeResult::Request(Box::new(result)),
                             if failed { Port::Fail } else { Port::Ok },
                         )
                     }
@@ -200,10 +225,14 @@ where
             },
         };
         let Finished { result, port, end } = finished;
+        let now = values(batch, collection);
+        let changed = changes(&known, &now);
+        known = now;
         on_event(FlowEvent::NodeFinished {
             node: node.id.clone(),
             result,
             port,
+            changed,
         });
         if let Some(end) = end {
             break match end {
@@ -230,6 +259,59 @@ where
     let summary = FlowSummary { steps, end };
     on_event(FlowEvent::Done(summary.clone()));
     summary
+}
+
+/// Each scope's variables, with whether they are secret, in the order of
+/// [`VariableScope::ALL`].
+type Values = [BTreeMap<String, (String, bool)>; 3];
+
+fn values(batch: &Batch, collection: &Collection) -> Values {
+    let listed = |variables: &[Variable]| {
+        variables
+            .iter()
+            .map(|variable| {
+                let is_secret = variable.kind == VariableKind::Secret;
+                let value = variable.effective_value().to_owned();
+                (variable.key.clone(), (value, is_secret))
+            })
+            .collect()
+    };
+    let own = batch
+        .collection_vars
+        .get(&collection.id)
+        .map_or(collection.variables.as_slice(), Vec::as_slice);
+    let env = &batch.env;
+    [
+        env.all_values()
+            .map(|(name, value)| (name.clone(), (value.clone(), env.secret.contains(name))))
+            .collect(),
+        listed(own),
+        listed(&batch.globals),
+    ]
+}
+
+fn changes(before: &Values, after: &Values) -> Vec<VariableChange> {
+    let mut changed = Vec::new();
+    for ((scope, before), after) in VariableScope::ALL.into_iter().zip(before).zip(after) {
+        let set = after
+            .iter()
+            .filter(|(name, now)| before.get(*name) != Some(*now))
+            .map(|(name, (value, secret))| (name, Some(value.clone()), *secret));
+        let removed = before
+            .iter()
+            .filter(|(name, _)| !after.contains_key(*name))
+            .map(|(name, (_, secret))| (name, None, *secret));
+        changed.extend(
+            set.chain(removed)
+                .map(|(name, value, secret)| VariableChange {
+                    scope,
+                    name: name.clone(),
+                    value,
+                    secret,
+                }),
+        );
+    }
+    changed
 }
 
 fn scope_of(batch: &Batch, collection: &Collection) -> AppEnvironment {

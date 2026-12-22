@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use iced::Task;
+use rustman_core::flow::Flow;
 use rustman_core::store::Change;
 
 use crate::app::AppState;
@@ -33,6 +34,8 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         }
         SidebarMsg::DuplicateCollection(id) => return duplicate_collection(state, &id),
         SidebarMsg::DuplicateFolder(id) => return duplicate_folder(state, &id),
+        SidebarMsg::NewFlowIn(collection_id) => new_flow(state, collection_id),
+        SidebarMsg::DuplicateFlow(id) => return duplicate_flow(state, &id),
         SidebarMsg::RenameStarted(target) => return start_rename(state, target),
         SidebarMsg::RenameEdited(name) => {
             if let Some(target) = state.sidebar.renaming.as_ref().map(|r| r.target.clone()) {
@@ -161,9 +164,49 @@ fn click(state: &mut AppState, id: String) -> Task<Message> {
                 return start_rename(state, RenameTarget::Request { id, collection_id });
             }
         }
+        None if state.flows.iter().any(|flow| flow.id == id) => {
+            super::super::flows::open(state, id.clone());
+            if double {
+                return start_rename(state, RenameTarget::Flow { id });
+            }
+        }
         None => {}
     }
     Task::none()
+}
+
+fn new_flow(state: &mut AppState, collection_id: String) {
+    state.sidebar.context_menu = None;
+    state.sidebar.expanded.insert(collection_id.clone());
+    let flow = Flow::new(collection_id, NEW_FLOW.to_owned());
+    let id = flow.id.clone();
+    state.write(vec![Change::PutFlow(Box::new(flow.clone()))]);
+    state.flows.push(flow);
+    super::super::flows::open(state, id);
+}
+
+/// Copies a flow, which sends the same requests, and opens its rename field.
+fn duplicate_flow(state: &mut AppState, id: &str) -> Task<Message> {
+    state.sidebar.context_menu = None;
+    let Some(original) = state.flows.iter().find(|flow| flow.id == id) else {
+        return Task::none();
+    };
+    let names: Vec<&str> = state
+        .flows
+        .iter()
+        .filter(|flow| flow.collection_id == original.collection_id)
+        .map(|flow| flow.name.as_str())
+        .collect();
+    let mut copy = original.copied_to(&original.collection_id, &HashMap::new());
+    copy.name = clone_name(&original.name, &names);
+    let target = RenameTarget::Flow {
+        id: copy.id.clone(),
+    };
+    state.write(vec![Change::PutFlow(Box::new(copy.clone()))]);
+    let copy_id = copy.id.clone();
+    state.flows.push(copy);
+    super::super::flows::open(state, copy_id);
+    start_rename(state, target)
 }
 
 fn toggle_expanded(state: &mut AppState, id: &str) {
@@ -181,6 +224,10 @@ fn find_request<'a>(
     requests.values().flatten().find(|r| r.id == id)
 }
 
+fn find_flow<'a>(flows: &'a [Flow], id: &str) -> Option<&'a Flow> {
+    flows.iter().find(|flow| flow.id == id)
+}
+
 fn open_request(state: &mut AppState, id: &str) {
     let Some(request) = find_request(&state.requests, id) else {
         return;
@@ -192,6 +239,7 @@ fn open_request(state: &mut AppState, id: &str) {
 
 pub(in crate::app::update) const NEW_COLLECTION: &str = "New Collection";
 pub(super) const NEW_FOLDER: &str = "New Folder";
+const NEW_FLOW: &str = "New Flow";
 
 /// Adds a collection and returns its id.
 pub(in crate::app::update) fn new_collection(state: &mut AppState, name: &str) -> String {
@@ -409,6 +457,7 @@ fn start_rename(state: &mut AppState, target: RenameTarget) -> Task<Message> {
             .iter()
             .find(|e| &e.id == id)
             .map(|e| e.name.clone()),
+        RenameTarget::Flow { id } => find_flow(&state.flows, id).map(|flow| flow.name.clone()),
     };
     let Some(original) = original else {
         return Task::none();
@@ -451,6 +500,9 @@ pub(in crate::app) fn finish_rename(state: &mut AppState) {
             .iter()
             .find(|e| &e.id == id)
             .map(|e| Change::PutEnvironment(e.clone())),
+        RenameTarget::Flow { id } => {
+            find_flow(&state.flows, id).map(|flow| Change::PutFlow(Box::new(flow.clone())))
+        }
         RenameTarget::Request { id, .. } => {
             find_request(&state.requests, id).map(|r| Change::RenameRequest {
                 id: id.clone(),
@@ -499,6 +551,7 @@ fn current_name<'a>(state: &'a AppState, target: &RenameTarget) -> Option<&'a st
             .iter()
             .find(|e| &e.id == id)
             .map(|e| e.name.as_str()),
+        RenameTarget::Flow { id } => find_flow(&state.flows, id).map(|flow| flow.name.as_str()),
     }
 }
 
@@ -519,6 +572,11 @@ fn apply_name(state: &mut AppState, target: &RenameTarget, name: String) {
         RenameTarget::Environment { id } => {
             if let Some(environment) = state.environments.iter_mut().find(|e| &e.id == id) {
                 environment.name = name;
+            }
+        }
+        RenameTarget::Flow { id } => {
+            if let Some(flow) = state.flows.iter_mut().find(|flow| &flow.id == id) {
+                flow.name = name;
             }
         }
         RenameTarget::Request { id, collection_id } => {

@@ -109,6 +109,7 @@ pub fn import(text: &str, options: HarOptions) -> Result<ImportOutcome, String> 
             collection,
             requests,
             groups: Vec::new(),
+            flows: Vec::new(),
         }],
         warnings,
     })

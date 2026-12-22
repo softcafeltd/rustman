@@ -1085,6 +1085,7 @@ fn random_collection(rng: &mut Rng) -> ImportedCollection {
         collection,
         requests,
         groups,
+        flows: Vec::new(),
     }
 }
 

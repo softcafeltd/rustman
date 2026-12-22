@@ -48,6 +48,7 @@ pub fn import(input: &str) -> Result<ImportOutcome, String> {
             collection,
             requests,
             groups: Vec::new(),
+            flows: Vec::new(),
         }],
         warnings,
     })

@@ -31,6 +31,13 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
             let parent_is_collection = matches!(row.kind, RowKind::Collection { .. });
             entries.push(new_request(id.clone(), parent_is_collection));
             entries.push(new_folder(id.clone(), parent_is_collection));
+            if parent_is_collection {
+                entries.push(
+                    Item::new("New flow", side(SidebarMsg::NewFlowIn(id.clone())))
+                        .icon(icons::network())
+                        .into(),
+                );
+            }
             entries.push(Entry::Separator);
             let target = if parent_is_collection {
                 RenameTarget::Collection { id: id.clone() }
@@ -176,6 +183,16 @@ pub fn row_menu(t: &'static Tokens, row: &Row) -> Element<'static, Message> {
                 id,
                 collection_id: collection_id.clone(),
             }));
+        }
+        RowKind::Flow => {
+            entries.push(
+                Item::new("Duplicate", side(SidebarMsg::DuplicateFlow(id.clone())))
+                    .icon(icons::copy())
+                    .into(),
+            );
+            entries.push(rename(RenameTarget::Flow { id: id.clone() }));
+            entries.push(Entry::Separator);
+            entries.push(delete(SidebarMsg::DeleteFlow(id)));
         }
         RowKind::Empty { .. } => {}
     }

@@ -77,7 +77,13 @@ fn clash(state: &AppState, imported: &ImportedCollection) -> Option<Clash> {
         state.groups.iter().any(|x| x.id == g.id)
             && root_collection_of(&state.groups, &g.id).as_deref() != Some(own)
     });
-    if foreign_request || foreign_group {
+    let foreign_flow = imported.flows.iter().any(|flow| {
+        state
+            .flows
+            .iter()
+            .any(|x| x.id == flow.id && x.collection_id != own)
+    });
+    if foreign_request || foreign_group || foreign_flow {
         return Some(Clash::SharesIds);
     }
     let existing = state.collections.iter().find(|c| c.id == own)?;

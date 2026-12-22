@@ -52,6 +52,7 @@ pub(super) fn handle(state: &mut AppState, msg: SidebarMsg) -> Task<Message> {
         | SidebarMsg::DeleteConfirmed
         | SidebarMsg::DeleteCancelled
         | SidebarMsg::DeleteRequest { .. }
+        | SidebarMsg::DeleteFlow(_)
         | SidebarMsg::EnvironmentDeleted(_)
         | SidebarMsg::UndoDelete
         | SidebarMsg::UndoExpired(_) => return delete::handle(state, msg),

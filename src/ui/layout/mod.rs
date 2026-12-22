@@ -318,6 +318,13 @@ fn main_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
     if state.capture.is_open {
         return capture_area(state, t);
     }
+    if state
+        .flow_editor
+        .as_ref()
+        .is_some_and(|editor| editor.is_open)
+    {
+        return flow_area(state, t);
+    }
     let active_tab = state.tabs.active_tab();
     let active_env = state.environments.iter().find(|e| e.is_active);
     let preview_env = state.effective_env();
@@ -401,15 +408,56 @@ fn capture_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> 
         .into()
 }
 
+fn flow_area<'a>(state: &'a AppState, t: &'a Tokens) -> Element<'a, Message> {
+    use crate::message::{FlowMsg, FlowRunMsg};
+    let is_enabled = !state.modal_open();
+    let guarded = crate::ui::widgets::key_guard::key_guard(
+        column![
+            tab_bar::multi_tab_bar(state, !custom_frame(state), t),
+            crate::ui::flows::view(state)
+        ]
+        .height(Length::Fill),
+        true,
+        Message::Flows(FlowMsg::Undone),
+        Message::Flows(FlowMsg::Redone),
+        Message::Flows(FlowMsg::Run(FlowRunMsg::Started)),
+    )
+    .enabled(is_enabled)
+    .shortcuts(is_enabled.then_some(flow_shortcuts as _));
+    container(guarded)
+        .style(canvas_style)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn flow_shortcuts(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use iced::keyboard::{Key, key::Named};
+    if *key == Key::Named(Named::Escape) {
+        return Some(Message::Flows(crate::message::FlowMsg::Escaped));
+    }
+    shortcuts_without_request(key, modifiers)
+}
+
 fn capture_shortcuts(
     key: &iced::keyboard::Key,
     modifiers: iced::keyboard::Modifiers,
 ) -> Option<Message> {
-    use crate::message::{AppMsg, CaptureMsg};
     use iced::keyboard::{Key, key::Named};
     if *key == Key::Named(Named::Escape) {
-        return Some(Message::Capture(CaptureMsg::Closed));
+        return Some(Message::Capture(crate::message::CaptureMsg::Closed));
     }
+    shortcuts_without_request(key, modifiers)
+}
+
+fn shortcuts_without_request(
+    key: &iced::keyboard::Key,
+    modifiers: iced::keyboard::Modifiers,
+) -> Option<Message> {
+    use crate::message::AppMsg;
     match app_shortcuts(key, modifiers)? {
         Message::Request(_) | Message::App(AppMsg::FocusUrlBar) => None,
         other => Some(other),

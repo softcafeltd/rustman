@@ -473,6 +473,7 @@ fn convert(file: PostmanCollection) -> (ImportedCollection, Vec<String>) {
         collection,
         requests,
         groups,
+        flows: Vec::new(),
     };
     (converted, warnings)
 }
@@ -1601,6 +1602,7 @@ mod import_export_tests {
             collection: sample_collection().collection,
             requests: vec![req],
             groups: Vec::new(),
+            flows: Vec::new(),
         }
     }
 
