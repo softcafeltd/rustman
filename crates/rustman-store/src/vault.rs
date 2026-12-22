@@ -155,7 +155,7 @@ impl OsKeyring {
     }
 }
 
-fn account_for(data_dir: &Path) -> String {
+pub(crate) fn account_for(data_dir: &Path) -> String {
     let path = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
     let digest = Sha256::digest(path.to_string_lossy().as_bytes());
     digest[..16].iter().map(|b| format!("{b:02x}")).collect()

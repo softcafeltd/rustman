@@ -109,7 +109,7 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
             let file_name = format!("{}.postman_environment.json", environment.name);
             let title = "Export Postman Environment";
             if include_secrets {
-                return save_json(file_name, title, json);
+                return save_text(file_name, title, json);
             }
             save_without_secrets(state, &[], file_name, title, json)
         }
@@ -149,7 +149,7 @@ pub(super) fn handle(state: &mut AppState, msg: ImportMsg) -> Task<Message> {
         } => history::save(state, entries, include_secrets),
 
         ImportMsg::HeldExportConfirmed => match state.pending_export.take() {
-            Some(held) => save_json(held.file_name, held.title, held.json),
+            Some(held) => save_text(held.file_name, held.title, held.json),
             None => Task::none(),
         },
 
@@ -202,7 +202,7 @@ fn export_collection(state: &mut AppState, col_id: &str, format: Format) -> Task
         Format::Rustman => (format!("{name}.rustman.json"), "Export Rustman Collection"),
     };
     if state.sidebar.export_include_secrets {
-        return save_json(file_name, title, json);
+        return save_text(file_name, title, json);
     }
     save_without_secrets(state, &[collection], file_name, title, json)
 }
@@ -230,7 +230,7 @@ fn save_without_secrets(
     }
     let names = secrets.names_in(&json);
     if names.is_empty() {
-        return save_json(file_name, title, json);
+        return save_text(file_name, title, json);
     }
     state.pending_export = Some(crate::state::export::PendingExport {
         file_name,
@@ -471,25 +471,30 @@ fn import_summary(requests: usize, warnings: &[String]) -> String {
     summary
 }
 
-/// Ask where to save `json`, write it, and report the outcome. Cancelling
+/// Ask where to save `text`, write it, and report the outcome. Cancelling
 /// the dialog is silent; a failed write is reported, never shown as success.
-fn save_json(file_name: String, title: &'static str, json: String) -> Task<Message> {
-    let is_har = std::path::Path::new(&file_name)
+pub(in crate::app::update) fn save_text(
+    file_name: String,
+    title: &'static str,
+    text: String,
+) -> Task<Message> {
+    let kind = std::path::Path::new(&file_name)
         .extension()
-        .is_some_and(|extension| extension == "har");
-    let kind = if is_har { "har" } else { "json" };
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("json")
+        .to_owned();
     Task::perform(
         async move {
             let file = rfd::AsyncFileDialog::new()
                 .set_file_name(&file_name)
-                .add_filter(kind.to_ascii_uppercase(), &[kind])
+                .add_filter(kind.to_ascii_uppercase(), &[&kind])
                 .set_title(title)
                 .save_file()
                 .await?;
             let path = file.path().to_path_buf();
             let written = tokio::task::spawn_blocking({
                 let path = path.clone();
-                move || write_atomically(&path, json.as_bytes())
+                move || write_atomically(&path, text.as_bytes())
             })
             .await
             .map_err(std::io::Error::other)

@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 22 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: CP2 (HTTPS interception), starting with its G4 review. SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 23 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, CP2, PE1-PE4, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: CP3 (capture inspector). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -57,7 +57,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
 | CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | DONE | CP2, CP3 | MK1 |
-| CP2 | HTTPS interception with a local root CA | NOT STARTED | CP4 | CP1, SV1, G4 |
+| CP2 | HTTPS interception with a local root CA | DONE | CP4 | CP1, SV1, G4 |
 | CP3 | Capture inspector: replay, edit, save, HAR | NOT STARTED | CP4 | CP1, PE4 |
 | CP4 | Breakpoints and rewrite rules | NOT STARTED | none | CP3 |
 
@@ -96,7 +96,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 | G1 | Plan approved by maintainer | met (2026-12-05) |
 | G2 | `cargo deny check` passes after each new dependency (PF1 `tower` default-features off, PF2 `tokio-util` and the new path crate `rustman-load`, PF3 iced `canvas` feature: run result in Verification) (per phase: TA3 `jsonschema`; SV1 `keyring`, `chacha20poly1305`; MK1 `hyper` server + `hyper-util`; CP2 `rcgen`, `tokio-rustls`; PR3 `rumqttc`; PR4 `tonic`, `prost`, `prost-reflect`, `protox`) | not met |
 | G3 | Golden fixture diffs reviewed for each format change (TA4, TA6, SV1, FL1, PR0); legacy copies kept as `legacy/<name>_<yyyy_mm>_<phase>.json` | met so far: TA4, TA6 (`_ta6`), PF2 (`db_schema_2026_12_pf2.json`, additive `load_runs`), FL1 (`db_schema_2026_12_fl1.json`), SV1 (`db_schema_2026_12_sv1.json`, additive `vault_meta`), SV2 (`db_schema_2026_12_sv2.json`, `environments_2026_12_sv2.json`, additive `protected` and `color`), SV3 (`db_schema_2026_12_sv3.json`, `environments_2026_12_sv3.json`, additive `allowed_hosts`), MK1 (`db_schema_2026_12_mk1.json`, additive `mocks`); PR0 pending |
-| G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | SV1 met (2026-12-22); CP2 pending |
+| G4 | Security review written into `docs/SECURITY_AUDIT.md` for SV1 (key handling, migration) and CP2 (CA generation, key storage, trust install) before either merges | Met: SV1 and CP2 (2026-12-22) |
 | G5 | `tests/offline_guard.rs` green after every phase; every listener binds `127.0.0.1` only | standing |
 
 ### Cross-track dependencies
@@ -157,7 +157,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 24 | SV1 also seals the credential fields of tabs saved in the session; history snapshots stay for SV3.1 | Unsaved drafts hold the same tokens as saved requests | AGREED (2026-12-22) |
 | 25 | The vault binds to the database file (a process-wide registry keyed by the path SQLite reports), not to a connection; `keyring` 3.6 rather than 4.x | Every `&Connection` reader (git jobs, tests, the CLI) then seals and opens the same way without changing their signatures; 3.6 is one crate with the features named in SV1.1, 4.x splits stores into separate crates | AGREED (2026-12-22) |
 | 26 | Which params and headers a mock route must match is kept in the mock's options, by request id and name, not as a flag on the param and header rows | No change to the saved request format, the git files or the Postman export for something only the mock reads | AGREED (2026-12-22), implemented in MK1 |
-| 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
+| 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | AGREED (2026-12-22), implemented in CP2; no plaintext fallback |
 | 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | AGREED (2026-12-22), implemented in CP1 (`CaptureBuffer`) |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
 | 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | PROPOSED |
@@ -599,16 +599,25 @@ Exit criteria:
 
 ## Phase CP2: HTTPS interception
 
-Status: NOT STARTED · Blocks: CP4 · Depends on: CP1, SV1, G4 · Est: 5 days
+Status: DONE · Blocks: CP4 · Depends on: CP1, SV1, G4 · Est: 5 days
 
-- [ ] CP2.1 Root CA generated with `rcgen` on first enable (10-year, name "Rustman Local Proxy CA <data-dir hash>"), key sealed with the vault (decision 16).
-- [ ] CP2.2 Per-host leaf certificates cached in memory (LRU 500), served with `tokio-rustls`; upstream connection verifies the real server with the app's TLS options.
-- [ ] CP2.3 Interception off by default and per host list ("intercept only these hosts"); hosts that fail the handshake (pinned clients) fall back to tunnel and are flagged.
-- [ ] CP2.4 Settings: "Export CA certificate (PEM)", install instructions per OS in docs; "Regenerate CA" revokes the old one.
+- [x] CP2.1 Root CA generated with `rcgen` on first enable (10-year, name "Rustman Local Proxy CA <data-dir hash>"), key sealed with the vault (decision 16).
+- [x] CP2.2 Per-host leaf certificates cached in memory (LRU 500), served with `tokio-rustls`; upstream connection verifies the real server with the app's TLS options.
+- [x] CP2.3 Interception off by default and per host list ("intercept only these hosts"); hosts that fail the handshake (pinned clients) fall back to tunnel and are flagged.
+- [x] CP2.4 Settings: "Export CA certificate (PEM)", install instructions per OS in docs; "Regenerate CA" revokes the old one.
+
+Notes:
+- Code: `crates/rustman-serve/src/proxy/{ca,intercept}.rs`, `crates/rustman-store/src/proxy_ca.rs` (migration 18, table `proxy_ca`), `src/app/update/capture_ca.rs`, Settings > Security. Guide for users: `docs/https-capture.md`.
+- Stricter than decision 14: without a vault there is no authority at all, since a key a system trusts must not be on disk in plaintext.
+- The authority is made at the first export, not when interception is switched on, because a client has to trust the certificate before capture is of use.
+- "Regenerate CA" is **Replace certificate**. Nothing can revoke a certificate in the systems that trust it, so the page gives the old fingerprint to remove.
+- Clients may speak HTTP/1.1 or HTTP/2 inside the tunnel. WebSocket upgrades do not work through an intercepted host.
+- A connection the client closes before its TLS hello does not flag the host: browsers open connections they never use.
+- Choosing the hosts in the app is part of the capture view (CP3).
 
 Exit criteria:
-- [ ] Test client trusting the exported CA sees decrypted capture; client not trusting it fails the handshake and the host is flagged.
-- [ ] G4 review of CA handling written.
+- [x] Test client trusting the exported CA sees decrypted capture; client not trusting it fails the handshake and the host is flagged.
+- [x] G4 review of CA handling written.
 
 ## Phase CP3: Capture inspector
 
@@ -628,7 +637,7 @@ Status: NOT STARTED · Blocks: none · Depends on: CP3 · Est: 4 days
 
 - [ ] CP4.1 Rules: match (host, path glob, method) → action: breakpoint on request/response, map remote (rewrite host/path), map local (answer from a file or a mock route), set/remove header, delay.
 - [ ] CP4.2 Breakpoint pauses the exchange, the app shows an editor, "Continue"/"Abort"; paused exchanges time out after 60 s and continue unchanged.
-- [ ] CP4.3 Rules stored in a `proxy_rules` table (migration 16, `id, position, enabled, rule_json`).
+- [ ] CP4.3 Rules stored in a `proxy_rules` table (migration 19, `id, position, enabled, rule_json`).
 
 Exit criteria:
 - [ ] Tests for each action; a breakpoint left alone continues after 60 s.
@@ -844,7 +853,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | PE4 | this commit | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |
+| 2026-12-22 | CP2 | this commit | HTTPS interception per host with a local authority whose key is only stored sealed; G4 review written; export, replace and fingerprint in Settings. |
+| 2026-12-22 | PE4 | `03dc2b0` | HAR 1.2 import with repeat and static-file filters, export of history and runs, secrets masked by default. |
 | 2026-12-22 | CP1 | `228a974` | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |
 | 2026-12-22 | MK4 | `f604ce7` | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |
 | 2026-12-22 | MK3 | `911de92` | Mocks panel, call log, `{{mockUrl}}`, automatic start, example conditions in the Examples tab, `rustman-cli mock`. |

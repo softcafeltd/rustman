@@ -1197,6 +1197,10 @@ pub enum SettingsMsg {
     VaultImportDone(Result<(), String>),
     VaultRequireToggled,
     HistoryMaskToggled,
+    ProxyCaExportAsked,
+    ProxyCaReadyToExport(Result<crate::state::capture::CaInfo, String>),
+    ProxyCaReplaceAsked,
+    ProxyCaReplaced(Result<crate::state::capture::CaInfo, String>),
 }
 
 /// The Cookies dialog. Indexes point into its list as last read.

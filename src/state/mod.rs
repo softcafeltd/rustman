@@ -1,3 +1,4 @@
+pub mod capture;
 pub mod comparison;
 pub mod cookies;
 pub mod env_tools;

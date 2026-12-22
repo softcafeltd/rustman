@@ -5,6 +5,7 @@ use crate::message::{LayoutMsg, Message};
 use super::AppState;
 
 mod app_msg;
+mod capture_ca;
 mod checks;
 mod cookies;
 mod envs;

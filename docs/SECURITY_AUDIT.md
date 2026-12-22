@@ -65,6 +65,33 @@ Reviewed 2026-12-22 against `crates/rustman-store/src/vault.rs`, its callers in 
 - The vault binds to the database file by the path string SQLite reports; connections opened on another spelling of the same path would not find it. Every opener in the app and the CLI builds the path the same way.
 - New dependencies: `chacha20poly1305`, `keyring` (with `dbus`, `libdbus-sys`, `dbus-secret-service`, `linux-keyutils` on Linux, `security-framework` on macOS, `windows-sys` on Windows) and `zeroize`. `cargo deny check` passes for bans, licenses and sources; the advisories check fails on three `serde_json` advisories (RUSTSEC-2026-0649, -0650, -0659) that fail the same way without SV1.
 
+## Review: HTTPS interception by the capture proxy (CP2, G4)
+
+Reviewed 2026-12-22 against `crates/rustman-serve/src/proxy/{ca,intercept}.rs`, `crates/rustman-store/src/proxy_ca.rs` and `src/app/update/capture_ca.rs`.
+
+**Threat model.** A system that trusts Rustman's certificate authority accepts anything its private key signs, for every site. Whoever gets that key can impersonate any server to that system. The review therefore looks at who can get the key, what it can sign, and whether trust can be added without the user knowing. As with the vault, code running as the same user is out of scope: it can ask the keyring for the vault key.
+
+**Generation.** The authority is made with `rcgen` 0.14 on aws-lc-rs, the provider the app already links: an ECDSA P-256 key from its random generator, valid for ten years, named "Rustman Local Proxy CA" and the first eight hex digits of a hash of the data directory. It is made only when the user exports the certificate or replaces it, never at start. Two installations never share a key, and no key ships with the app.
+
+**Limits on what it can sign.** The certificate is marked as an authority with path length 0, so it cannot create further authorities, and is limited to server authentication. It carries no name constraints, because the hosts to be captured are not known when it is made; this is the main reason the key is treated as strictly as below. Host certificates have a key of their own, one name or address, server authentication only, and one year of validity. They live in memory (500 at most) and are never stored.
+
+**Key storage.** The private key is written to `rustman.db` only sealed with the vault (XChaCha20-Poly1305, key in the OS keyring). Without a vault, saving is refused and HTTPS capture is not available: unlike ordinary secrets (decision 14) there is no plaintext fallback. The key is never exported, logged or shown; `Debug` output leaves it out, and only the certificate goes into the exported PEM file. While the app runs the key is in ordinary memory and is not wiped when it is dropped.
+
+**Trust.** Rustman never installs the certificate, starts no installer and runs no command that would. The user exports the PEM and adds it by hand (`docs/https-capture.md`), which also says how to remove it and recommends trusting it only in the program under test (`curl --cacert`, `NODE_EXTRA_CA_CERTS`) rather than in the whole system.
+
+**What is decrypted.** Nothing by default. Only `CONNECT` targets on the user's host list are decrypted, and only if the capture filter records them; an empty list decrypts none. Everything else passes through as raw bytes. A client that refuses the certificate gets one failed connection; the host is then flagged, shown to the user, and passed through untouched until the settings change.
+
+**Upstream connections.** Requests go out through the same client setup as the app's own, so the real server's certificate is verified with the user's TLS settings (extra authority, client certificate, pinned version). If the user has turned verification off for the app, it is off here too: a client behind the proxy then cannot tell a forged server from the real one. A server that fails verification gives the client a 502 and an error in the capture, never the response.
+
+**Exposure of the proxy.** It listens on `127.0.0.1` only (G5) and refuses to connect to itself. Any local program can use it while it runs, as with any local proxy; it adds no credentials to what it forwards. Captures are held in memory only (decision 17).
+
+**Replacing the authority.** "Replace certificate" makes a new key and overwrites the old row, after which the old key no longer exists in the live data (SQLite may keep its sealed bytes in free pages until they are reused). A certificate cannot be revoked in the systems that trust it: the user has to remove it, and the page says so and gives the old fingerprint.
+
+**Residual risks.**
+- A user who trusts the certificate system-wide and later loses both the data directory and the keyring's content to an attacker is open to impersonation until the certificate is removed.
+- WebSocket upgrades and protocols that need trailers in requests do not work through an intercepted host; they are not a security issue.
+- New dependencies: `rcgen` (with `pem`, `yasna`, `time`) and `tokio-rustls` as a direct dependency. All from crates.io, permissively licensed; checked with `cargo deny check bans licenses sources`.
+
 ## Guards
 
 - `tests/offline_guard.rs` fails the build if production code hard-codes a host outside a short allowlist (localhost, example domains, `schema.getpostman.com`), if `Cargo.lock` has any git source, or if it contains an updater or telemetry crate.

@@ -28,6 +28,7 @@ const MIGRATIONS: &[Migration] = &[
     environment_protection,
     environment_allowed_hosts,
     mocks,
+    proxy_ca,
 ];
 
 /// Opens (creating if needed) `rustman.db` in `data_dir` and brings its
@@ -208,6 +209,19 @@ fn mocks(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              port INTEGER,
              options_json TEXT NOT NULL,
              auto_start INTEGER NOT NULL DEFAULT 0
+         );",
+    )
+}
+
+/// At most one authority: a new one replaces the old.
+fn proxy_ca(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS proxy_ca (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             name TEXT NOT NULL,
+             cert_pem TEXT NOT NULL,
+             key_sealed TEXT NOT NULL,
+             created_at INTEGER NOT NULL
          );",
     )
 }

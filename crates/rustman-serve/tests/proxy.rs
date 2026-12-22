@@ -7,6 +7,9 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{
@@ -14,7 +17,8 @@ use rustls::{
 };
 use rustman_core::capture::{Capture, HostFilter, MAX_RESPONSE_BODY};
 use rustman_http::{ClientOptions, try_build_forwarding_client};
-use rustman_serve::{ProxyEvent, ProxyServer};
+use rustman_serve::{CertificateAuthority, Interception, ProxyEvent, ProxyServer, generate_ca};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio_util::sync::CancellationToken;
@@ -31,8 +35,12 @@ struct Proxy {
 
 impl Proxy {
     fn start(filter: HostFilter) -> Self {
+        Self::start_with(filter, &ClientOptions::default())
+    }
+
+    fn start_with(filter: HostFilter, options: &ClientOptions) -> Self {
         let runtime = Runtime::new().unwrap();
-        let client = try_build_forwarding_client(&ClientOptions::default()).unwrap();
+        let client = try_build_forwarding_client(options).unwrap();
         let server = ProxyServer::new(client, filter);
         let (sender, events) = mpsc::unbounded_channel();
         let cancel = CancellationToken::new();
@@ -73,6 +81,37 @@ impl Proxy {
         let stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         stream
+    }
+
+    /// A TLS client inside a tunnel to `localhost`, trusting only `ca_pem`.
+    fn connect_tls(&self, port: u16, ca_pem: &str) -> StreamOwned<ClientConnection, TcpStream> {
+        let mut stream = self.connect();
+        write!(
+            stream,
+            "CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"
+        )
+        .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        assert!(head.starts_with(b"HTTP/1.1 200 "));
+        let config = trusting(ca_pem);
+        let name = ServerName::try_from("localhost").unwrap();
+        let connection = ClientConnection::new(Arc::new(config), name).unwrap();
+        StreamOwned::new(connection, stream)
+    }
+
+    /// Decrypts `hosts` and returns the certificate its clients must trust.
+    fn intercept(&self, hosts: &str) -> String {
+        let ca = generate_ca("test", rustman_core::time::now_millis()).unwrap();
+        self.server.set_interception(Some(Interception {
+            ca: Arc::new(CertificateAuthority::load(&ca).unwrap()),
+            hosts: hosts.to_owned(),
+        }));
+        ca.cert_pem
     }
 
     fn send(&self, raw: &str) -> String {
@@ -263,32 +302,7 @@ fn tls_server() -> (u16, JoinHandle<String>) {
 fn a_tls_connection_goes_through_a_tunnel_unread() {
     let (port, server) = tls_server();
     let mut proxy = Proxy::start(HostFilter::default());
-    let mut stream = proxy.connect();
-    write!(
-        stream,
-        "CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"
-    )
-    .unwrap();
-    let mut head = Vec::new();
-    while !head.ends_with(b"\r\n\r\n") {
-        let mut byte = [0];
-        stream.read_exact(&mut byte).unwrap();
-        head.push(byte[0]);
-    }
-    assert!(head.starts_with(b"HTTP/1.1 200 "));
-
-    let mut roots = RootCertStore::empty();
-    for ca in CertificateDer::pem_file_iter(fixture("ca.pem")).unwrap() {
-        roots.add(ca.unwrap()).unwrap();
-    }
-    let config = ClientConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let name = ServerName::try_from("localhost").unwrap();
-    let connection = ClientConnection::new(Arc::new(config), name).unwrap();
-    let mut tls = StreamOwned::new(connection, stream);
+    let mut tls = proxy.connect_tls(port, &std::fs::read_to_string(fixture("ca.pem")).unwrap());
     tls.write_all(b"GET /private HTTP/1.1\r\nHost: localhost\r\n\r\n")
         .unwrap();
     let mut answer = Vec::new();
@@ -324,4 +338,141 @@ fn a_stop_ends_open_tunnels() {
         }
     }
     panic!("the proxy reports its end");
+}
+
+fn trusting(ca_pem: &str) -> ClientConfig {
+    let mut roots = RootCertStore::empty();
+    for ca in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
+        roots.add(ca.unwrap()).unwrap();
+    }
+    ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
+fn trusting_the_test_server() -> ClientOptions {
+    ClientOptions {
+        ca_pem: Some(fixture("ca.pem")),
+        ..ClientOptions::default()
+    }
+}
+
+#[test]
+fn a_client_that_trusts_the_authority_is_captured_decrypted() {
+    let (port, server) = tls_server();
+    let mut proxy = Proxy::start_with(HostFilter::default(), &trusting_the_test_server());
+    let ca = proxy.intercept("localhost");
+    let mut tls = proxy.connect_tls(port, &ca);
+    tls.write_all(
+        b"POST /private?a=1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nConnection: close\r\n\r\nping",
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    let _ = tls.read_to_end(&mut answer);
+    assert!(answer.ends_with(b"secret"));
+    assert!(server.join().unwrap().ends_with("ping"));
+
+    let capture = proxy.finished();
+    assert!(!capture.tunnel);
+    assert_eq!(capture.url, format!("https://localhost:{port}/private?a=1"));
+    assert_eq!(capture.request_body.bytes, b"ping");
+    assert_eq!(capture.response_body.bytes, b"secret");
+}
+
+#[test]
+fn a_client_that_refuses_the_certificate_is_left_alone_from_then_on() {
+    let (port, _server) = tls_server();
+    let mut proxy = Proxy::start(HostFilter::default());
+    proxy.intercept("localhost");
+    let real_ca = std::fs::read_to_string(fixture("ca.pem")).unwrap();
+    let mut refused = proxy.connect_tls(port, &real_ca);
+    assert!(refused.write_all(b"GET / HTTP/1.1\r\n\r\n").is_err());
+    let _ = refused.flush();
+    drop(refused);
+    let host = loop {
+        match proxy.event() {
+            Some(ProxyEvent::InterceptionRefused { host, .. }) => break host,
+            Some(ProxyEvent::Captured(_)) => {}
+            other => panic!("the host is flagged: {other:?}"),
+        }
+    };
+    assert_eq!(host, format!("localhost:{port}"));
+    let capture = proxy.finished();
+    assert!(capture.tunnel && capture.error.unwrap().contains("certificate"));
+
+    let mut tls = proxy.connect_tls(port, &real_ca);
+    tls.write_all(b"GET /private HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut answer = Vec::new();
+    let _ = tls.read_to_end(&mut answer);
+    assert!(answer.ends_with(b"secret"), "the real server answered");
+    drop(tls);
+    assert!(proxy.finished().error.is_none());
+}
+
+#[test]
+fn a_server_that_can_t_be_verified_is_not_passed_on() {
+    let (port, _server) = tls_server();
+    let mut proxy = Proxy::start(HostFilter::default());
+    let ca = proxy.intercept("*.other.test, localhost");
+    let mut tls = proxy.connect_tls(port, &ca);
+    tls.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = Vec::new();
+    let _ = tls.read_to_end(&mut answer);
+    assert!(answer.starts_with(b"HTTP/1.1 502 "));
+    assert!(proxy.finished().error.is_some());
+}
+
+/// What a `CONNECT` through `proxy_port` answers to a POST sent over HTTP/2.
+async fn post_over_http_2(proxy_port: u16, port: u16, ca_pem: &str) -> Bytes {
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", proxy_port))
+        .await
+        .unwrap();
+    let connect = format!("CONNECT localhost:{port} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    stream.write_all(connect.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+    }
+    let mut config = trusting(ca_pem);
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(ServerName::try_from("localhost").unwrap(), stream)
+        .await
+        .unwrap();
+    assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"h2"[..]));
+    let (mut sender, connection) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+            .await
+            .unwrap();
+    tokio::spawn(connection);
+    let request = hyper::Request::post(format!("https://localhost:{port}/items?b=2"))
+        .body(Full::new(Bytes::from_static(b"ping")))
+        .unwrap();
+    let answer = sender.send_request(request).await.unwrap();
+    assert_eq!(answer.status(), 200);
+    answer.into_body().collect().await.unwrap().to_bytes()
+}
+
+#[test]
+fn a_client_that_speaks_http_2_is_captured_too() {
+    let (port, server) = tls_server();
+    let mut proxy = Proxy::start_with(HostFilter::default(), &trusting_the_test_server());
+    let ca = proxy.intercept("localhost");
+    let body = proxy
+        .runtime
+        .block_on(post_over_http_2(proxy.port, port, &ca));
+    assert_eq!(body, "secret");
+    assert!(
+        server
+            .join()
+            .unwrap()
+            .starts_with("POST /items?b=2 HTTP/1.1")
+    );
+    let capture = proxy.finished();
+    assert_eq!(capture.url, format!("https://localhost:{port}/items?b=2"));
+    assert_eq!(capture.request_body.bytes, b"ping");
 }

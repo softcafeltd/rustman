@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::state::capture::CaInfo;
 use iced::Task;
 use rustman_core::store::{Workspace, WorkspaceStore};
 use rustman_store::SqliteStore;
@@ -166,6 +167,17 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
             ..
         })
     );
+    let proxy_ca = db
+        .as_ref()
+        .filter(|_| matches!(vault_status, Some(VaultStatus::Sealed { .. })))
+        .and_then(|db| {
+            rustman_store::load_proxy_ca(db.connection())
+                .and_then(|ca| ca.as_ref().map(CaInfo::of).transpose())
+                .unwrap_or_else(|e| {
+                    eprintln!("rustman: the capture certificate can't be read: {e}");
+                    None
+                })
+        });
     let sealed = db
         .as_ref()
         .and_then(|db| storage::vault::sealed_count(db.connection()).ok());
@@ -299,6 +311,10 @@ pub(crate) fn load_with(data_dir: PathBuf, keys: Arc<dyn KeyStore>) -> AppState 
         network: crate::state::network::NetworkSettings::default(),
         network_draft: crate::state::network::NetworkSettings::default(),
         network_error: None,
+        capture: crate::state::capture::CapturePanel {
+            ca: proxy_ca,
+            ..Default::default()
+        },
         vault: crate::state::vault::VaultPanel::new(keys, vault_status, require_vault, sealed),
         session_dirty: newly_sealed,
         session_changed_at: std::time::Instant::now(),

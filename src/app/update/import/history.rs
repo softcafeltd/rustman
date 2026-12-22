@@ -5,7 +5,7 @@ use rustman_core::history_mask::restore_credentials;
 use rustman_core::store::HistoryStore as _;
 use rustman_formats::har;
 
-use super::{save_json, save_without_secrets};
+use super::{save_text, save_without_secrets};
 use crate::app::AppState;
 use crate::app::update::sidebar::history::live_request;
 use crate::domain::environment::{AppEnvironment, layered_with_globals};
@@ -50,7 +50,7 @@ pub(super) fn save(
     };
     let text = exported(state, entries, ExportOptions { include_secrets });
     if include_secrets {
-        return save_json(FILE_NAME.to_owned(), TITLE, text);
+        return save_text(FILE_NAME.to_owned(), TITLE, text);
     }
     save_without_secrets(state, &[], FILE_NAME.to_owned(), TITLE, text)
 }

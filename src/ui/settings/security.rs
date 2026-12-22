@@ -42,8 +42,12 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
             Message::Settings(SettingsMsg::HistoryMaskToggled),
         ),
     ));
+    items.push(capture_certificate(state, t));
     let mut page = column![rows(t, items)].spacing(SPACE_MD);
-    if let Some(outcome) = &vault.outcome {
+    for outcome in [&vault.outcome, &state.capture.ca_outcome]
+        .into_iter()
+        .flatten()
+    {
         let (message, color) = match outcome {
             Ok(message) => (message.as_str(), t.status.success),
             Err(message) => (message.as_str(), t.status.error),
@@ -202,4 +206,64 @@ fn recovery_import<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, M
     ]
     .spacing(SPACE_MD)
     .into()
+}
+
+fn capture_certificate<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
+    let is_encrypted = matches!(state.vault.status, Some(VaultStatus::Sealed { .. }));
+    let ca = state.capture.ca.as_ref();
+    let detail = match ca {
+        _ if !is_encrypted => {
+            "Needs encrypted storage: the certificate's private key is never stored as it is."
+        }
+        None => {
+            "Lets the capture proxy read HTTPS to hosts you choose. Export it and add it yourself to the program you want to look into; Rustman never installs it."
+        }
+        Some(_) => {
+            "Anything that trusts this certificate accepts whatever Rustman's key signs. Trust it only in the program you want to look into, and remove it afterwards."
+        }
+    };
+    let export = button_on(
+        t,
+        Surface::Raised,
+        "Export certificate…",
+        Variant::Secondary,
+        Size::Regular,
+    )
+    .on_press_maybe(is_encrypted.then_some(Message::Settings(SettingsMsg::ProxyCaExportAsked)));
+    let mut content =
+        column![setting_row(t, "HTTPS capture certificate", detail, export)].spacing(SPACE_MD);
+    if let Some(ca) = ca {
+        let created = rustman_core::time::iso_timestamp(ca.created_at);
+        content = content.push(
+            row![
+                column![
+                    text(format!(
+                        "{}, created {}",
+                        ca.name,
+                        created.get(..10).unwrap_or(&created)
+                    ))
+                    .size(TEXT_MD)
+                    .color(t.text),
+                    text(format!("SHA-256 {}", ca.fingerprint))
+                        .size(TEXT_SM)
+                        .line_height(line(LINE_SM))
+                        .color(t.on_raised.text_muted),
+                ]
+                .width(Length::Fill),
+                button_on(
+                    t,
+                    Surface::Raised,
+                    "Replace certificate",
+                    Variant::Secondary,
+                    Size::Regular,
+                )
+                .on_press_maybe(
+                    is_encrypted.then_some(Message::Settings(SettingsMsg::ProxyCaReplaceAsked)),
+                ),
+            ]
+            .spacing(SPACE_MD)
+            .align_y(Alignment::Center),
+        );
+    }
+    content.into()
 }

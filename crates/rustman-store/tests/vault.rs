@@ -337,3 +337,39 @@ fn a_database_from_before_the_vault_reads_as_never_sealed() {
         VaultStatus::Plaintext { .. }
     ));
 }
+
+#[test]
+fn the_capture_authority_s_key_is_only_stored_sealed() {
+    use rustman_core::capture::ProxyCa;
+    let dir = TempDir::new("vault-proxy-ca");
+    let ca = ProxyCa {
+        name: rustman_store::proxy_ca_name(dir.path()),
+        cert_pem: "certificate".into(),
+        key_pem: "the-private-key".into(),
+        created_at: 5,
+    };
+    let conn = rustman_store::open(dir.path()).unwrap();
+    assert!(
+        rustman_store::save_proxy_ca(&conn, &ca).is_err(),
+        "no vault, no key on disk"
+    );
+    assert_eq!(rustman_store::load_proxy_ca(&conn).unwrap(), None);
+
+    vault::unlock(&conn, dir.path(), &MemoryKeyStore::default(), true).unwrap();
+    rustman_store::save_proxy_ca(&conn, &ca).unwrap();
+    assert_eq!(
+        rustman_store::load_proxy_ca(&conn).unwrap(),
+        Some(ca.clone())
+    );
+    let stored: String = conn
+        .query_row("SELECT key_sealed FROM proxy_ca", [], |r| r.get(0))
+        .unwrap();
+    assert!(vault::is_sealed(&stored) && !stored.contains("private"));
+
+    let next = ProxyCa {
+        key_pem: "another-key".into(),
+        ..ca
+    };
+    rustman_store::save_proxy_ca(&conn, &next).unwrap();
+    assert_eq!(rustman_store::load_proxy_ca(&conn).unwrap(), Some(next));
+}

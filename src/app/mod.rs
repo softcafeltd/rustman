@@ -203,6 +203,7 @@ pub struct AppState {
     /// Current keyboard modifiers (see `Message::ModifiersChanged`).
     pub keyboard_modifiers: iced::keyboard::Modifiers,
     pub vault: crate::state::vault::VaultPanel,
+    pub capture: crate::state::capture::CapturePanel,
 }
 
 /// A state booted from an empty data dir, for tests that render views.

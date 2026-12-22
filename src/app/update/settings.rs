@@ -100,6 +100,14 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         SettingsMsg::HistoryMaskToggled => {
             state.history_keeps_secrets = !state.history_keeps_secrets;
         }
+        SettingsMsg::ProxyCaExportAsked => return super::capture_ca::export(state),
+        SettingsMsg::ProxyCaReadyToExport(result) => {
+            return super::capture_ca::ready_to_export(state, result);
+        }
+        SettingsMsg::ProxyCaReplaceAsked => return super::capture_ca::replace(state),
+        SettingsMsg::ProxyCaReplaced(result) => {
+            super::capture_ca::finish_replacing(state, result);
+        }
     }
     Task::none()
 }
@@ -280,6 +288,12 @@ mod tests {
             state.vault.recovery_shown = Some(crate::state::vault::RecoveryText(
                 std::sync::Arc::new(rustman_store::vault::Zeroizing::new("key".into())),
             ));
+            state.capture.ca = Some(crate::state::capture::CaInfo {
+                name: "Rustman Local Proxy CA 0123abcd".into(),
+                fingerprint: "AA:BB".into(),
+                cert_pem: String::new(),
+                created_at: 0,
+            });
             std::hint::black_box(crate::ui::settings::view(&state));
         }
     }

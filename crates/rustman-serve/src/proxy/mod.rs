@@ -1,6 +1,8 @@
 //! A forward proxy that records what goes through it.
 
+mod ca;
 mod exchange;
+mod intercept;
 mod recorder;
 mod tunnel;
 
@@ -21,7 +23,11 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::listener::{Listener, bind_failure};
+use intercept::Interceptor;
 use recorder::Recording;
+
+pub use ca::{CertificateAuthority, fingerprint, generate_ca};
+pub use intercept::Interception;
 
 const MAX_TUNNELS: u32 = 1_000;
 const TUNNELS_CLOSE_WITHIN: Duration = Duration::from_secs(2);
@@ -36,6 +42,12 @@ pub enum ProxyEvent {
     },
     /// Sent when an exchange starts and again when it ends, with one id.
     Captured(Box<Capture>),
+    /// A client didn't accept the certificate made for `host`, so the host
+    /// is passed through undecrypted from now on.
+    InterceptionRefused {
+        host: String,
+        reason: String,
+    },
     Stopped,
     Failed(String),
 }
@@ -47,6 +59,7 @@ pub struct ProxyServer {
     filter: Arc<RwLock<Arc<HostFilter>>>,
     last_id: Arc<AtomicU64>,
     tunnels: Arc<Semaphore>,
+    interceptor: Arc<Interceptor>,
 }
 
 /// What the handler of one running proxy works with.
@@ -68,6 +81,7 @@ impl ProxyServer {
             filter: Arc::new(RwLock::new(Arc::new(filter))),
             last_id: Arc::default(),
             tunnels: Arc::new(Semaphore::new(MAX_TUNNELS as usize)),
+            interceptor: Arc::default(),
         }
     }
 
@@ -80,6 +94,12 @@ impl ProxyServer {
 
     pub fn set_filter(&self, filter: HostFilter) {
         *self.filter.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(filter);
+    }
+
+    /// Decrypts the hosts `interception` names, or none. Hosts whose clients
+    /// refused before are tried again.
+    pub fn set_interception(&self, interception: Option<Interception>) {
+        self.interceptor.set(interception);
     }
 
     fn records(&self, host: &str) -> bool {

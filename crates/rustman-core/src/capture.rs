@@ -172,10 +172,37 @@ pub struct HostFilter {
 
 impl HostFilter {
     pub fn records(&self, host: &str) -> bool {
-        let host = host.to_ascii_lowercase();
-        let is_empty = |list: &str| list.split([',', ' ', '\n', '\t', ';']).all(str::is_empty);
-        let is_never = !is_empty(&self.never) && is_allowed_host(&self.never, &host);
-        is_allowed_host(&self.only, &host) && !is_never
+        let includes = is_empty_list(&self.only) || is_listed_host(&self.only, host);
+        includes && !is_listed_host(&self.never, host)
+    }
+}
+
+fn is_empty_list(list: &str) -> bool {
+    list.split([',', ' ', '\n', '\t', ';']).all(str::is_empty)
+}
+
+/// Whether `list` names `host`, which may have a port. An empty list names
+/// none.
+pub fn is_listed_host(list: &str, host: &str) -> bool {
+    !is_empty_list(list) && is_allowed_host(list, &host.to_ascii_lowercase())
+}
+
+/// The certificate authority HTTPS interception signs with.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ProxyCa {
+    pub name: String,
+    pub cert_pem: String,
+    pub key_pem: String,
+    /// Milliseconds since the Unix epoch.
+    pub created_at: i64,
+}
+
+impl std::fmt::Debug for ProxyCa {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyCa")
+            .field("name", &self.name)
+            .field("created_at", &self.created_at)
+            .finish_non_exhaustive()
     }
 }
 

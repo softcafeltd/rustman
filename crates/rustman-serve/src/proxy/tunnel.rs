@@ -18,7 +18,8 @@ use super::{ProxyBody, Running, boxed, refusal};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl Running {
-    /// Answers `CONNECT` and passes bytes both ways, unread.
+    /// Answers `CONNECT` and passes bytes both ways, unread unless the host is
+    /// to be intercepted.
     pub(super) async fn tunnel(&self, request: Request<Incoming>) -> Response<ProxyBody> {
         let Some(target) = request
             .uri()
@@ -34,7 +35,11 @@ impl Running {
         let Ok(slot) = Arc::clone(&self.server.tunnels).try_acquire_owned() else {
             return refusal(StatusCode::SERVICE_UNAVAILABLE, "Too many open tunnels");
         };
-        let recording = self.server.records(target.host()).then(|| {
+        let is_recorded = self.server.records(target.host());
+        if is_recorded && let Some(ca) = self.server.interceptor.authority_for(&target) {
+            return self.intercept(request, target, ca, slot);
+        }
+        let recording = is_recorded.then(|| {
             self.record(Capture {
                 method: request.method().to_string(),
                 url: target.to_string(),
