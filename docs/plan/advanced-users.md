@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 19 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK3, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: MK4 (mock from OpenAPI). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 20 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: CP1 (forward proxy). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -561,13 +561,20 @@ Exit criteria:
 
 ## Phase MK4: Mock from OpenAPI
 
-Status: NOT STARTED · Blocks: none · Depends on: MK1, TA3 · Est: 3 days
+Status: DONE · Blocks: none · Depends on: MK1, TA3 · Est: 3 days
 
-- [ ] MK4.1 Routes from a linked spec (TA3); responses from `example`/`examples`, else generated from the schema (types, formats, enums, `minItems`, depth limit 8).
-- [ ] MK4.2 Optional request validation against the spec: invalid request → 400 with schema errors.
+- [x] MK4.1 Routes from a linked spec (TA3); responses from `example`/`examples`, else generated from the schema (types, formats, enums, `minItems`, depth limit 8).
+- [x] MK4.2 Optional request validation against the spec: invalid request → 400 with schema errors.
+
+Notes:
+- Code: `crates/rustman-core/src/contract/generate.rs` (bodies from schemas) and `serve.rs` (answers and request checks). Saved examples win; the spec answers the rest, and `x-mock-response-code` picks one of its responses.
+- A body made with the schema's own `example` values is checked against the schema, and made again without them when they do not fit. A schema with a `pattern` gets text that may not match it.
+- At most 5 000 values and 100 items per list, so no spec can ask for an endless body. The same schema always gives the same body.
+- Not checked in requests: object parameters, cookies, form bodies.
+- `tests/fuzz_mock.rs` leaves out `multipleOf` of zero or less: `jsonschema` 0.64 overflows on it in debug builds (`jsonschema-value` `numeric.rs`, `binary_parts`). Release builds do not check overflow and go on with a wrong verdict for such an invalid schema.
 
 Exit criteria:
-- [ ] Petstore fixture served; generated bodies validate against their schemas.
+- [x] Petstore fixture served; generated bodies validate against their schemas.
 
 ---
 
@@ -823,7 +830,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | MK3 | this commit | Mocks panel, call log, `{{mockUrl}}`, automatic start, example conditions in the Examples tab, `rustman-cli mock`. |
+| 2026-12-22 | MK4 | this commit | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |
+| 2026-12-22 | MK3 | `911de92` | Mocks panel, call log, `{{mockUrl}}`, automatic start, example conditions in the Examples tab, `rustman-cli mock`. |
 | 2026-12-22 | MK2 | `dca798c` | Templates in example headers and bodies, body conditions and status override on examples. |
 | 2026-12-22 | MK1 | `809d24c` | `rustman-core::mock` (routes, example choice, options), new crate `rustman-serve` (loopback listener, mock server), migration 17 `mocks`. No way to start a mock yet: that is MK3. |
 | 2026-12-22 | SV3 | `2552b1f` | Secret hygiene: masked history, leak warnings at send, masked script logs, export scan, migration 16. Not looked at in the running app. |

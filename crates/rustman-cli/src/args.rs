@@ -69,6 +69,9 @@ with the settings of its mock there. Options:
   --base-path <PATH> Put this before every request's path, like /v1
   --latency <MS>     Wait this long before each answer, or a range like 50-200
   --no-cors          Don't let web pages of other origins read the answers
+  --spec <FILE>      Answer calls no example is for from this OpenAPI or Swagger file
+  --no-contract      Don't answer from the collection's saved API spec
+  --validate         Refuse calls the API spec does not allow, with status 400
   --data-dir <DIR>   As above
   --no-vault         As above
 
@@ -130,6 +133,7 @@ pub(crate) struct MockArgs {
     pub(crate) base_path: Option<String>,
     pub(crate) latency: Option<Latency>,
     pub(crate) cors: bool,
+    pub(crate) validate: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,7 +310,8 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
 
 fn parse_mock(mut args: impl Iterator<Item = String>) -> Result<MockArgs, String> {
     let mut rest = Vec::new();
-    let (mut port, mut base_path, mut latency, mut cors) = (None, None, None, true);
+    let (mut port, mut base_path, mut latency) = (None, None, None);
+    let (mut cors, mut validate) = (true, false);
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
             Some((flag, value)) if flag.starts_with("--") => {
@@ -331,8 +336,9 @@ fn parse_mock(mut args: impl Iterator<Item = String>) -> Result<MockArgs, String
             "--base-path" => base_path = Some(value()?),
             "--latency" => latency = Some(parse_latency(&value()?)?),
             "--no-cors" => cors = false,
-            "--data-dir" => rest.extend(["--data-dir".to_owned(), value()?]),
-            "--no-vault" => rest.push(arg),
+            "--validate" => validate = true,
+            "--data-dir" | "--spec" => rest.extend([flag.clone(), value()?]),
+            "--no-vault" | "--no-contract" => rest.push(arg),
             flag if flag.starts_with('-') => {
                 return Err(format!("mock doesn't take the option '{flag}'"));
             }
@@ -345,6 +351,7 @@ fn parse_mock(mut args: impl Iterator<Item = String>) -> Result<MockArgs, String
         base_path,
         latency,
         cors,
+        validate,
     })
 }
 

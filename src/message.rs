@@ -255,6 +255,8 @@ pub enum MocksMsg {
     Stopped(String),
     AutoStartToggled(String),
     CorsToggled(String),
+    SpecToggled(String),
+    ValidationToggled(String),
     FieldEdited(crate::state::mocks::MockField, String),
     MatcherToggled {
         collection_id: String,

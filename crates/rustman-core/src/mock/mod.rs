@@ -45,6 +45,10 @@ pub struct MockOptions {
     pub latency: Latency,
     /// Lets pages of any origin read the answers.
     pub cors: bool,
+    /// Answers calls that no example is for from the collection's API spec.
+    pub use_spec: bool,
+    /// Refuses calls the API spec does not allow.
+    pub validate: bool,
     /// By request id: the params and headers a call must also carry.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub matchers: BTreeMap<String, Matchers>,
@@ -56,6 +60,8 @@ impl Default for MockOptions {
             base_path: String::new(),
             latency: Latency::default(),
             cors: true,
+            use_spec: true,
+            validate: false,
             matchers: BTreeMap::new(),
         }
     }
@@ -132,6 +138,9 @@ mod tests {
         let options: MockOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(options, MockOptions::default());
         assert!(options.cors);
-        assert_eq!(serde_json::to_string(&options).unwrap(), r#"{"cors":true}"#);
+        assert_eq!(
+            serde_json::to_string(&options).unwrap(),
+            r#"{"cors":true,"use_spec":true,"validate":false}"#
+        );
     }
 }

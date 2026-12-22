@@ -1,3 +1,6 @@
+mod generate;
+mod serve;
+
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
@@ -6,6 +9,8 @@ use crate::domain::api_spec::SpecFormat;
 use crate::domain::response::HttpResponse;
 use crate::schema;
 use crate::script::{ScriptsOutcome, TestResult};
+
+pub use serve::SpecAnswer;
 
 const MAX_REPORTED_ERRORS: usize = 10;
 const HTTP_METHODS: [&str; 8] = [

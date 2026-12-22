@@ -29,6 +29,12 @@ pub(super) fn handle(state: &mut AppState, msg: MocksMsg) -> Task<Message> {
         MocksMsg::CorsToggled(id) => {
             edit(state, &id, |mock| mock.options.cors = !mock.options.cors);
         }
+        MocksMsg::SpecToggled(id) => edit(state, &id, |mock| {
+            mock.options.use_spec = !mock.options.use_spec;
+        }),
+        MocksMsg::ValidationToggled(id) => edit(state, &id, |mock| {
+            mock.options.validate = !mock.options.validate;
+        }),
         MocksMsg::FieldEdited(field, text) => edit_field(state, field, text),
         MocksMsg::MatcherToggled {
             collection_id,
@@ -178,7 +184,12 @@ fn engine_of(state: &AppState, collection_id: &str) -> Option<MockEngine> {
     let options = mock_of(state, collection_id)
         .map(|mock| mock.options.clone())
         .unwrap_or_default();
-    Some(MockEngine::new(tree.all_requests(), options))
+    let contract = state
+        .contracts
+        .get(collection_id)
+        .cloned()
+        .unwrap_or_default();
+    Some(MockEngine::new(tree.all_requests(), options).with_contract(contract))
 }
 
 fn start(state: &mut AppState, collection_id: &str) -> Task<Message> {

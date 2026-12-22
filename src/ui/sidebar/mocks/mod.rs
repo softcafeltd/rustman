@@ -188,6 +188,9 @@ fn settings<'a>(
     let is_running = state.mock_panel.is_running(id);
     let has_url = state.mock_panel.port_of(id, mock).is_some();
     let is_cors = mock.is_none_or(|mock| mock.options.cors);
+    let from_spec = mock.is_none_or(|mock| mock.options.use_spec);
+    let is_validated = mock.is_some_and(|mock| mock.options.validate);
+    let spec = state.spec_of(id).is_some();
     let is_automatic = mock.is_some_and(|mock| mock.auto_start);
     let delay = row![
         input(
@@ -256,8 +259,22 @@ fn settings<'a>(
             is_automatic,
             MocksMsg::AutoStartToggled(id.to_owned())
         ),
-        row![copy, save_url(state, t, id, has_url)].spacing(SPACE_XS),
     ]
+    .push(spec.then(|| {
+        toggle(
+            "Answer the rest from the API spec",
+            from_spec,
+            MocksMsg::SpecToggled(id.to_owned()),
+        )
+    }))
+    .push(spec.then(|| {
+        toggle(
+            "Refuse calls the API spec doesn't allow",
+            is_validated,
+            MocksMsg::ValidationToggled(id.to_owned()),
+        )
+    }))
+    .push(row![copy, save_url(state, t, id, has_url)].spacing(SPACE_XS))
     .push((!has_url).then(|| {
         text("Start the mock or set a port to get its URL.")
             .size(TEXT_CAPTION)
@@ -400,7 +417,7 @@ fn call_row<'a>(t: &'static Tokens, hit: &'a Hit) -> Element<'a, Message> {
     } else if hit.request_id.is_some() {
         "click to open the request"
     } else {
-        "answered by the mock itself"
+        "answered by the mock or its API spec"
     };
     let summary = format!(
         "{} {}: {} in {} ms, {outcome}",

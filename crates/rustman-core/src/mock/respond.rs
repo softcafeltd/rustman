@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::template::{Call, plain, render};
 use super::{Incoming, MockOptions, Route, RouteTable, Routed};
+use crate::contract::ContractHandle;
 use crate::domain::collection::SavedRequest;
 use crate::example::{BodyMatch, SavedExample};
 use crate::text::is_json_document;
@@ -49,6 +50,7 @@ pub struct Outcome {
 pub struct MockEngine {
     table: RouteTable,
     options: MockOptions,
+    contract: ContractHandle,
 }
 
 impl MockEngine {
@@ -59,7 +61,14 @@ impl MockEngine {
         Self {
             table: RouteTable::new(requests, &options),
             options,
+            contract: ContractHandle::default(),
         }
+    }
+
+    /// Also answers from `contract`, as far as the options allow.
+    pub fn with_contract(mut self, contract: ContractHandle) -> Self {
+        self.contract = contract;
+        self
     }
 
     pub fn table(&self) -> &RouteTable {
@@ -75,19 +84,9 @@ impl MockEngine {
                 delay: Duration::ZERO,
             };
         }
-        let (mut response, matched) = match self.table.route(call) {
-            Routed::To { route, path } => {
-                let call = Call::new(call, &path);
-                match pick(route, &call) {
-                    Ok(example) => (
-                        from_example(example, &call),
-                        Some((route.request_id.clone(), Some(example.id.clone()))),
-                    ),
-                    Err(problem) => (problem, Some((route.request_id.clone(), None))),
-                }
-            }
-            Routed::Nowhere { nearest } => (not_found(call, &nearest), None),
-        };
+        let (mut response, matched) = self
+            .refusal(call)
+            .map_or_else(|| self.respond(call), |refusal| (refusal, None));
         if self.options.cors {
             response
                 .headers
@@ -102,6 +101,83 @@ impl MockEngine {
             matched,
             delay: self.options.latency.pick(random),
         }
+    }
+
+    fn respond(&self, call: &Incoming) -> (MockResponse, Option<(String, Option<String>)>) {
+        match self.table.route(call) {
+            Routed::To { route, path } => {
+                let template = Call::new(call, &path);
+                match pick(route, &template) {
+                    Ok(example) => (
+                        from_example(example, &template),
+                        Some((route.request_id.clone(), Some(example.id.clone()))),
+                    ),
+                    Err(problem) => (
+                        self.spec_response(call).unwrap_or(problem),
+                        Some((route.request_id.clone(), None)),
+                    ),
+                }
+            }
+            Routed::Nowhere { nearest } => (
+                self.spec_response(call)
+                    .unwrap_or_else(|| not_found(call, &nearest)),
+                None,
+            ),
+        }
+    }
+
+    /// The path of `call` as the API spec knows it.
+    fn spec_path<'a>(&self, call: &'a Incoming) -> Option<&'a str> {
+        call.path
+            .strip_prefix(self.options.base_prefix().as_str())
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+
+    fn spec_response(&self, call: &Incoming) -> Option<MockResponse> {
+        if !self.options.use_spec || call.header(CALLER_NAME).is_some() {
+            return None;
+        }
+        let wanted = match call.header(CALLER_CODE) {
+            Some(code) => Some(
+                code.trim()
+                    .parse()
+                    .ok()
+                    .filter(|code| (200..600).contains(code))?,
+            ),
+            None => None,
+        };
+        let answer = self
+            .contract
+            .get()?
+            .answer(&call.method, self.spec_path(call)?, wanted)?;
+        Some(MockResponse {
+            status: answer.status,
+            headers: answer
+                .content_type
+                .map(|media| pair("content-type", &media))
+                .into_iter()
+                .collect(),
+            body: answer.body,
+        })
+    }
+
+    /// The answer to a call the API spec does not allow.
+    fn refusal(&self, call: &Incoming) -> Option<MockResponse> {
+        if !self.options.validate {
+            return None;
+        }
+        let problems = self
+            .contract
+            .get()?
+            .request_problems(call, self.spec_path(call)?);
+        (!problems.is_empty()).then(|| {
+            problem(
+                400,
+                "The request does not match the API spec",
+                "problems",
+                problems.into(),
+            )
+        })
     }
 }
 
@@ -455,6 +531,56 @@ mod tests {
         let bad = engine(vec![bad], MockOptions::default()).answer(&call(&[]), 0);
         assert_eq!(bad.response.status, 500);
         assert!(bad.response.body.contains("request.nothing"));
+    }
+
+    #[test]
+    fn the_api_spec_answers_what_no_example_does_and_refuses_bad_calls() {
+        let contract = || {
+            ContractHandle::new(crate::contract::Contract::new(
+                crate::domain::api_spec::SpecFormat::OpenApi3,
+                json!({"openapi": "3.0.0", "paths": {
+                    "/users/{id}": {"get": {
+                        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+                        "responses": {
+                            "200": {"content": {"application/json": {"example": {"from": "spec"}}}},
+                            "404": {"content": {"application/json": {"example": {"gone": true}}}}
+                        }
+                    }}
+                }}),
+            ))
+        };
+        let options = MockOptions {
+            base_path: "/v1".into(),
+            validate: true,
+            ..MockOptions::default()
+        };
+        let at = |path: &str, headers: &[(&str, &str)]| Incoming {
+            path: path.into(),
+            ..call(headers)
+        };
+        let saved = vec![example("found", 200, &[], "saved")];
+        let mocked = engine(saved, options.clone()).with_contract(contract());
+        let body = |call: &Incoming| mocked.answer(call, 0).response.body;
+        assert_eq!(body(&at("/v1/users/1", &[])), "saved");
+        let coded = at("/v1/users/1", &[("x-mock-response-code", "404")]);
+        assert_eq!(body(&coded), r#"{"gone":true}"#);
+        let refused = mocked.answer(&at("/v1/users/ada", &[]), 0);
+        assert_eq!(refused.response.status, 400);
+        assert!(refused.response.body.contains("the path parameter id"));
+
+        let bare = engine(Vec::new(), options.clone()).with_contract(contract());
+        let answered = bare.answer(&at("/v1/users/1", &[]), 0);
+        assert_eq!(answered.response.body, r#"{"from":"spec"}"#);
+        assert_eq!(answered.matched, Some(("r".into(), None)));
+        assert_eq!(bare.answer(&at("/users/1", &[]), 0).response.status, 404);
+
+        let off = MockOptions {
+            use_spec: false,
+            validate: false,
+            ..options
+        };
+        let off = engine(Vec::new(), off).with_contract(contract());
+        assert_eq!(off.answer(&at("/v1/users/1", &[]), 0).response.status, 501);
     }
 
     #[test]

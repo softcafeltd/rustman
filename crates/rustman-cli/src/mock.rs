@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 
+use rustman_core::contract::ContractHandle;
 use rustman_core::mock::{MockEngine, MockOptions};
 use rustman_serve::{MockServer, ServeEvent};
 use tokio::sync::mpsc;
@@ -16,7 +17,13 @@ pub(crate) fn mock(args: &MockArgs) -> Result<(), String> {
         .iter()
         .flat_map(|imported| imported.all_requests())
         .collect();
-    if requests.is_empty() {
+    let contract = loaded
+        .contracts
+        .into_values()
+        .next()
+        .or_else(|| contract_in(args))
+        .unwrap_or_default();
+    if requests.is_empty() && contract.get().is_none() {
         return Err("the collection has no requests".to_owned());
     }
     let saved = loaded.mock.unwrap_or_default();
@@ -24,10 +31,15 @@ pub(crate) fn mock(args: &MockArgs) -> Result<(), String> {
         base_path: args.base_path.clone().unwrap_or(saved.options.base_path),
         latency: args.latency.unwrap_or(saved.options.latency),
         cors: saved.options.cors && args.cors,
+        use_spec: saved.options.use_spec && args.run.contract,
+        validate: saved.options.validate || args.validate,
         matchers: saved.options.matchers,
     };
     let port = args.port.or(saved.port).unwrap_or(0);
-    let engine = MockEngine::new(requests, options.clone());
+    if options.validate && contract.get().is_none() {
+        return Err("--validate needs an API spec: give one with --spec".to_owned());
+    }
+    let engine = MockEngine::new(requests, options.clone()).with_contract(contract);
     let routes = engine.table().routes().len();
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -74,6 +86,16 @@ pub(crate) fn mock(args: &MockArgs) -> Result<(), String> {
         }
         server.await.map_err(|e| format!("the mock failed: {e}"))
     })
+}
+
+/// The source itself, when it is an API spec rather than a collection.
+fn contract_in(args: &MockArgs) -> Option<ContractHandle> {
+    if !args.run.contract {
+        return None;
+    }
+    let text = std::fs::read_to_string(&args.run.source).ok()?;
+    let contract = rustman_formats::import::swagger::contract(&text).ok()?;
+    Some(ContractHandle::new(contract))
 }
 
 fn print_line(line: &str) -> Result<(), String> {

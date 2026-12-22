@@ -233,3 +233,53 @@ async fn a_port_in_use_is_reported() {
         )))
     );
 }
+
+#[tokio::test]
+async fn the_petstore_specs_are_served_with_bodies_that_match_them() {
+    use rustman_core::contract::{Contract, ContractHandle, Observed, operations};
+
+    for (name, spec) in [
+        (
+            "OpenAPI 3",
+            include_str!("../../rustman-formats/tests/fixtures/petstore-oas3.json"),
+        ),
+        (
+            "Swagger 2",
+            include_str!("../../rustman-formats/tests/fixtures/petstore-swagger2.json"),
+        ),
+    ] {
+        let (format, doc) = rustman_formats::import::swagger::read_spec(spec).unwrap();
+        let contract = Contract::new(format, doc.clone());
+        let mock = start(MockOptions::default()).await;
+        mock.server.replace(
+            MockEngine::new(&[], MockOptions::default())
+                .with_contract(ContractHandle::new(contract.clone())),
+        );
+        let all = operations(&doc);
+        assert!(all.len() > 2, "{name}: {all:?}");
+        for (method, template) in all {
+            let path: Vec<&str> = template
+                .split('/')
+                .map(|part| if part.starts_with('{') { "1" } else { part })
+                .collect();
+            let path = path.join("/");
+            let answer = send(mock.port, &method, &path, "Content-Length: 0\r\n").await;
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+            let content_type = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-type: "));
+            let results = contract.check(Observed {
+                method: &method,
+                url: &path,
+                status,
+                content_type,
+                body,
+            });
+            assert!(
+                results.iter().all(|result| result.passed),
+                "{name} {method} {path}: {results:?}\n{answer}"
+            );
+        }
+    }
+}

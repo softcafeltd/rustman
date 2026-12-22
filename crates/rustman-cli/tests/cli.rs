@@ -1573,19 +1573,68 @@ fn a_load_run_that_cannot_start_exits_2_and_says_why() {
 }
 
 /// The CLI serving a mock, ended when the test ends, passed or not.
-struct MockProcess(std::process::Child);
+struct MockProcess {
+    child: std::process::Child,
+    lines: std::io::Lines<std::io::BufReader<std::process::ChildStdout>>,
+    address: String,
+    prefix: String,
+}
 
 impl Drop for MockProcess {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl MockProcess {
+    fn start(source: &Path, options: &[&str]) -> Self {
+        use std::io::BufRead;
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rustman-cli"))
+            .arg("mock")
+            .arg(source)
+            .args(options)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let started = lines.next().unwrap().unwrap();
+        let base = started
+            .split_whitespace()
+            .find_map(|word| word.strip_prefix("http://"))
+            .expect("the address is printed");
+        let (address, prefix) = base.split_once('/').unwrap_or((base, ""));
+        Self {
+            address: address.to_owned(),
+            prefix: prefix.to_owned(),
+            child,
+            lines,
+        }
+    }
+
+    fn line(&mut self) -> String {
+        self.lines.next().unwrap().unwrap()
+    }
+
+    fn get(&self, path: &str) -> String {
+        let mut stream = TcpStream::connect(&self.address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
     }
 }
 
 #[test]
 fn a_mock_serves_the_saved_examples_and_logs_each_call() {
-    use std::io::{BufRead, BufReader};
-
     let dir = TempDir::new("cli-mock");
     let (collection, mut requests) = collection();
     requests[0].url = "{{base}}/items/{{id}}".into();
@@ -1601,41 +1650,32 @@ fn a_mock_serves_the_saved_examples_and_logs_each_call() {
     );
     std::fs::write(&file, exported).unwrap();
 
-    let mut child = MockProcess(
-        Command::new(env!("CARGO_BIN_EXE_rustman-cli"))
-            .arg("mock")
-            .arg(&file)
-            .args(["--base-path", "/v1"])
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap(),
+    let mut mock = MockProcess::start(&file, &["--base-path", "/v1"]);
+    assert_eq!(mock.prefix, "v1");
+    assert!(mock.get("/v1/items/7").ends_with("{\"a\":1}"));
+    assert!(mock.get("/v1/none").starts_with("HTTP/1.1 404 "));
+    let hit = mock.line();
+    assert!(
+        hit.starts_with("GET ") && hit.contains("/v1/items/7  200"),
+        "{hit}"
     );
-    let mut lines = BufReader::new(child.0.stdout.take().unwrap()).lines();
-    let started = lines.next().unwrap().unwrap();
-    let base = started
-        .split_whitespace()
-        .find_map(|word| word.strip_prefix("http://"))
-        .expect("the address is printed");
-    let (address, prefix) = base.split_once('/').unwrap();
-    assert_eq!(prefix, "v1");
-    let call = |path: &str| {
-        let mut stream = TcpStream::connect(address).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(30)))
-            .unwrap();
-        write!(
-            stream,
-            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        answer
-    };
-    assert!(call("/v1/items/7").ends_with("{\"a\":1}"));
-    assert!(call("/v1/none").starts_with("HTTP/1.1 404 "));
-    let hit = lines.next().unwrap().unwrap();
-    assert!(hit.starts_with("GET ") && hit.contains("/v1/items/7  200"), "{hit}");
-    let miss = lines.next().unwrap().unwrap();
+    let miss = mock.line();
     assert!(miss.ends_with("no request matches"), "{miss}");
+}
+
+#[test]
+fn a_mock_of_an_api_spec_answers_and_validates_without_examples() {
+    let dir = TempDir::new("cli-mock-spec");
+    let file = dir.path().join("spec.json");
+    std::fs::write(
+        &file,
+        r#"{"openapi":"3.0.0","info":{"title":"t","version":"1"},"paths":{"/pets/{id}":{"get":{
+            "parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer"}}],
+            "responses":{"200":{"description":"ok","content":{"application/json":{"schema":
+                {"type":"object","properties":{"id":{"type":"integer"}}}}}}}}}}}"#,
+    )
+    .unwrap();
+    let mock = MockProcess::start(&file, &["--validate"]);
+    assert!(mock.get("/pets/7").ends_with(r#"{"id":1}"#));
+    assert!(mock.get("/pets/rex").starts_with("HTTP/1.1 400 "));
 }

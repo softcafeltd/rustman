@@ -224,6 +224,8 @@ fn changes_a_mock(change: &rustman_core::store::Change) -> bool {
             | Change::DeleteRequestsIn { .. }
             | Change::PutMock(_)
             | Change::DeleteMock { .. }
+            | Change::PutApiSpec(_)
+            | Change::DeleteApiSpec { .. }
     )
 }
 

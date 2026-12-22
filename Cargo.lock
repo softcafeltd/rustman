@@ -5819,6 +5819,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustman-core",
+ "rustman-formats",
+ "serde_json",
  "tokio",
  "tokio-util",
  "uuid",

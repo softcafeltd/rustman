@@ -260,3 +260,31 @@ fn a_marked_param_is_toggled_on_and_off() {
     toggle(&mut mock);
     assert!(mock.options.matchers.is_empty());
 }
+
+#[test]
+fn a_linked_spec_answers_and_its_settings_show_only_with_one() {
+    let (mut state, _dir, id) = state_with_a_collection();
+    let spec = r#"{"openapi":"3.0.0","paths":{"/pets":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#;
+    state
+        .attach_spec(&id, "Pets".into(), spec.to_owned())
+        .unwrap();
+    send(&mut state, MocksMsg::SettingsToggled(id.clone()));
+    std::hint::black_box(crate::ui::layout::view(&state));
+    let pets = rustman_core::mock::Incoming {
+        method: "GET".into(),
+        path: "/pets".into(),
+        ..Default::default()
+    };
+    let status = |state: &AppState| {
+        engine_of(state, &id)
+            .unwrap()
+            .answer(&pets, 0)
+            .response
+            .status
+    };
+    assert_eq!(status(&state), 200);
+    send(&mut state, MocksMsg::SpecToggled(id.clone()));
+    assert_eq!(status(&state), 404);
+    send(&mut state, MocksMsg::ValidationToggled(id.clone()));
+    assert!(mock_of(&state, &id).unwrap().options.validate);
+}
