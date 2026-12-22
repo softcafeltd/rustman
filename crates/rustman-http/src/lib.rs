@@ -18,7 +18,7 @@ pub mod websocket;
 
 pub use client::{
     ClientCert, ClientOptions, ProxyOptions, TlsOptions, TlsPin, build_client_with,
-    try_build_client, try_build_client_with,
+    try_build_client, try_build_client_with, try_build_forwarding_client,
 };
 pub use cookies::{CookieJar, StoredCookie};
 pub use fetch::TransportFetch;

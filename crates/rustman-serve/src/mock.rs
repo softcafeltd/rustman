@@ -11,7 +11,7 @@ use rustman_core::url::parse_query;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::Listener;
+use crate::listener::{Listener, bind_failure};
 
 /// The largest request body read; a longer one is answered with 413.
 pub const MAX_BODY: usize = 10 * 1024 * 1024;
@@ -63,12 +63,9 @@ impl MockServer {
         let listener = match Listener::bind(port).await {
             Ok(listener) => listener,
             Err(error) => {
-                let reason = if error.kind() == std::io::ErrorKind::AddrInUse {
-                    format!("Port {port} is already in use by another program")
-                } else {
-                    format!("Port {port} can't be opened: {error}")
-                };
-                let _ = events.send(ServeEvent::Failed(reason)).await;
+                let _ = events
+                    .send(ServeEvent::Failed(bind_failure(port, &error)))
+                    .await;
                 return;
             }
         };

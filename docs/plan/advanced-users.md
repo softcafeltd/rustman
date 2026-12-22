@@ -8,8 +8,8 @@
 Location: `docs/plan/advanced-users.md`.
 
 Last updated: 2026-12-22
-Overall: 20 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
-Next: CP1 (forward proxy). SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
+Overall: 21 / 34 phases done (TA1-TA6, PF1, PF2, PF4, SV1-SV3, MK1-MK4, CP1, PE1-PE3, FL1). PF3 is IN REVIEW: all tasks are done and committed (`0b47e4a`); one exit criterion needs the running app (UI frame time under load).
+Next: PE4 (HAR), which CP3 needs, then CP2. SV1 still needs the manual keyring checks in the smoke checklist (real OS keyrings, Linux build with vendored libdbus). Close PF3 with the manual frame-time check from the smoke checklist whenever the app is at hand.
 
 ## Progress dashboard
 
@@ -56,7 +56,7 @@ Order of work (decision 1): TA, then PF1, then SV, MK, CP, PF2-PF4, FL, PE, PR. 
 
 | Phase | Name | Status | Blocks | Depends on |
 |---|---|---|---|---|
-| CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | NOT STARTED | CP2, CP3 | MK1 |
+| CP1 | Forward proxy: plain HTTP capture, CONNECT pass-through | DONE | CP2, CP3 | MK1 |
 | CP2 | HTTPS interception with a local root CA | NOT STARTED | CP4 | CP1, SV1, G4 |
 | CP3 | Capture inspector: replay, edit, save, HAR | NOT STARTED | CP4 | CP1, PE4 |
 | CP4 | Breakpoints and rewrite rules | NOT STARTED | none | CP3 |
@@ -158,7 +158,7 @@ Rustman covers Postman everyday parity (`docs/plan/everyday-parity.md`, 9/9 done
 | 25 | The vault binds to the database file (a process-wide registry keyed by the path SQLite reports), not to a connection; `keyring` 3.6 rather than 4.x | Every `&Connection` reader (git jobs, tests, the CLI) then seals and opens the same way without changing their signatures; 3.6 is one crate with the features named in SV1.1, 4.x splits stores into separate crates | AGREED (2026-12-22) |
 | 26 | Which params and headers a mock route must match is kept in the mock's options, by request id and name, not as a flag on the param and header rows | No change to the saved request format, the git files or the Postman export for something only the mock reads | AGREED (2026-12-22), implemented in MK1 |
 | 16 | Proxy root CA: generated per data directory with `rcgen`, private key sealed with the vault key, never installed automatically; user exports the PEM and installs it | No silent trust changes on the machine | PROPOSED |
-| 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | PROPOSED |
+| 17 | Capture buffer in memory: 5 000 exchanges or 200 MiB, oldest dropped; nothing captured is persisted unless saved | Captures hold other apps' secrets | AGREED (2026-12-22), implemented in CP1 (`CaptureBuffer`) |
 | 18 | Flows are a new top-level item per collection, stored as JSON in a `flows` table and as `flows/<id>.json` in the git store; not exported to Postman | Postman has no equivalent; native format only | PROPOSED |
 | 19 | New `protocol` field on `SavedRequest` (`Http` default, skipped when default); WebSocket still inferred from `ws://`/`wss://` when absent | Old files unchanged; explicit for new kinds | PROPOSED |
 | 20 | gRPC and MQTT behind Cargo features `grpc` and `mqtt`, both default-on; `--no-default-features` drops them with a clear message | Slim builds stay possible; heavy dep trees isolated | PROPOSED |
@@ -580,15 +580,22 @@ Exit criteria:
 
 ## Phase CP1: Forward proxy
 
-Status: NOT STARTED · Blocks: CP2, CP3 · Depends on: MK1 · Est: 4 days
+Status: DONE · Blocks: CP2, CP3 · Depends on: MK1 · Est: 4 days
 
-- [ ] CP1.1 `rustman-serve::proxy`: HTTP/1.1 forward proxy on `127.0.0.1`; absolute-form requests forwarded through a reqwest client (no proxy loop: the proxy's own client never uses itself as proxy); hop-by-hop headers removed.
-- [ ] CP1.2 `CONNECT` tunnelled as raw bytes; capture records host, port, bytes, duration only.
-- [ ] CP1.3 Captured exchange: `Capture { id, started_at, method, url, request_headers, request_body (cap 1 MiB), status, response_headers, response_body (cap 5 MiB), timings, tunnel: bool }` into a bounded in-memory buffer (decision 17).
-- [ ] CP1.4 Host include/exclude filters at capture time.
+- [x] CP1.1 `rustman-serve::proxy`: HTTP/1.1 forward proxy on `127.0.0.1`; absolute-form requests forwarded through a reqwest client (no proxy loop: the proxy's own client never uses itself as proxy); hop-by-hop headers removed.
+- [x] CP1.2 `CONNECT` tunnelled as raw bytes; capture records host, port, bytes, duration only.
+- [x] CP1.3 Captured exchange: `Capture { id, started_at, method, url, request_headers, request_body (cap 1 MiB), status, response_headers, response_body (cap 5 MiB), timings, tunnel: bool }` into a bounded in-memory buffer (decision 17).
+- [x] CP1.4 Host include/exclude filters at capture time.
+
+Notes:
+- Code: `crates/rustman-core/src/capture.rs` (`Capture`, `CaptureBuffer`, `HostFilter`), `crates/rustman-serve/src/proxy/`, `rustman_http::try_build_forwarding_client`. Nothing in the app starts the proxy yet: that is CP3.
+- An exchange is reported twice with one id, when it starts and when it ends, so the table can show it while it runs. A response that breaks off, or a client that leaves, is reported with the reason.
+- Bodies are streamed through and kept as sent, still encoded, up to the caps; the size counted is the full one.
+- The proxy's client ignores `HTTP_PROXY` and its kin, follows no redirects and adds no cookies or `User-Agent`. A company proxy has to be given explicitly in `ClientOptions`; tunnels connect directly and do not use it.
+- Calls to the proxy's own address are refused. Plain WebSocket upgrades (`ws://`) are not passed on, since `Upgrade` is a hop-by-hop header.
 
 Exit criteria:
-- [ ] Integration test: client → proxy → local server captured with bodies; CONNECT tunnel works for a TLS test server.
+- [x] Integration test: client → proxy → local server captured with bodies; CONNECT tunnel works for a TLS test server.
 
 ## Phase CP2: HTTPS interception
 
@@ -830,7 +837,8 @@ Exit criteria:
 | 2026-12-17 | PE2 | `0fb6ff0` | `core::bulk` (header set/remove, inherit auth, duplicates); Ctrl/Cmd and Shift click selection of request rows, bulk bar, bulk delete with one undo, move via the existing `apply_drop`, drag moves the selection, run selected (one collection), export selected. |
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
-| 2026-12-22 | MK4 | this commit | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |
+| 2026-12-22 | CP1 | this commit | Forward proxy in `rustman-serve` with tunnels, host filter and a bounded capture buffer in core. |
+| 2026-12-22 | MK4 | `f604ce7` | Mocks answer from the linked API spec and can refuse requests it does not allow; `rustman-cli mock` takes a spec file. |
 | 2026-12-22 | MK3 | `911de92` | Mocks panel, call log, `{{mockUrl}}`, automatic start, example conditions in the Examples tab, `rustman-cli mock`. |
 | 2026-12-22 | MK2 | `dca798c` | Templates in example headers and bodies, body conditions and status override on examples. |
 | 2026-12-22 | MK1 | `809d24c` | `rustman-core::mock` (routes, example choice, options), new crate `rustman-serve` (loopback listener, mock server), migration 17 `mocks`. No way to start a mock yet: that is MK3. |

@@ -3,6 +3,8 @@
 
 mod listener;
 mod mock;
+mod proxy;
 
 pub use listener::{Listener, MAX_CONNECTIONS};
 pub use mock::{MAX_BODY, MockServer, ServeEvent};
+pub use proxy::{ProxyEvent, ProxyServer};

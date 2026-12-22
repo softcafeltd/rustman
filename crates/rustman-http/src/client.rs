@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use reqwest::redirect::Policy;
 use reqwest::tls::Version;
-use reqwest::{Certificate, Client, Identity, NoProxy, Proxy};
+use reqwest::{Certificate, Client, ClientBuilder, Identity, NoProxy, Proxy};
 
 const USER_AGENT: &str = concat!("rustman/", env!("CARGO_PKG_VERSION"));
 
@@ -85,19 +85,33 @@ pub fn try_build_client(options: TlsOptions) -> Result<Client, String> {
 /// malformed certificate file, a bad proxy URL, or TLS settings reqwest
 /// rejects. Errors name the file at fault.
 pub fn try_build_client_with(options: &ClientOptions) -> Result<Client, String> {
+    let builder = match &options.cookies {
+        Some(jar) => Client::builder().cookie_provider(Arc::new(jar.clone())),
+        None => Client::builder().cookie_store(true),
+    };
+    build(builder.user_agent(USER_AGENT), options, env_proxies())
+}
+
+/// A client that passes other programs' requests on: it adds no cookies and
+/// no `User-Agent`, and ignores the proxies the environment names, which may
+/// be the very proxy using it.
+pub fn try_build_forwarding_client(options: &ClientOptions) -> Result<Client, String> {
+    build(Client::builder().no_proxy(), options, Vec::new())
+}
+
+fn build(
+    builder: ClientBuilder,
+    options: &ClientOptions,
+    other_proxies: Vec<Proxy>,
+) -> Result<Client, String> {
     let tls = options.tls;
     // Bodies are decoded in `response::read`, behind the size cap.
     // Redirects are followed in `transport`, which strips what they mustn't
     // carry to another host.
-    let mut builder = match &options.cookies {
-        Some(jar) => Client::builder().cookie_provider(Arc::new(jar.clone())),
-        None => Client::builder().cookie_store(true),
-    };
-    builder = builder
+    let mut builder = builder
         .redirect(Policy::none())
         .dns_resolver(Arc::new(crate::timing::TimedResolver))
         .connector_layer(crate::timing::TimedConnect)
-        .user_agent(USER_AGENT)
         .no_gzip()
         .no_brotli()
         .no_deflate()
@@ -153,7 +167,7 @@ pub fn try_build_client_with(options: &ClientOptions) -> Result<Client, String> 
     match &options.proxy {
         Some(proxy) => builder = builder.proxy(explicit_proxy(proxy)?),
         None => {
-            for proxy in env_proxies() {
+            for proxy in other_proxies {
                 builder = builder.proxy(proxy);
             }
         }

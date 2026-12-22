@@ -1,4 +1,5 @@
 use std::convert::Infallible;
+use std::error::Error;
 use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
@@ -6,8 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http_body_util::Full;
-use hyper::body::Incoming;
+use hyper::body::{Body, Incoming};
 use hyper::service::service_fn;
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
@@ -25,6 +25,14 @@ const DRAIN: Duration = Duration::from_secs(2);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Pause after a failed accept, which usually means no sockets are left.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
+
+pub(crate) fn bind_failure(port: u16, error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::AddrInUse {
+        format!("Port {port} is already in use by another program")
+    } else {
+        format!("Port {port} can't be opened: {error}")
+    }
+}
 
 /// A port of this computer, open and not yet served.
 #[derive(Debug)]
@@ -47,10 +55,12 @@ impl Listener {
 
     /// Answers every request with `handler` until `cancel`, then lets open
     /// connections finish for a moment.
-    pub async fn serve<H, F>(self, handler: H, cancel: CancellationToken)
+    pub async fn serve<H, F, B>(self, handler: H, cancel: CancellationToken)
     where
         H: Fn(Request<Incoming>) -> F + Clone + Send + 'static,
-        F: Future<Output = Response<Full<Bytes>>> + Send + 'static,
+        F: Future<Output = Response<B>> + Send + 'static,
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn Error + Send + Sync>>,
     {
         let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let graceful = GracefulShutdown::new();
@@ -80,7 +90,7 @@ impl Listener {
                 async move { Ok::<_, Infallible>(answer.await) }
             });
             let connection = builder
-                .serve_connection(TokioIo::new(stream), service)
+                .serve_connection_with_upgrades(TokioIo::new(stream), service)
                 .into_owned();
             let connection = graceful.watch(connection);
             connections.spawn(async move {
