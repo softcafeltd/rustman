@@ -1,18 +1,17 @@
-use iced::widget::{column, container, text, text_editor, text_input};
-use iced::{Background, Border, Element, Length};
+use iced::Element;
+use iced::widget::{column, container, text_input};
+use rustman_core::script_snippets::Phase;
 
 use crate::app::AppState;
-use crate::message::{Message, SettingsMsg, WindowMsg};
+use crate::message::{HelpOrigin, Message, SettingsMsg, WindowMsg};
+use crate::ui::components::script_editor::{framed, script_editor};
 use crate::ui::components::{Surface, field};
-use crate::ui::theme::{
-    CONTROL_MD, HAIRLINE, LINE_SM, MONO, RADIUS_SM, SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS,
-    TEXT_SM, Tokens, UI_FONT_MEDIUM, line,
-};
+use crate::ui::theme::{CONTROL_MD, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XS, TEXT_SM, Tokens};
 
 use super::{rows, section, setting_row, switch};
 
 const TIMEOUT_FIELD: f32 = 120.0;
-const SCRIPT_HEIGHT: f32 = 120.0;
+const SCRIPT_HEIGHT: f32 = 160.0;
 
 pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> {
     let timeout = text_input("30000", &state.default_timeout_text)
@@ -22,22 +21,30 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         .width(TIMEOUT_FIELD)
         .style(move |_, s| field::field_on(t, s, Surface::Raised));
     let scripts = column![
-        script(
+        framed(
             t,
-            "Pre-request",
             SCRIPT_HEIGHT,
-            text_editor(&state.global_pre_request_editor)
-                .on_action(|a| { Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a)) })
+            script_editor(
+                t,
+                Phase::PreRequest,
+                HelpOrigin::GlobalScripts,
+                &state.global_pre_request_editor,
+                |m| Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(m)),
+            )
         ),
-        script(
+        framed(
             t,
-            "Post-response",
             SCRIPT_HEIGHT,
-            text_editor(&state.global_test_editor)
-                .on_action(|a| { Message::Settings(SettingsMsg::GlobalTestScriptEdited(a)) })
+            script_editor(
+                t,
+                Phase::PostResponse,
+                HelpOrigin::GlobalScripts,
+                &state.global_test_editor,
+                |m| Message::Settings(SettingsMsg::GlobalTestScriptEdited(m)),
+            )
         ),
     ]
-    .spacing(SPACE_XL);
+    .spacing(SPACE_LG);
     column![
         rows(
             t,
@@ -63,51 +70,10 @@ pub fn view<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message>
         section(
             t,
             "Global scripts",
-            "Run before every request's own pre-request and test scripts, for setup you'd otherwise repeat.",
+            "Run before every request's own pre-request and post-response scripts, for setup you'd otherwise repeat.",
             scripts,
         ),
     ]
     .spacing(SPACE_2XL)
-    .into()
-}
-
-pub(crate) fn script<'a>(
-    t: &'static Tokens,
-    label: &'static str,
-    height: f32,
-    editor: text_editor::TextEditor<'a, iced::advanced::text::highlighter::PlainText, Message>,
-) -> Element<'a, Message> {
-    let editor = editor
-        .font(MONO)
-        .size(TEXT_SM)
-        .height(Length::Fill)
-        .padding(SPACE_MD)
-        .style(move |_, status| text_editor::Style {
-            background: Background::Color(t.surface),
-            border: Border {
-                color: field::field_border(
-                    t,
-                    Surface::Raised,
-                    !matches!(
-                        status,
-                        text_editor::Status::Active | text_editor::Status::Disabled
-                    ),
-                ),
-                width: HAIRLINE,
-                radius: RADIUS_SM.into(),
-            },
-            placeholder: t.text_subtle,
-            value: t.text,
-            selection: field::selection(t),
-        });
-    column![
-        text(label)
-            .size(TEXT_SM)
-            .line_height(line(LINE_SM))
-            .font(UI_FONT_MEDIUM)
-            .color(t.on_raised.text_muted),
-        container(editor).height(height),
-    ]
-    .spacing(SPACE_XS + 2.0)
     .into()
 }

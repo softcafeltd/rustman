@@ -294,8 +294,8 @@ impl AppState {
     /// global one, then those of the collection and folders it is saved in.
     pub(crate) fn script_chain(&self, tab: &RequestTabState, listen: Listen) -> ScriptChain {
         let global = match listen {
-            Listen::PreRequest => self.global_pre_request_editor.text(),
-            Listen::Test => self.global_test_editor.text(),
+            Listen::PreRequest => self.global_pre_request_editor.content(),
+            Listen::Test => self.global_test_editor.content(),
         };
         let saved = tab
             .saved_as

@@ -3,7 +3,6 @@
 mod about;
 mod appearance;
 mod general;
-pub(crate) use general::script as script_editor;
 mod git;
 pub mod network;
 mod security;

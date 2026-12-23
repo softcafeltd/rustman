@@ -3,7 +3,7 @@ use iced::{Alignment, Element, Length, Padding};
 use rustman_core::script_snippets::{GUIDE, Phase, SNIPPETS, Snippet};
 
 use crate::app::AppState;
-use crate::message::{Message, ScriptHelpMsg, SidebarMsg};
+use crate::message::{HelpOrigin, Message, ScriptHelpMsg, SidebarMsg};
 use crate::ui::components::Surface;
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::scroll;
@@ -62,7 +62,12 @@ fn insert_button<'a>(
         .into()
 }
 
-fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Element<'a, Message> {
+fn snippet_card<'a>(
+    t: &'a Tokens,
+    index: usize,
+    snippet: &'a Snippet,
+    in_flow: bool,
+) -> Element<'a, Message> {
     let code = panel(
         t,
         container(
@@ -76,10 +81,12 @@ fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Elemen
         .width(Length::Fill),
     );
     let mut actions = row![].spacing(SPACE_MD).align_y(Alignment::Center);
-    if snippet.phase.runs_before_request() {
+    if in_flow {
+        actions = actions.push(insert_button(t, "Insert", index, false));
+    } else if snippet.phase.runs_before_request() {
         actions = actions.push(insert_button(t, "Insert in Pre-request", index, false));
     }
-    if snippet.phase.runs_after_response() {
+    if !in_flow && snippet.phase.runs_after_response() {
         actions = actions.push(insert_button(t, "Insert in Post-response", index, true));
     }
     column![
@@ -89,9 +96,11 @@ fn snippet_card<'a>(t: &'a Tokens, index: usize, snippet: &'a Snippet) -> Elemen
                 .font(UI_FONT_MEDIUM)
                 .color(t.text),
             Space::new().width(Length::Fill),
-            text(phase_label(snippet.phase))
-                .size(TEXT_SM)
-                .color(t.on_raised.text_muted),
+            (!in_flow).then(|| {
+                text(phase_label(snippet.phase))
+                    .size(TEXT_SM)
+                    .color(t.on_raised.text_muted)
+            }),
         ]
         .align_y(Alignment::Center),
         text(snippet.note)
@@ -113,8 +122,12 @@ pub(in crate::ui::layout) fn script_help_dialog(state: &AppState) -> Element<'_,
             .color(t.text)
     ]
     .spacing(SPACE_XL);
+    let in_flow = state.sidebar.script_help == Some(HelpOrigin::Flow);
     for (index, snippet) in SNIPPETS.iter().enumerate() {
-        snippets = snippets.push(snippet_card(t, index, snippet));
+        if in_flow && !snippet.works_alone() {
+            continue;
+        }
+        snippets = snippets.push(snippet_card(t, index, snippet, in_flow));
     }
     let content = column![guide(t), snippets]
         .spacing(SPACE_XL)

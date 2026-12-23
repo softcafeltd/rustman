@@ -13,9 +13,21 @@ fn apply_theme(state: &mut AppState, idx: usize) {
     for tab in &mut state.tabs.tabs {
         tab.sync_editor_themes();
     }
-    state
-        .curl_modal_editor
-        .set_theme(crate::ui::theme::Palette::code_editor_style());
+    let mut editors = vec![
+        &mut state.curl_modal_editor,
+        &mut state.global_pre_request_editor,
+        &mut state.global_test_editor,
+    ];
+    if let Some(dialog) = state.sidebar.scripts_dialog.as_mut() {
+        editors.extend([&mut dialog.pre_request, &mut dialog.test]);
+    }
+    if let Some(flow) = state.flow_editor.as_mut() {
+        editors.push(&mut flow.script);
+    }
+    let style = crate::ui::theme::Palette::code_editor_style();
+    for editor in editors {
+        editor.set_theme(style);
+    }
 }
 
 fn theme_for_mode(mode: iced::theme::Mode) -> usize {
@@ -52,9 +64,17 @@ pub(super) fn handle(state: &mut AppState, msg: SettingsMsg) -> Task<Message> {
         SettingsMsg::GitNameChanged(name) => state.git_user_name = name,
         SettingsMsg::GitEmailChanged(email) => state.git_user_email = email,
         SettingsMsg::GlobalPreRequestScriptEdited(action) => {
-            state.global_pre_request_editor.perform(action)
+            return state
+                .global_pre_request_editor
+                .update(&action)
+                .map(|m| Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(m)));
         }
-        SettingsMsg::GlobalTestScriptEdited(action) => state.global_test_editor.perform(action),
+        SettingsMsg::GlobalTestScriptEdited(action) => {
+            return state
+                .global_test_editor
+                .update(&action)
+                .map(|m| Message::Settings(SettingsMsg::GlobalTestScriptEdited(m)));
+        }
         SettingsMsg::TlsOptionToggled(option) => toggle_tls(state, option),
         SettingsMsg::NetworkEdited(field, text) => {
             *state.network_draft.field_mut(field) = text;

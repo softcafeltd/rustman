@@ -603,8 +603,8 @@ fn start(state: &mut AppState, indices: Vec<usize>) -> Task<Message> {
             ..Default::default()
         });
     let global_scripts = Scripts {
-        pre_request: state.global_pre_request_editor.text(),
-        test: state.global_test_editor.text(),
+        pre_request: state.global_pre_request_editor.content(),
+        test: state.global_test_editor.content(),
     };
     let globals = state.globals.clone();
     let groups = state.groups.clone();

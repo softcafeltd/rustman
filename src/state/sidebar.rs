@@ -245,14 +245,12 @@ pub struct AuthDialog {
     pub generation: u64,
 }
 
-#[derive(Debug)]
 pub struct ScriptsDialog {
     pub target: AuthTarget,
-    pub pre_request: iced::widget::text_editor::Content,
-    pub test: iced::widget::text_editor::Content,
+    pub pre_request: iced_code_editor::CodeEditor,
+    pub test: iced_code_editor::CodeEditor,
 }
 
-#[derive(Debug)]
 pub struct SidebarState {
     pub panel: SidebarPanel,
     pub expanded: HashSet<String>,

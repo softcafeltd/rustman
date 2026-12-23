@@ -3,17 +3,19 @@
 
 use std::fmt;
 
-use iced::widget::{Space, column, container, pick_list, row, text, text_editor, text_input};
+use iced::widget::{Space, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Length};
 use rustman_core::checks::{Check, Op, VariableScope};
 use rustman_core::domain::collection::SavedRequest;
 use rustman_core::flow::{Assignment, Flow, Node, NodeId, NodeKind, Port, Problem, Severity};
+use rustman_core::script_snippets::Phase;
 
 use crate::app::update::flows::NODE_NAME_ID;
-use crate::message::{AssignmentEdit, CheckEdit, FlowEdit, FlowMsg, Message, NodeEdit};
+use crate::message::{AssignmentEdit, CheckEdit, FlowEdit, FlowMsg, HelpOrigin, Message, NodeEdit};
 use crate::state::flows::{FlowEditor, NodeChoice};
 use crate::ui::components::button::{Size, Variant, button};
 use crate::ui::components::icon_button::{IconSize, icon_button};
+use crate::ui::components::script_editor::{framed, script_editor};
 use crate::ui::components::{field, hairline, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::request::checks::{KINDS, op_from_label, op_labels, scope_from_label};
@@ -27,7 +29,7 @@ use super::{result, toolbar};
 
 const WIDTH: f32 = 330.0;
 const LABEL_WIDTH: f32 = 72.0;
-const SCRIPT_HEIGHT: f32 = 200.0;
+const SCRIPT_HEIGHT: f32 = 260.0;
 
 fn edit(edit: NodeEdit) -> Message {
     toolbar::edit(FlowEdit::Node(edit))
@@ -260,41 +262,14 @@ fn settings<'a>(
         ]
         .spacing(SPACE_MD)
         .into(),
-        NodeKind::Script { .. } => column![
-            text_editor(&editor.script)
-                .on_action(|action| Message::Flows(FlowMsg::ScriptEdited(action)))
-                .placeholder("pm.environment.set(\"name\", \"value\");")
-                .font(MONO)
-                .size(TEXT_SM)
-                .height(SCRIPT_HEIGHT)
-                .style(move |_, status| editor_style(t, status)),
-            muted(
-                t,
-                "JavaScript with pm.environment, pm.collectionVariables and pm.globals.",
-            ),
-        ]
-        .spacing(SPACE_XS)
-        .into(),
+        NodeKind::Script { .. } => framed(
+            t,
+            SCRIPT_HEIGHT,
+            script_editor(t, Phase::Both, HelpOrigin::Flow, &editor.script, |m| {
+                Message::Flows(FlowMsg::ScriptEdited(m))
+            }),
+        ),
         NodeKind::Stop => muted(t, "Ends the flow, which counts as finished."),
-    }
-}
-
-fn editor_style(t: &Tokens, status: text_editor::Status) -> text_editor::Style {
-    let is_engaged = !matches!(
-        status,
-        text_editor::Status::Active | text_editor::Status::Disabled
-    );
-    let surface = crate::ui::components::Surface::Canvas;
-    text_editor::Style {
-        background: iced::Background::Color(t.surface),
-        border: iced::Border {
-            color: field::field_border(t, surface, is_engaged),
-            width: crate::ui::theme::HAIRLINE,
-            radius: crate::ui::theme::RADIUS_SM.into(),
-        },
-        placeholder: t.text_subtle,
-        value: t.text,
-        selection: field::selection(t),
     }
 }
 

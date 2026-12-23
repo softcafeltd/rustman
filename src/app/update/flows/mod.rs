@@ -28,6 +28,7 @@ pub(super) fn handle(state: &mut AppState, msg: FlowMsg) -> Task<Message> {
         FlowMsg::Escaped => {
             if !editor.canvas_focused {
                 editor.canvas_focused = true;
+                editor.script.lose_focus();
                 return focus(CANVAS_ID);
             }
             if editor.selected.take().is_none() {
@@ -79,12 +80,24 @@ pub(super) fn handle(state: &mut AppState, msg: FlowMsg) -> Task<Message> {
         FlowMsg::Redone => restore(state, FlowEditor::redone),
         FlowMsg::Edited(edit) => edit::apply(state, edit),
         FlowMsg::ScriptEdited(action) => {
-            let source = editor.edit_script(action);
-            edit::set_script(state, source);
+            let task = editor.script.update(&action);
+            script_changed(state);
+            return task.map(|m| Message::Flows(FlowMsg::ScriptEdited(m)));
         }
         FlowMsg::Run(msg) => return run::handle(state, msg),
     }
     Task::none()
+}
+
+/// Puts the script field's text into the flow, when it is new.
+pub(super) fn script_changed(state: &mut AppState) {
+    let changed = state
+        .flow_editor
+        .as_mut()
+        .and_then(FlowEditor::changed_script);
+    if let Some(source) = changed {
+        edit::set_script(state, source);
+    }
 }
 
 /// Shows flow `id` in place of the request, as it was left when it is the

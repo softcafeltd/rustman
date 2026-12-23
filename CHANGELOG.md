@@ -25,6 +25,7 @@ All notable changes to Rustman are documented here. The format follows [Keep a C
 
 ### Changed
 
+- Scripts are written in the same editor everywhere: collection and folder scripts, the global scripts in Settings and a flow's script step now have line numbers, JavaScript colors and **Help** with examples to insert, as the request's **Scripts** tab does.
 - Building from source needs Rust 1.91 or newer, which the script engine already required. The manifests now declare it.
 
 ### Fixed

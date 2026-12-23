@@ -1,15 +1,16 @@
-use iced::widget::{Space, column, text_editor};
+use iced::widget::{Space, column};
 use iced::{Element, Length};
+use rustman_core::script_snippets::Phase;
 
 use crate::app::AppState;
-use crate::message::{HelpOrigin, Message, ScriptHelpMsg, ScriptsDialogMsg, SidebarMsg};
+use crate::message::{HelpOrigin, Message, ScriptsDialogMsg, SidebarMsg};
 use crate::state::sidebar::AuthTarget;
-use crate::ui::settings::script_editor;
+use crate::ui::components::script_editor::{framed, script_editor};
 use crate::ui::theme::SPACE_LG;
 
 use super::{Dialog, WIDE, cancel, confirm, paragraph, title};
 
-const EDITOR_HEIGHT: f32 = 170.0;
+const EDITOR_HEIGHT: f32 = 200.0;
 const EXPLAINER: &str = "JavaScript with the pm API, as in Postman. Pre-request runs before each request in scope and post-response runs after its response, \
 after any global script and before the scripts of the folders and requests below.";
 
@@ -38,19 +39,28 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
     let body = column![
         paragraph(t, EXPLAINER),
         Space::new().height(SPACE_LG),
-        script_editor(
+        framed(
             t,
-            "Pre-request",
             EDITOR_HEIGHT,
-            text_editor(&dialog.pre_request)
-                .on_action(|a| send(ScriptsDialogMsg::PreRequestEdited(a))),
+            script_editor(
+                t,
+                Phase::PreRequest,
+                HelpOrigin::ScriptsDialog,
+                &dialog.pre_request,
+                |m| send(ScriptsDialogMsg::PreRequestEdited(m)),
+            )
         ),
         Space::new().height(SPACE_LG),
-        script_editor(
+        framed(
             t,
-            "Post-response",
             EDITOR_HEIGHT,
-            text_editor(&dialog.test).on_action(|a| send(ScriptsDialogMsg::TestEdited(a))),
+            script_editor(
+                t,
+                Phase::PostResponse,
+                HelpOrigin::ScriptsDialog,
+                &dialog.test,
+                |m| send(ScriptsDialogMsg::TestEdited(m)),
+            )
         ),
     ]
     .width(Length::Fill);
@@ -60,13 +70,6 @@ pub(in crate::ui::layout) fn scripts_dialog(state: &AppState) -> Element<'_, Mes
         subtitle: Some(paragraph(t, name)),
         body: body.into(),
         footer: vec![
-            cancel(
-                t,
-                "Help",
-                Message::Sidebar(SidebarMsg::ScriptHelp(ScriptHelpMsg::Opened(
-                    HelpOrigin::ScriptsDialog,
-                ))),
-            ),
             cancel(t, "Cancel", send(ScriptsDialogMsg::Closed)),
             confirm(t, "Save", send(ScriptsDialogMsg::Saved)),
         ],

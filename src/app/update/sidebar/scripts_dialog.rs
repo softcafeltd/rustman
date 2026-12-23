@@ -1,23 +1,33 @@
 use iced::Task;
-use iced::widget::text_editor::Content;
 use rustman_core::script_chain::{read_scripts, write_scripts};
 use rustman_core::store::Change;
 
 use crate::app::AppState;
-use crate::message::{Message, ScriptsDialogMsg};
+use crate::message::{Message, ScriptsDialogMsg, SidebarMsg};
 use crate::state::sidebar::{AuthTarget, ScriptsDialog};
+use crate::state::tabs::make_code_editor;
+
+fn sent(msg: ScriptsDialogMsg) -> Message {
+    Message::Sidebar(SidebarMsg::ScriptsDialog(msg))
+}
 
 pub(super) fn handle(state: &mut AppState, msg: ScriptsDialogMsg) -> Task<Message> {
     match msg {
         ScriptsDialogMsg::Opened(target) => open(state, target),
         ScriptsDialogMsg::PreRequestEdited(action) => {
             if let Some(dialog) = state.sidebar.scripts_dialog.as_mut() {
-                dialog.pre_request.perform(action);
+                return dialog
+                    .pre_request
+                    .update(&action)
+                    .map(|m| sent(ScriptsDialogMsg::PreRequestEdited(m)));
             }
         }
         ScriptsDialogMsg::TestEdited(action) => {
             if let Some(dialog) = state.sidebar.scripts_dialog.as_mut() {
-                dialog.test.perform(action);
+                return dialog
+                    .test
+                    .update(&action)
+                    .map(|m| sent(ScriptsDialogMsg::TestEdited(m)));
             }
         }
         ScriptsDialogMsg::Saved => save(state),
@@ -57,8 +67,8 @@ fn open(state: &mut AppState, target: AuthTarget) {
     let (pre_request, test) = read_scripts(collection, group_id.as_deref());
     state.sidebar.scripts_dialog = Some(ScriptsDialog {
         target,
-        pre_request: Content::with_text(&pre_request),
-        test: Content::with_text(&test),
+        pre_request: make_code_editor(&pre_request, "js"),
+        test: make_code_editor(&test, "js"),
     });
 }
 
@@ -75,8 +85,8 @@ fn save(state: &mut AppState) {
     write_scripts(
         collection,
         group_id.as_deref(),
-        dialog.pre_request.text().trim_end(),
-        dialog.test.text().trim_end(),
+        dialog.pre_request.content().trim_end(),
+        dialog.test.content().trim_end(),
     );
     let changed = collection.clone();
     state.write(vec![Change::PutCollection(changed)]);
@@ -84,8 +94,6 @@ fn save(state: &mut AppState) {
 
 #[cfg(test)]
 mod tests {
-    use iced::widget::text_editor::{Action, Edit};
-
     use crate::domain::group::Group;
     use crate::message::{Message, ScriptsDialogMsg, SidebarMsg};
     use crate::state::sidebar::AuthTarget;
@@ -94,8 +102,8 @@ mod tests {
         let _ = crate::app::update::update(state, Message::Sidebar(SidebarMsg::ScriptsDialog(msg)));
     }
 
-    fn type_text(text: &str) -> Action {
-        Action::Edit(Edit::Paste(std::sync::Arc::new(text.to_owned())))
+    fn type_text(text: &str) -> iced_code_editor::Message {
+        iced_code_editor::Message::Paste(text.to_owned())
     }
 
     fn state_with_tree() -> (
@@ -163,10 +171,10 @@ mod tests {
         );
         let dialog = state.sidebar.scripts_dialog.as_ref().unwrap();
         assert_eq!(
-            dialog.pre_request.text().trim_end(),
+            dialog.pre_request.content().trim_end(),
             "pm.variables.set('a', 1);"
         );
-        assert_eq!(dialog.test.text().trim(), "");
+        assert_eq!(dialog.test.content().trim(), "");
     }
 
     #[test]

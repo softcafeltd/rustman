@@ -132,10 +132,10 @@ mod tests {
     #[test]
     #[cfg(feature = "js-scripts")]
     fn a_script_that_turns_a_get_into_a_post_is_stopped_until_confirmed() {
-        use iced::widget::text_editor::Content;
+        use crate::state::tabs::make_code_editor;
 
         let (mut state, _dir) = app(HttpMethod::Get);
-        state.global_pre_request_editor = Content::with_text("pm.request.method = 'POST';");
+        state.global_pre_request_editor = make_code_editor("pm.request.method = 'POST';", "js");
         press_send(&mut state);
         let error = |state: &AppState| {
             state

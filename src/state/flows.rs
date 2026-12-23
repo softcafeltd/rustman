@@ -3,14 +3,16 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use iced::widget::text_editor;
 use iced::{Point, Rectangle, Size};
+use iced_code_editor::CodeEditor;
 use rustman_core::checks::{Check, Op, Subject, VariableScope};
 use rustman_core::flow::{
     Assignment, Flow, FlowSummary, Node, NodeId, NodeKind, NodeResult, Port, Problem, Severity,
     VariableChange,
 };
 use tokio_util::sync::DropGuard;
+
+use crate::state::tabs::make_code_editor;
 
 pub const NODE_SIZE: Size = Size::new(200.0, 60.0);
 
@@ -375,7 +377,6 @@ pub struct FlowRunOptions {
     pub keep_changes: bool,
 }
 
-#[derive(Debug)]
 pub struct FlowEditor {
     pub flow_id: String,
     /// Shown in place of the open request. Hidden, it keeps its run.
@@ -388,7 +389,7 @@ pub struct FlowEditor {
     pub canvas_size: Option<Size>,
     pub problems: Vec<Problem>,
     /// The selected script node's source.
-    pub script: text_editor::Content,
+    pub script: CodeEditor,
     script_source: String,
     pub options: FlowRunOptions,
     pub run: FlowRun,
@@ -407,7 +408,7 @@ impl FlowEditor {
             viewport: Viewport::default(),
             canvas_size: None,
             problems: Vec::new(),
-            script: text_editor::Content::new(),
+            script: make_code_editor("", "js"),
             script_source: String::new(),
             options: FlowRunOptions {
                 env_id,
@@ -455,11 +456,13 @@ impl FlowEditor {
         Some(after)
     }
 
-    /// Applies an action to the script field and returns the script it left.
-    pub fn edit_script(&mut self, action: text_editor::Action) -> String {
-        self.script.perform(action);
-        self.script_source = self.script.text();
-        self.script_source.clone()
+    /// The script the field holds, when it is not the one last read.
+    pub fn changed_script(&mut self) -> Option<String> {
+        let source = self.script.content();
+        (source != self.script_source).then(|| {
+            self.script_source.clone_from(&source);
+            source
+        })
     }
 
     /// Shows the selected node's script, unless the field already does.
@@ -469,7 +472,7 @@ impl FlowEditor {
             return;
         };
         if *source != self.script_source {
-            self.script = text_editor::Content::with_text(source);
+            self.script = make_code_editor(source, "js");
             self.script_source.clone_from(source);
         }
     }

@@ -481,8 +481,8 @@ fn apply_global_script(state: &mut AppState, global_script: Option<(String, Stri
     let Some((pre_request, test)) = global_script else {
         return;
     };
-    state.global_pre_request_editor = iced::widget::text_editor::Content::with_text(&pre_request);
-    state.global_test_editor = iced::widget::text_editor::Content::with_text(&test);
+    state.global_pre_request_editor = crate::state::tabs::make_code_editor(&pre_request, "js");
+    state.global_test_editor = crate::state::tabs::make_code_editor(&test, "js");
 }
 
 #[cfg(test)]

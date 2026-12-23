@@ -23,6 +23,15 @@ pub struct Snippet {
     pub code: &'static str,
 }
 
+impl Snippet {
+    /// Runs in a flow's script, which has no request or response.
+    pub fn works_alone(&self) -> bool {
+        !["pm.request", "pm.response", "pm.execution"]
+            .iter()
+            .any(|name| self.code.contains(name))
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct GuideBlock {
     pub heading: &'static str,

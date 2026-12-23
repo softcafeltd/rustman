@@ -130,8 +130,8 @@ fn with_tree(
 ) -> Option<Work> {
     let path = repo_path(state, repo)?;
     let ids = super::owned_collection_ids(state, repo);
-    let pre_request_script = state.global_pre_request_editor.text();
-    let test_script = state.global_test_editor.text();
+    let pre_request_script = state.global_pre_request_editor.content();
+    let test_script = state.global_test_editor.content();
     let specs: Vec<vcs::SpecFile> = state
         .api_specs
         .iter()

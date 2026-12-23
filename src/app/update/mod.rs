@@ -115,7 +115,15 @@ pub(crate) fn marks_session_dirty(message: &Message) -> bool {
         | crate::message::RequestMsg::GraphQLVariablesEdited(editor_msg)
         | crate::message::RequestMsg::PreRequestScriptEdited(editor_msg)
         | crate::message::RequestMsg::TestScriptEdited(editor_msg),
-    ) = message
+    )
+    | Message::Settings(
+        crate::message::SettingsMsg::GlobalPreRequestScriptEdited(editor_msg)
+        | crate::message::SettingsMsg::GlobalTestScriptEdited(editor_msg),
+    )
+    | Message::Sidebar(crate::message::SidebarMsg::ScriptsDialog(
+        crate::message::ScriptsDialogMsg::PreRequestEdited(editor_msg)
+        | crate::message::ScriptsDialogMsg::TestEdited(editor_msg),
+    )) = message
         && editor_message_is_pointer_only(editor_msg)
     {
         return false;
@@ -287,7 +295,7 @@ fn shift_click_extends_selection(
     modifiers: iced::keyboard::Modifiers,
     message: Message,
 ) -> Message {
-    use crate::message::{CaptureMsg, FlowMsg, PausedMsg, RequestMsg, ResponseMsg, SettingsMsg};
+    use crate::message::{CaptureMsg, PausedMsg, RequestMsg, ResponseMsg};
     use iced::widget::text_editor::Action;
 
     if !modifiers.shift() {
@@ -310,17 +318,8 @@ fn shift_click_extends_selection(
         Message::Response(ResponseMsg::ConsoleEdited(a)) => {
             Message::Response(ResponseMsg::ConsoleEdited(extend(a)))
         }
-        Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(a)) => {
-            Message::Settings(SettingsMsg::GlobalPreRequestScriptEdited(extend(a)))
-        }
-        Message::Settings(SettingsMsg::GlobalTestScriptEdited(a)) => {
-            Message::Settings(SettingsMsg::GlobalTestScriptEdited(extend(a)))
-        }
         Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(a))) => {
             Message::Capture(CaptureMsg::Paused(PausedMsg::HeadersEdited(extend(a))))
-        }
-        Message::Flows(FlowMsg::ScriptEdited(a)) => {
-            Message::Flows(FlowMsg::ScriptEdited(extend(a)))
         }
         Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(a))) => {
             Message::Capture(CaptureMsg::Paused(PausedMsg::BodyEdited(extend(a))))
@@ -417,7 +416,7 @@ mod dirty_tests {
 
     #[test]
     fn pointer_tracking_and_tree_gestures_never_dirty() {
-        use crate::message::SidebarMsg;
+        use crate::message::{SettingsMsg, SidebarMsg};
         use iced_code_editor::Message as EditorMessage;
 
         let hover = EditorMessage::MouseHover(iced::Point::new(4.0, 4.0));
@@ -425,7 +424,13 @@ mod dirty_tests {
             RequestMsg::BodyEdited(hover.clone())
         )));
         assert!(!marks_session_dirty(&Message::Request(
-            RequestMsg::TestScriptEdited(hover)
+            RequestMsg::TestScriptEdited(hover.clone())
+        )));
+        assert!(!marks_session_dirty(&Message::Settings(
+            SettingsMsg::GlobalTestScriptEdited(hover)
+        )));
+        assert!(marks_session_dirty(&Message::Settings(
+            SettingsMsg::GlobalTestScriptEdited(EditorMessage::Enter)
         )));
         assert!(marks_session_dirty(&Message::Request(
             RequestMsg::BodyEdited(EditorMessage::CharacterInput('x'))

@@ -186,10 +186,9 @@ pub struct AppState {
     /// Raw text of the timeout input in the Settings panel.
     pub default_timeout_text: String,
 
-    pub global_pre_request_editor: iced::widget::text_editor::Content,
-    /// Runs before every request's own test script. See
-    /// `global_pre_request_editor` for why this is a plain text_editor.
-    pub global_test_editor: iced::widget::text_editor::Content,
+    pub global_pre_request_editor: iced_code_editor::CodeEditor,
+    /// Runs before every request's own test script.
+    pub global_test_editor: iced_code_editor::CodeEditor,
     /// TLS/connection overrides for endpoints a default client can't reach
     /// (self-signed certs, HTTP/2-hostile servers, TLS-version pinning).
     /// See `services::http::TlsOptions` and issue #40.

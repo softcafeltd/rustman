@@ -66,8 +66,8 @@ pub(crate) fn session_from_state(state: &AppState) -> AppSession {
         request_height: state.window_prefs.request_height,
         ui_scale: state.ui_scale,
         default_timeout_ms: state.default_timeout_ms,
-        global_pre_request_script: state.global_pre_request_editor.text(),
-        global_test_script: state.global_test_editor.text(),
+        global_pre_request_script: state.global_pre_request_editor.content(),
+        global_test_script: state.global_test_editor.content(),
         git_user_name: Some(state.git_user_name.clone()),
         git_user_email: Some(state.git_user_email.clone()),
         tls_accept_invalid_certs: state.tls_options.accept_invalid_certs,
@@ -123,9 +123,8 @@ pub(crate) fn restore_settings(state: &mut AppState, sess: &AppSession) {
     state.capture.settings = sess.capture.clone();
     state.default_timeout_text = sess.default_timeout_ms.to_string();
     state.global_pre_request_editor =
-        iced::widget::text_editor::Content::with_text(&sess.global_pre_request_script);
-    state.global_test_editor =
-        iced::widget::text_editor::Content::with_text(&sess.global_test_script);
+        crate::state::tabs::make_code_editor(&sess.global_pre_request_script, "js");
+    state.global_test_editor = crate::state::tabs::make_code_editor(&sess.global_test_script, "js");
     // `None` = a session from before the identity was saved here: keep what
     // boot read from the repository's git config.
     if let Some(name) = &sess.git_user_name {
@@ -222,8 +221,8 @@ mod round_trip_tests {
             Message::Settings(SettingsMsg::TlsOptionToggled(TlsOption::ForceTls13)),
         );
         state.global_pre_request_editor =
-            iced::widget::text_editor::Content::with_text("set(\"a\", 1)");
-        state.global_test_editor = iced::widget::text_editor::Content::with_text("assert(true)");
+            crate::state::tabs::make_code_editor("set(\"a\", 1)", "js");
+        state.global_test_editor = crate::state::tabs::make_code_editor("assert(true)", "js");
         send(&mut state, Message::Layout(LayoutMsg::ZoomIn));
         send(
             &mut state,
@@ -266,11 +265,11 @@ mod round_trip_tests {
         assert!(restored.tls_options.http1_only);
         assert_eq!(restored.tls_options.pin, TlsPin::Tls13);
         assert_eq!(
-            restored.global_pre_request_editor.text().trim_end(),
+            restored.global_pre_request_editor.content().trim_end(),
             "set(\"a\", 1)"
         );
         assert_eq!(
-            restored.global_test_editor.text().trim_end(),
+            restored.global_test_editor.content().trim_end(),
             "assert(true)"
         );
         assert!(

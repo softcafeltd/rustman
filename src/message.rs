@@ -432,7 +432,7 @@ pub enum FlowMsg {
     Undone,
     Redone,
     Edited(FlowEdit),
-    ScriptEdited(iced::widget::text_editor::Action),
+    ScriptEdited(iced_code_editor::Message),
     Run(FlowRunMsg),
 }
 
@@ -586,8 +586,8 @@ pub enum MocksMsg {
 #[derive(Debug, Clone)]
 pub enum ScriptsDialogMsg {
     Opened(crate::state::sidebar::AuthTarget),
-    PreRequestEdited(iced::widget::text_editor::Action),
-    TestEdited(iced::widget::text_editor::Action),
+    PreRequestEdited(iced_code_editor::Message),
+    TestEdited(iced_code_editor::Message),
     Saved,
     Closed,
 }
@@ -596,6 +596,8 @@ pub enum ScriptsDialogMsg {
 pub enum HelpOrigin {
     RequestTab,
     ScriptsDialog,
+    GlobalScripts,
+    Flow,
 }
 
 #[derive(Debug, Clone)]
@@ -1500,8 +1502,8 @@ pub enum SettingsMsg {
     DefaultTimeoutChanged(String),
     GitNameChanged(String),
     GitEmailChanged(String),
-    GlobalPreRequestScriptEdited(iced::widget::text_editor::Action),
-    GlobalTestScriptEdited(iced::widget::text_editor::Action),
+    GlobalPreRequestScriptEdited(iced_code_editor::Message),
+    GlobalTestScriptEdited(iced_code_editor::Message),
     /// Toggle one of the TLS/connection workarounds (issue #40).
     TlsOptionToggled(TlsOption),
     NetworkEdited(crate::state::network::NetworkField, String),

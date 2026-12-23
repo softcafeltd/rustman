@@ -130,8 +130,8 @@ fn start(state: &mut AppState) -> Task<Message> {
     batch.contracts.clone_from(&state.contracts);
     batch.globals.clone_from(&state.globals);
     batch.global_scripts = Scripts {
-        pre_request: state.global_pre_request_editor.text(),
-        test: state.global_test_editor.text(),
+        pre_request: state.global_pre_request_editor.content(),
+        test: state.global_test_editor.content(),
     };
     let cancel = CancellationToken::new();
     let options = SendOptions {
