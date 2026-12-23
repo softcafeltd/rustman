@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use iced::widget::{Text, row, text};
+use iced::widget::{Text, container, row, text};
 use iced::{Alignment, Element};
 
 use crate::domain::response::HttpResponse;
@@ -22,6 +22,7 @@ use crate::ui::tree_label::Face;
 /// the tooltips.
 static GAP: LazyLock<f32> = LazyLock::new(|| Face::Regular.advance(' ', TEXT_SM));
 const DOT: &str = "·";
+const HEADER_ID: &str = "response-header";
 
 /// `None` until there is a response to describe.
 pub fn trailing<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'a, Message>> {
@@ -29,14 +30,17 @@ pub fn trailing<'a>(tab: &'a RequestTabState, t: &'a Tokens) -> Option<Element<'
     let view = tab.response_view.as_ref()?;
     let filterable = tab.filter_unavailable().is_none();
     Some(
-        row![
-            status_dot::status_text(t, view.status.as_str(), t.status_color(resp.status)),
-            meta(view, t),
-            vsep(t, INLINE_SEPARATOR),
-            actions(resp, filterable, tab.previous_response.is_some(), t),
-        ]
-        .spacing(SPACE_MD)
-        .align_y(Alignment::Center)
+        container(
+            row![
+                status_dot::status_text(t, view.status.as_str(), t.status_color(resp.status)),
+                meta(view, t),
+                vsep(t, INLINE_SEPARATOR),
+                actions(resp, filterable, tab.previous_response.is_some(), t),
+            ]
+            .spacing(SPACE_MD)
+            .align_y(Alignment::Center),
+        )
+        .id(HEADER_ID)
         .into(),
     )
 }
@@ -141,4 +145,87 @@ fn actions<'a>(
     ]
     .spacing(SPACE_MD)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::{Event, Point, mouse};
+
+    use super::*;
+    use crate::app::AppState;
+    use crate::message::{RequestMsg, RequestTab};
+    use crate::test_support::TempDir;
+    use crate::test_window::TestWindow;
+    use crate::ui::theme::{REQUEST_PANE, TAB_BAR_HEIGHT};
+
+    fn answered(name: &str, request_width: f32) -> (AppState, TempDir) {
+        let dir = TempDir::new(name);
+        let mut state = crate::app::scratch_state(dir.path().to_path_buf());
+        state.horizontal_layout = true;
+        state.window_prefs.request_width = Some(request_width);
+        let tab = state.tabs.active_tab_mut();
+        tab.revealed = true;
+        tab.set_response(
+            HttpResponse {
+                status: 200,
+                status_text: "OK".into(),
+                body: "{}".into(),
+                body_size: 2,
+                duration_ms: 1234,
+                ..HttpResponse::default()
+            },
+            30_000,
+        );
+        (state, dir)
+    }
+
+    fn click(state: &AppState, at: Point) -> Vec<Message> {
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        TestWindow::new().input(state, at, &[press, release])
+    }
+
+    #[test]
+    fn the_status_and_the_actions_show_whole_beside_or_below_the_tabs() {
+        for (width, lines) in [(300.0, 1.0), (520.0, 2.0)] {
+            let (state, _dir) = answered("response-bar", width);
+            let mut window = TestWindow::new();
+            window.save(&state, &format!("bars_{width}"));
+            let header = window.bounds_of(&state, HEADER_ID).unwrap();
+            let pane_top = 124.0;
+            assert!(header.x + header.width <= 1280.0, "{width}: {header:?}");
+            assert!(header.height <= TAB_BAR_HEIGHT, "{width}: {header:?}");
+            assert!(
+                header.center_y() < pane_top + lines * TAB_BAR_HEIGHT
+                    && header.center_y() > pane_top + (lines - 1.0) * TAB_BAR_HEIGHT,
+                "{width}: {header:?}"
+            );
+            let copy = Point::new(header.x + header.width - 10.0, header.center_y());
+            assert!(
+                click(&state, copy)
+                    .iter()
+                    .any(|m| matches!(m, Message::Response(ResponseMsg::CopyBody))),
+                "{width}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_default_pane_shows_the_last_request_tab_and_bulk_edit() {
+        let (state, _dir) = answered("request-bar", REQUEST_PANE.width);
+        let selected = click(&state, Point::new(767.0, 140.0));
+        assert!(
+            selected.iter().any(|m| matches!(
+                m,
+                Message::Request(RequestMsg::TabSelected(RequestTab::Settings))
+            )),
+            "{selected:?}"
+        );
+        let bulk = click(&state, Point::new(782.0, 172.0));
+        assert!(
+            bulk.iter()
+                .any(|m| matches!(m, Message::Request(RequestMsg::ParamsBulkToggle))),
+            "{bulk:?}"
+        );
+    }
 }

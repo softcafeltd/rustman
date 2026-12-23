@@ -30,6 +30,16 @@ pub fn hidden<'a, M: 'a>(t: &'a Tokens, content: impl Into<Element<'a, M>>) -> S
     styled(t, content, Direction::Vertical(none))
 }
 
+/// One line that scrolls sideways, with the wheel too, when it is wider than
+/// its place.
+pub fn horizontal<'a, M: 'a>(t: &'a Tokens, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    crate::ui::widgets::wheel_horizontal::wheel_horizontal(styled(
+        t,
+        content,
+        Direction::Horizontal(bar()),
+    ))
+}
+
 pub fn both<'a, M: 'a>(t: &'a Tokens, content: impl Into<Element<'a, M>>) -> Scrollable<'a, M> {
     styled(
         t,

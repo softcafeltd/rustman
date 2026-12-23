@@ -11,3 +11,4 @@ pub mod toast_timer;
 pub mod typing_scope;
 pub mod var_hover;
 pub mod wheel_horizontal;
+pub mod wrapping_bar;

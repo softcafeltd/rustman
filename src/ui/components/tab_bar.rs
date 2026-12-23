@@ -1,17 +1,22 @@
 //! The 32 px tab bar used by each pane: tabs on the left as a segmented
 //! control, an optional trailing area (status, actions, a body-type menu)
-//! on the right, a hairline along the bottom. A bar of captions only
+//! on the right, a hairline along the bottom. The trailing area gets a line
+//! of its own when it doesn't fit beside the tabs. A bar of captions only
 //! ("Response") keeps the plain label.
 
-use iced::widget::{Space, button, container, row, stack, text};
-use iced::{Alignment, Color, Element, Length, Padding};
+use iced::widget::{button, container, row, text};
+use iced::{Alignment, Color, Element, Length};
 
 use crate::ui::components::segmented::{self, segmented};
-use crate::ui::components::{hairline, status_dot};
+use crate::ui::components::{scroll, status_dot};
 use crate::ui::theme::{
-    CONTROL_SM, RADIUS_PILL, SEGMENT_INSET, SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT,
+    CONTROL_SM, HAIRLINE, RADIUS_PILL, SEGMENT_INSET, SPACE_LG, SPACE_MD, SPACE_XL, TAB_BAR_HEIGHT,
     TEXT_CAPTION, TEXT_SM, Tokens,
 };
+use crate::ui::widgets::wrapping_bar::{Frame, wrapping_bar};
+
+/// Tight enough for a request's eight tabs in a pane of the default width.
+const SEGMENT_PADDING: f32 = SPACE_LG - 2.0;
 
 pub struct Tab<'a, M> {
     label: &'a str,
@@ -88,44 +93,39 @@ impl<'a, M: Clone + 'a> TabBar<'a, M> {
 
     fn view(self) -> Element<'a, M> {
         let t = self.tokens;
-        let mut items = row![]
-            .spacing(SPACE_XL)
-            .align_y(Alignment::Center)
-            .height(TAB_BAR_HEIGHT)
-            .padding(Padding {
-                left: SPACE_LG,
-                right: SPACE_MD,
-                ..Padding::ZERO
-            });
-        if self.tabs.iter().any(|tab| tab.on_press.is_some()) {
+        let tabs: Element<'a, M> = if self.tabs.iter().any(|tab| tab.on_press.is_some()) {
             let active = self.tabs.iter().position(|tab| tab.active);
             let segments = self.tabs.into_iter().fold(
                 row![].padding(SEGMENT_INSET).align_y(Alignment::Center),
                 |segments, tab| segments.push(segment_view(t, tab)),
             );
-            items = items.push(segmented(
+            segmented(
                 segments,
                 active,
                 segmented::Colors::from_tokens(t),
                 RADIUS_PILL,
-            ));
+            )
         } else {
-            for tab in self.tabs {
-                items = items.push(caption_view(t, tab));
-            }
-        }
-        items = items.push(Space::new().width(Length::Fill));
-        if let Some(trailing) = self.trailing {
-            items = items.push(trailing);
-        }
-        let bottom = |content: Element<'a, M>| {
-            container(content)
-                .height(TAB_BAR_HEIGHT)
-                .width(Length::Fill)
-                .align_y(Alignment::End)
+            self.tabs
+                .into_iter()
+                .fold(row![].spacing(SPACE_XL), |captions, tab| {
+                    captions.push(caption_view(t, tab))
+                })
+                .into()
         };
-        let layers = stack![bottom(hairline(t)), items];
-        container(layers.width(Length::Fill)).clip(true).into()
+        let line = |content| scroll::horizontal(t, container(content).center_y(TAB_BAR_HEIGHT));
+        wrapping_bar(
+            line(tabs),
+            self.trailing.map(line),
+            Frame {
+                line_height: TAB_BAR_HEIGHT,
+                left: SPACE_LG,
+                right: SPACE_MD,
+                gap: SPACE_XL,
+                rule: HAIRLINE,
+                rule_color: t.border,
+            },
+        )
     }
 }
 
@@ -155,7 +155,7 @@ fn segment_view<'a, M: Clone + 'a>(t: &'a Tokens, tab: Tab<'a, M>) -> Element<'a
     let active = tab.active;
     let segment = button(container(tab_label(t, &tab)).center_y(Length::Fill))
         .height(CONTROL_SM)
-        .padding([0.0, SPACE_LG])
+        .padding([0.0, SEGMENT_PADDING])
         .on_press_maybe(tab.on_press)
         .style(move |_, status| style(t, status, active));
     crate::ui::components::hover_box::hover_box(segment, move |hovered| container::Style {

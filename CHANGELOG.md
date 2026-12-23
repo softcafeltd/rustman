@@ -27,6 +27,10 @@ All notable changes to Rustman are documented here. The format follows [Keep a C
 
 - Building from source needs Rust 1.91 or newer, which the script engine already required. The manifests now declare it.
 
+### Fixed
+
+- In a narrow request or response pane, which includes both panes side by side in a window of the default size, the last tabs, **Bulk edit**, the response time and size and the response actions were cut off. They now move to a line of their own, and a line that is still too wide scrolls.
+
 ### Security
 
 - `serde_json` 1.0.157: a crafted JSON text can no longer overflow the stack and end the app (RUSTSEC-2026-0650).
