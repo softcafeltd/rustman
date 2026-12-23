@@ -25,7 +25,9 @@ All notable changes to Rustman are documented here. The format follows [Keep a C
 
 ### Changed
 
+- The load test screen is laid out anew. The fields sit in a panel of their own with their names above them and look editable; the load you are about to send is drawn before the run. Afterwards the verdict and each threshold with its unit come first. One slow second no longer flattens a chart, and pointing at a chart reads any second. Past runs are a list with **Open** and **Compare**, and a comparison shows the earlier value under each figure.
 - Scripts are written in the same editor everywhere: collection and folder scripts, the global scripts in Settings and a flow's script step now have line numbers, JavaScript colors and **Help** with examples to insert, as the request's **Scripts** tab does.
+- Fields and dropdowns in dialogs are no longer filled with grey, which made them look disabled.
 - Building from source needs Rust 1.91 or newer, which the script engine already required. The manifests now declare it.
 
 ### Fixed

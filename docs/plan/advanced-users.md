@@ -386,13 +386,14 @@ Status: IN REVIEW · Blocks: none · Depends on: PF2 · Est: 4 days
 - [x] PF3.3 Live view: iced `canvas` line charts (requests per second, p95 latency, errors) fed by one event per second over a stream; per-request table and thresholds once finished; Stop drains and keeps a partial summary. The engine runs on its own 4-thread runtime inside `spawn_blocking`, so the UI thread does none of its work.
 - [x] PF3.4 Summary with pass/fail thresholds; past load runs (newest 20 per collection) opened from a picker; compare the open run with a saved one (requests, per second, failed, p50, p95, p99); export JSON and a self-contained HTML report (`rustman_formats::report::load_html`).
 - [x] PF3.5 Load runs never write per-request history (the engine does not touch it; a reducer test reads the history table after a run).
+- [x] PF3.6 Screen redesign after the user's feedback that it looked old and disabled: setup panel beside the results (stacked under 820 px), planned load drawn before a run, verdict and thresholds with units first, charts that keep their scale through one spike and read out the second under the pointer, past runs as a list with Open and Compare. `src/ui/load/{setup,results,past_runs,chart}/`.
 
 Notes:
 - `rustman-core::load::{parse_duration, parse_stages}` are shared with `rustman-cli load` (PF4).
 - The HTML report has two inline SVG sparklines instead of canvas charts; it holds no script, no link and no outside URL (test).
 - `iced` gains its `canvas` feature (already enabled through the vendored editor, so no new crate).
 - The palette entry is for the current request only: palette commands carry no context, so a collection or folder is opened from the sidebar.
-- "Compare" shows the open run against one saved run as a table; a side-by-side chart overlay is not built.
+- "Compare" shows the saved run's value under each figure of the open run; a side-by-side chart overlay is not built.
 
 Exit criteria:
 - [ ] 100 VUs for 30 s against a local server keeps the UI responsive (frame time under 32 ms during run). Not measured: it needs the running app. The engine is off the UI thread and the view only redraws three small canvases once a second; confirm by hand (smoke checklist).
@@ -878,6 +879,7 @@ Exit criteria:
 | 2026-12-17 | PE3 | `8002da9` | `core::compare` (`response_text`), `core::matrix`; dialog "Send in two environments" (palette, request row menu), matrix modal (Environments panel button, palette). Scripts are skipped in comparisons. PE2 is `0fb6ff0`. |
 | 2026-12-22 | SV1 | this commit | Vault in `rustman-store` (XChaCha20-Poly1305, key in the OS keyring via `keyring` 3.6), sealing at the store boundary and for session tabs, migration 14 `vault_meta` with backup and vacuum, read-only on a wrong or missing key, recovery key export/import and "Require encryption" in Settings > Security, `rustman-cli --no-vault`. G4 review written. Tests: core, store, CLI and app pass (`--no-fail-fast`), and `--no-default-features` passes; `cargo test --workspace` stops only at the known `rustman-git` identity test. `cargo deny`: bans, licenses, sources ok; advisories fail on three `serde_json` RUSTSEC entries that predate SV1. |
 | 2026-12-23 | TA3 | this commit | TA3.11, the last open task: an imported OpenAPI file is kept for contract checks. |
+| 2026-12-23 | PF3 | this commit | PF3.6: load test screen redesigned. With it, one script editor with Help for requests, collections, folders, global scripts and flows (`src/ui/components/script_editor/`), and dialog fields filled like the page instead of grey. |
 | 2026-12-23 | PR5 | `61ad6b8` | gRPC calls that stream, over the event log of PR1. Every phase is built; PF3 waits for its frame-time check by hand. |
 | 2026-12-22 | PR4 | `19020b8` | gRPC unary calls through the normal transport, so runs, flows, load tests and the CLI send them too. `rustman_http::grpc::client::open` is what PR5 streams with. |
 | 2026-12-22 | PR3 | `2c15b4d` | MQTT sessions; `rustman_http::tls` is what PR4 connects with. `serde_json` 1.0.157 closes three advisories; RUSTSEC-2026-0706 (`git2`) is ignored with a reason, since the affected call is never made. |

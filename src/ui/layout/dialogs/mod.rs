@@ -510,7 +510,7 @@ pub(super) fn curl_modal(state: &AppState) -> Element<'_, Message> {
     })
     .text_size(TEXT_SM)
     .padding([5, 10])
-    .style(crate::ui::styles::pick_list)
+    .style(move |_, s| crate::ui::components::field::picker(t, s))
     .width(Length::Fill);
     if lang != crate::services::codegen::Lang::Grpcurl {
         body = body.push(picker).push(Space::new().height(SPACE_MD));

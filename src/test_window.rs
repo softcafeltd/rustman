@@ -30,10 +30,15 @@ type Ui<'a> = UserInterface<'a, Message, iced::Theme, iced::Renderer>;
 pub struct TestWindow {
     renderer: iced::Renderer,
     cache: Option<Cache>,
+    size: Size,
 }
 
 impl TestWindow {
     pub fn new() -> Self {
+        Self::sized(SIZE)
+    }
+
+    pub fn sized(size: Size) -> Self {
         let mut fonts = font_system().write().unwrap();
         for bytes in FONTS {
             fonts.load_font(Cow::Borrowed(bytes));
@@ -48,6 +53,7 @@ impl TestWindow {
         Self {
             renderer,
             cache: None,
+            size,
         }
     }
 
@@ -60,7 +66,7 @@ impl TestWindow {
     ) -> (T, Vec<Message>) {
         let mut ui = UserInterface::build(
             crate::ui::layout::view(state),
-            SIZE,
+            self.size,
             self.cache.take().unwrap_or_default(),
             &mut self.renderer,
         );
@@ -155,7 +161,7 @@ impl TestWindow {
         self.with(state, |_, _| ());
         let mut ui = UserInterface::build(
             crate::ui::layout::view(state),
-            SIZE,
+            self.size,
             self.cache.take().unwrap_or_default(),
             &mut self.renderer,
         );

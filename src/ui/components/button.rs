@@ -153,7 +153,7 @@ pub fn fixed<'a, M: 'a>(
     label: impl text::IntoFragment<'a>,
     variant: Variant,
     size: Size,
-    width: f32,
+    width: impl Into<iced::Length>,
 ) -> Button<'a, M> {
     let font = if size == Size::Compact {
         UI_FONT

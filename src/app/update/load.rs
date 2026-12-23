@@ -126,6 +126,7 @@ pub(super) fn handle(state: &mut AppState, msg: LoadMsg) -> Task<Message> {
 fn edit(state: &mut AppState, change: impl FnOnce(&mut LoadForm)) {
     if let Some(load) = state.load.as_mut().filter(|l| !l.is_running()) {
         change(&mut load.form);
+        load.error = None;
     }
 }
 
@@ -283,8 +284,8 @@ fn start(state: &mut AppState) -> Task<Message> {
     batch.contracts.clone_from(&state.contracts);
     batch.globals = state.globals.clone();
     batch.global_scripts = Scripts {
-        pre_request: state.global_pre_request_editor.text(),
-        test: state.global_test_editor.text(),
+        pre_request: state.global_pre_request_editor.content(),
+        test: state.global_test_editor.content(),
     };
     let runner = Runner::new(
         transport,
@@ -489,13 +490,15 @@ mod tests {
     use std::thread;
     use std::time::Duration;
 
+    use iced::{Event, Point, mouse};
     use rustman_core::domain::collection::Collection;
     use rustman_core::domain::environment::AppEnvironment;
-    use rustman_core::load::{LoadSummary, SecondStats};
+    use rustman_core::load::{LatencyStats, LoadSummary, RequestSummary, SecondStats};
 
     use super::*;
     use crate::state::load::ProfileKind;
     use crate::test_support::{TempDir, complete};
+    use crate::test_window::TestWindow;
 
     fn serve_until_told(stop: Arc<AtomicBool>, hits: Arc<AtomicU64>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -622,6 +625,139 @@ mod tests {
         assert!(super::plan_from_form(&state).is_ok());
         send(&mut state, LoadMsg::EnvironmentChosen("env".into()));
         assert!(super::plan_from_form(&state).is_err());
+    }
+
+    fn finished_run(requests: u64) -> LoadSummary {
+        let mut series: Vec<SecondStats> = (1..=30)
+            .map(|second| SecondStats {
+                second,
+                vus: 10,
+                requests: 30 + second % 4,
+                errors: u64::from(second == 12),
+                p95_us: if second == 1 {
+                    16_400_000
+                } else {
+                    300_000 + 1_000 * (second * 7 % 23)
+                },
+                ..SecondStats::default()
+            })
+            .collect();
+        series.push(SecondStats {
+            second: 30,
+            requests: 3,
+            p95_us: 305_000,
+            ..SecondStats::default()
+        });
+        let latency = LatencyStats {
+            p50_us: 301_100,
+            p95_us: 329_730,
+            p99_us: 1_240_000,
+            ..LatencyStats::default()
+        };
+        let mut summary = LoadSummary {
+            duration_ms: 30_212,
+            requests,
+            errors: 1,
+            error_rate: 0.001,
+            rps: requests as f64 / 30.2,
+            latency,
+            per_request: ["List orders", "Create an order"]
+                .map(|name| RequestSummary {
+                    name: name.to_owned(),
+                    requests: requests / 2,
+                    errors: 0,
+                    latency,
+                })
+                .to_vec(),
+            series,
+            ..LoadSummary::default()
+        };
+        summary.evaluate(&LoadForm::default().threshold_list().unwrap());
+        summary
+    }
+
+    fn finish(state: &mut AppState, requests: u64) {
+        let setup = super::plan_from_form(state).unwrap().setup();
+        let open = state.load.as_mut().unwrap();
+        open.setup = Some(setup);
+        open.started_at += 90_000_000;
+        open.phase = LoadPhase::Running;
+        let generation = open.generation;
+        send(
+            state,
+            LoadMsg::Event {
+                generation,
+                event: LoadEvent::Done(finished_run(requests)),
+            },
+        );
+    }
+
+    fn click(state: &AppState, at: Point) -> Vec<Message> {
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        TestWindow::new().input(state, at, &[press, release])
+    }
+
+    #[test]
+    fn the_run_button_starts_a_run_only_while_the_fields_are_right() {
+        let (mut state, _dir, id) = state_with("http://x.test");
+        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id)));
+        let button = TestWindow::new()
+            .bounds_of(&state, crate::ui::load::RUN_ID)
+            .unwrap()
+            .center();
+        let starts = |messages: Vec<Message>| {
+            messages
+                .iter()
+                .any(|m| matches!(m, Message::Load(LoadMsg::Started)))
+        };
+        assert!(starts(click(&state, button)));
+        send(&mut state, LoadMsg::UsersChanged("lots".into()));
+        assert!(!starts(click(&state, button)));
+    }
+
+    #[test]
+    fn editing_a_field_clears_the_last_error() {
+        let (mut state, _dir, id) = state_with("http://x.test");
+        send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id)));
+        send(&mut state, LoadMsg::UsersChanged("lots".into()));
+        send(&mut state, LoadMsg::Started);
+        assert!(load(&state).error.is_some());
+        send(&mut state, LoadMsg::UsersChanged("5".into()));
+        assert!(load(&state).error.is_none());
+    }
+
+    #[test]
+    fn every_state_of_the_screen_is_drawn() {
+        for theme in [
+            crate::ui::theme::APPLE_LIGHT,
+            crate::ui::theme::APPLE_DARK,
+            0,
+        ] {
+            let (mut state, _dir, id) = state_with("http://x.test");
+            state.theme_idx = theme;
+            let shot = |state: &AppState, name: &str| {
+                TestWindow::new().save(state, &format!("load_{theme}_{name}"));
+            };
+            send(&mut state, LoadMsg::Opened(AuthTarget::Collection(id)));
+            shot(&state, "ready");
+            send(&mut state, LoadMsg::ProfileChosen(ProfileKind::Ramp));
+            finish(&mut state, 1210);
+            send(&mut state, LoadMsg::ProfileChosen(ProfileKind::Rate));
+            send(&mut state, LoadMsg::UsersChanged("10".into()));
+            finish(&mut state, 940);
+            let older = load(&state).past_runs[1].id.clone();
+            shot(&state, "finished");
+            send(&mut state, LoadMsg::CompareChosen(older));
+            shot(&state, "compared");
+            TestWindow::sized(iced::Size::new(800.0, 600.0))
+                .save(&state, &format!("load_{theme}_narrow"));
+            let open = state.load.as_mut().unwrap();
+            open.phase = LoadPhase::Running;
+            open.series.truncate(12);
+            shot(&state, "running");
+            std::hint::black_box(crate::ui::layout::view(&state));
+        }
     }
 
     #[test]

@@ -22,7 +22,6 @@ use crate::ui::components::protection::confirmation_checkbox;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::settings::switch;
-use crate::ui::styles;
 use crate::ui::theme::{
     HAIRLINE, LINE_MD, MONO, RADIUS_SM, SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS,
     TEXT_CAPTION, TEXT_MD, TEXT_SM, TEXT_XL, Tokens, UI_FONT_MEDIUM, line,
@@ -184,7 +183,7 @@ fn options_bar<'a>(
     })
     .text_size(TEXT_SM)
     .padding([5, 10])
-    .style(styles::pick_list)
+    .style(move |_, s| field::picker(t, s))
     .width(ENV_PICKER);
     let baseline = pick_list(
         BASELINE_CHOICES,
@@ -193,7 +192,7 @@ fn options_bar<'a>(
     )
     .text_size(TEXT_SM)
     .padding([5, 10])
-    .style(styles::pick_list)
+    .style(move |_, s| field::picker(t, s))
     .width(BASELINE_PICKER);
     let past_choices: Vec<PastRunChoice> = runner
         .past_runs
@@ -212,7 +211,7 @@ fn options_bar<'a>(
     })
     .text_size(TEXT_SM)
     .padding([5, 10])
-    .style(styles::pick_list)
+    .style(move |_, s| field::picker(t, s))
     .width(PAST_RUNS_PICKER);
     let field_style = move |_: &iced::Theme, s| field::field_on(t, s, Surface::Raised);
     let delay = text_input("0", &runner.options.delay_text)

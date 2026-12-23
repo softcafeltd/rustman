@@ -2,6 +2,7 @@
 //! and focus (the caret marks focus, there is no ring); table cells have no
 //! border at all.
 
+use iced::widget::pick_list;
 use iced::widget::text_input::{Status, Style};
 use iced::{Background, Border, Color};
 
@@ -15,8 +16,13 @@ pub fn field(t: &Tokens, status: Status) -> Style {
 
 /// A standalone field on `surface` (dialog inputs sit on raised).
 pub fn field_on(t: &Tokens, status: Status, surface: Surface) -> Style {
+    let is_locked = surface == Surface::Raised && status == Status::Disabled;
     Style {
-        background: Background::Color(t.surface),
+        background: Background::Color(match surface {
+            Surface::Canvas => t.surface,
+            Surface::Raised if is_locked => Color::TRANSPARENT,
+            Surface::Raised => t.canvas,
+        }),
         border: Border {
             color: field_border(
                 t,
@@ -28,17 +34,42 @@ pub fn field_on(t: &Tokens, status: Status, surface: Surface) -> Style {
         },
         icon: t.text_muted,
         placeholder: t.text_subtle,
-        value: t.text,
+        value: if is_locked {
+            t.on_raised.text_muted
+        } else {
+            t.text
+        },
         selection: selection(t),
     }
 }
 
 /// A field's border: the hairline at rest, stronger while hovered or focused.
+/// On raised, where the fill is close to the dialog's own, it is one step
+/// stronger throughout.
 pub fn field_border(t: &Tokens, surface: Surface, engaged: bool) -> Color {
-    if engaged {
-        t.border_strong
-    } else {
-        surface.border(t)
+    match (surface, engaged) {
+        (Surface::Canvas, false) => t.border,
+        (Surface::Canvas, true) | (Surface::Raised, false) => t.border_strong,
+        (Surface::Raised, true) => t.text_subtle,
+    }
+}
+
+/// The closed face of a dropdown in a dialog, drawn like the fields there.
+pub fn picker(t: &Tokens, status: pick_list::Status) -> pick_list::Style {
+    pick_list::Style {
+        text_color: t.text,
+        placeholder_color: t.text_subtle,
+        handle_color: t.text_muted,
+        background: Background::Color(t.canvas),
+        border: Border {
+            color: field_border(
+                t,
+                Surface::Raised,
+                !matches!(status, pick_list::Status::Active),
+            ),
+            width: 1.0,
+            radius: RADIUS_SM.into(),
+        },
     }
 }
 
@@ -81,18 +112,21 @@ mod tests {
     }
 
     #[test]
-    fn raised_fields_use_the_raised_border_at_rest() {
-        let t = Tokens::for_theme(3);
-        assert_eq!(
-            field_on(t, Status::Active, Surface::Raised).border.color,
-            t.on_raised.border
-        );
-        assert_eq!(
-            field_on(t, Status::Focused { is_hovered: false }, Surface::Raised)
-                .border
-                .color,
-            t.border_strong
-        );
+    fn dialog_fields_look_open_until_they_are_locked() {
+        for index in 0..crate::ui::theme::THEMES.len() {
+            let t = Tokens::for_theme(index);
+            let open = field_on(t, Status::Active, Surface::Raised);
+            assert_eq!(open.background, Background::Color(t.canvas));
+            assert_eq!(open.border.color, t.border_strong);
+            let focused = field_on(t, Status::Focused { is_hovered: false }, Surface::Raised);
+            assert_eq!(focused.border.color, t.text_subtle);
+            let picker = picker(t, pick_list::Status::Active);
+            assert_eq!(picker.background, open.background);
+            assert_eq!(picker.border, open.border);
+            let locked = field_on(t, Status::Disabled, Surface::Raised);
+            assert_eq!(locked.background, Background::Color(Color::TRANSPARENT));
+            assert_ne!(locked.value, open.value);
+        }
     }
 
     #[test]

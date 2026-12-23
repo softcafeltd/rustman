@@ -12,7 +12,6 @@ use crate::ui::components::menu::panel_style;
 use crate::ui::components::protection::confirmation_checkbox;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
-use crate::ui::styles;
 use crate::ui::theme::{
     SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, TEXT_XL, Tokens,
     UI_FONT_MEDIUM,
@@ -81,6 +80,7 @@ fn picker<'a>(
     selected: Option<&str>,
     on_select: fn(String) -> EnvMsg,
 ) -> Element<'a, Message> {
+    let t = state.tokens();
     let choices: Vec<Choice> = state
         .environments
         .iter()
@@ -99,7 +99,7 @@ fn picker<'a>(
     .text_size(TEXT_SM)
     .padding([5, 10])
     .width(PICKER)
-    .style(styles::pick_list)
+    .style(move |_, s| field::picker(t, s))
     .into()
 }
 

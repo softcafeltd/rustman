@@ -12,7 +12,6 @@ use crate::ui::components::menu::panel_style;
 use crate::ui::components::{Surface, field, scroll, tooltip};
 use crate::ui::icons;
 use crate::ui::settings::switch;
-use crate::ui::styles;
 use crate::ui::theme::{
     SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS, TEXT_MD, TEXT_SM, TEXT_XL, Tokens,
     UI_FONT_MEDIUM,
@@ -148,7 +147,7 @@ fn options<'a>(
     .text_size(TEXT_SM)
     .padding([5, 10])
     .width(SCOPE_PICKER)
-    .style(styles::pick_list);
+    .style(move |_, s| field::picker(t, s));
     row![
         labelled(
             t,

@@ -10,7 +10,6 @@ use crate::state::tabs::TokenFetch;
 use crate::ui::components::Surface;
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::field;
-use crate::ui::styles;
 use crate::ui::theme::{CONTROL_XL, LINE_MD, SPACE_LG, SPACE_MD, TEXT_MD, TEXT_SM, Tokens, line};
 
 use super::{Dialog, WIDE, cancel, confirm, paragraph, title};
@@ -149,7 +148,7 @@ fn picker_row<'a>(
         pick_list(list, picked(list, selected), move |c: Choice| on_pick(c.id))
             .text_size(TEXT_SM)
             .padding([5, 10])
-            .style(styles::pick_list)
+            .style(move |_, s| field::picker(t, s))
             .width(PICKER_WIDTH),
     ]
     .spacing(SPACE_MD)

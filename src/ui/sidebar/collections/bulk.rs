@@ -5,7 +5,6 @@ use crate::app::AppState;
 use crate::message::{BulkMsg, Message, SidebarMsg};
 use crate::ui::components::button::{Size, Variant, button_on};
 use crate::ui::components::{Surface, field};
-use crate::ui::styles;
 use crate::ui::theme::{SPACE_LG, SPACE_MD, SPACE_XS, TEXT_SM, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +109,7 @@ pub fn bar<'a>(state: &'a AppState, t: &'static Tokens) -> Element<'a, Message> 
     .text_size(TEXT_SM)
     .padding([4, 8])
     .width(Length::Fill)
-    .style(styles::pick_list);
+    .style(move |_, s| field::picker(t, s));
     let input = |placeholder: &'static str, value: &'a str, on_input: fn(String) -> BulkMsg| {
         text_input(placeholder, value)
             .on_input(move |text| send(on_input(text)))
