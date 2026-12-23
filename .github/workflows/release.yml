@@ -132,7 +132,7 @@ jobs:
   build-macos:
     name: Build · macOS universal
     needs: version
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     outputs:
       signed: ${{ steps.notarize.outputs.signed || 'false' }}
     env:
