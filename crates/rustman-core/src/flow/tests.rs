@@ -36,7 +36,7 @@ impl HttpTransport for Server {
         request: ResolvedRequest<'_>,
         _options: &SendOptions,
     ) -> impl Future<Output = Result<Response, TransportError>> + Send {
-        let url = request.url.to_string();
+        let url = request.url.clone();
         self.urls.borrow_mut().push(url.clone());
         let status = if url.ends_with("/fail") { 500 } else { 200 };
         ready(Ok(Response {

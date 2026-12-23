@@ -85,7 +85,7 @@ pub fn captured_response(capture: &Capture) -> HttpResponse {
         _ => {
             let reason = capture.error.as_deref().unwrap_or("No response arrived");
             let mut error = TransportError::new(reason);
-            error.sent = sent;
+            error.sent = sent.map(Box::new);
             Err(error)
         }
     };

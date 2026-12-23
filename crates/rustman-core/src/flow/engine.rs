@@ -5,8 +5,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{Assignment, Flow, NodeId, NodeKind, Port};
-use crate::batch::{Batch, Outcome};
-use crate::checks::{Checks, VariableScope, evaluate};
+use crate::batch::{Batch, Outcome, Step};
+use crate::checks::{Check, Checks, VariableScope, evaluate};
 use crate::domain::collection::{Collection, SavedRequest};
 use crate::domain::environment::{AppEnvironment, layered_with_globals};
 use crate::domain::group::Group;
@@ -112,6 +112,19 @@ impl FlowSummary {
     }
 }
 
+impl FlowEnd {
+    /// An error names the node it happened in; any other end stays as it is.
+    fn at(self, id: &NodeId) -> Self {
+        match self {
+            Self::Error { message, .. } => Self::Error {
+                node: Some(id.clone()),
+                message,
+            },
+            other => other,
+        }
+    }
+}
+
 struct Loop {
     items: Vec<String>,
     next: usize,
@@ -132,6 +145,21 @@ impl Finished {
         }
     }
 
+    fn sent(step: Step) -> Self {
+        let port = if step.outcome.passed {
+            Port::Ok
+        } else {
+            Port::Fail
+        };
+        let logs = step.run.pre_request.logs.into_iter();
+        let result = RequestResult {
+            outcome: step.outcome,
+            response: step.run.response,
+            logs: logs.chain(step.run.tests.logs).collect(),
+        };
+        Self::through(NodeResult::Request(Box::new(result)), port)
+    }
+
     fn failed(message: String) -> Self {
         Self {
             result: NodeResult::Failed(message.clone()),
@@ -142,6 +170,17 @@ impl Finished {
             }),
         }
     }
+}
+
+fn holds(check: &Check, response: &HttpResponse) -> bool {
+    let checks = Checks {
+        rules: vec![check.clone()],
+        extractors: Vec::new(),
+    };
+    evaluate(&checks, response)
+        .tests
+        .first()
+        .is_some_and(|test| test.passed)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -190,32 +229,15 @@ where
                         let step = batch
                             .run_step(runner, host, collection, groups, saved)
                             .await;
-                        let failed = !step.outcome.passed;
-                        last_response = step.run.response.clone();
-                        let logs = step.run.pre_request.logs.into_iter();
-                        let result = RequestResult {
-                            outcome: step.outcome,
-                            response: step.run.response,
-                            logs: logs.chain(step.run.tests.logs).collect(),
-                        };
-                        Finished::through(
-                            NodeResult::Request(Box::new(result)),
-                            if failed { Port::Fail } else { Port::Ok },
-                        )
+                        last_response.clone_from(&step.run.response);
+                        Finished::sent(step)
                     }
                 }
             }
             NodeKind::Condition { check } => {
-                let verdict = last_response.as_ref().is_some_and(|response| {
-                    let checks = Checks {
-                        rules: vec![check.clone()],
-                        extractors: Vec::new(),
-                    };
-                    evaluate(&checks, response)
-                        .tests
-                        .first()
-                        .is_some_and(|test| test.passed)
-                });
+                let verdict = last_response
+                    .as_ref()
+                    .is_some_and(|response| holds(check, response));
                 Finished::through(
                     NodeResult::Condition(verdict),
                     if verdict { Port::True } else { Port::False },
@@ -257,13 +279,7 @@ where
             changed,
         });
         if let Some(end) = end {
-            break match end {
-                FlowEnd::Error { message, .. } => FlowEnd::Error {
-                    node: Some(node.id.clone()),
-                    message,
-                },
-                other => other,
-            };
+            break end.at(&node.id);
         }
         let Some(port) = port else {
             break FlowEnd::Finished;
@@ -450,7 +466,7 @@ fn run_script(
         collection.id.clone(),
         "script".to_owned(),
     ));
-    request.scripts.pre_request = source.to_owned();
+    source.clone_into(&mut request.scripts.pre_request);
     let outcome = prepare(
         host,
         &ScriptChain::default(),

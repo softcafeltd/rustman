@@ -378,7 +378,7 @@ mod tests {
     use super::*;
     use crate::domain::api_spec::SpecFormat;
 
-    fn made(schemas: Value, schema: &Value) -> Value {
+    fn made(schemas: &Value, schema: &Value) -> Value {
         let contract = Contract::new(
             SpecFormat::OpenApi3,
             json!({ "openapi": "3.0.0", "paths": {}, "components": { "schemas": schemas } }),
@@ -412,7 +412,7 @@ mod tests {
             json!({"const": 7}),
             json!({}),
         ] {
-            made(json!({}), &schema);
+            made(&json!({}), &schema);
         }
     }
 
@@ -430,7 +430,7 @@ mod tests {
                 "required": ["parent"]
             }
         });
-        let node = made(schemas, &json!({"$ref": "#/components/schemas/Node"}));
+        let node = made(&schemas, &json!({"$ref": "#/components/schemas/Node"}));
         assert_eq!(node, json!({"id": 1, "children": [], "parent": null}));
     }
 

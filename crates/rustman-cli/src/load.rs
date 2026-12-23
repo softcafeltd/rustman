@@ -32,14 +32,21 @@ fn progress_line(stats: &SecondStats, total: u64) -> String {
 }
 
 fn print_summary(out: &mut impl Write, summary: &LoadSummary) -> io::Result<()> {
-    writeln!(out, "\nRequests   {}  ({:.1} per second)", summary.requests, summary.rps)?;
+    writeln!(
+        out,
+        "\nRequests   {}  ({:.1} per second)",
+        summary.requests, summary.rps
+    )?;
     writeln!(
         out,
         "Failed     {}  ({:.2} %){}",
         summary.errors,
         summary.error_rate * 100.0,
         if summary.dropped_iterations > 0 {
-            format!(", {} iterations dropped for lack of users", summary.dropped_iterations)
+            format!(
+                ", {} iterations dropped for lack of users",
+                summary.dropped_iterations
+            )
         } else {
             String::new()
         }
@@ -101,13 +108,35 @@ fn write_reports(options: &LoadOptions, title: &str, summary: &LoadSummary) -> R
     Ok(())
 }
 
+async fn show_progress(receiver: &mut mpsc::UnboundedReceiver<LoadEvent>, live: bool) {
+    let mut sent = 0_u64;
+    while let Some(event) = receiver.recv().await {
+        if let LoadEvent::Tick(stats) = event {
+            sent += stats.requests;
+            let line = progress_line(&stats, sent);
+            if live {
+                eprint!("\r\x1b[2K{line}");
+            } else {
+                eprintln!("{line}");
+            }
+        }
+    }
+    if live {
+        eprint!("\r\x1b[2K");
+    }
+}
+
 pub(crate) fn load(options: &LoadOptions) -> Result<bool, String> {
     let run = &options.run;
     let loaded = source::load(run)?;
     let mut matched = loaded.collections.iter().flat_map(|ic| {
         ic.all_requests()
             .into_iter()
-            .filter(|r| run.request.as_ref().is_none_or(|wanted| r.id == *wanted || r.name == *wanted))
+            .filter(|r| {
+                run.request
+                    .as_ref()
+                    .is_none_or(|wanted| r.id == *wanted || r.name == *wanted)
+            })
             .map(move |r| (r.clone(), ic))
     });
     let Some((_, first)) = matched.next() else {
@@ -123,7 +152,11 @@ pub(crate) fn load(options: &LoadOptions) -> Result<bool, String> {
         .iter()
         .filter(|ic| ic.collection.id == collection.id)
         .flat_map(|ic| ic.all_requests())
-        .filter(|r| run.request.as_ref().is_none_or(|wanted| r.id == *wanted || r.name == *wanted))
+        .filter(|r| {
+            run.request
+                .as_ref()
+                .is_none_or(|wanted| r.id == *wanted || r.name == *wanted)
+        })
         .cloned()
         .collect();
     let thresholds = options
@@ -148,7 +181,9 @@ pub(crate) fn load(options: &LoadOptions) -> Result<bool, String> {
     batch.contracts = loaded.contracts;
     batch.globals = loaded.globals;
     batch.global_scripts = loaded.global;
-    let host = Scripting { enabled: run.scripts };
+    let host = Scripting {
+        enabled: run.scripts,
+    };
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -158,23 +193,7 @@ pub(crate) fn load(options: &LoadOptions) -> Result<bool, String> {
     let cancel = CancellationToken::new();
     let (sender, mut receiver) = mpsc::unbounded_channel();
     let live = io::stderr().is_terminal();
-    let consume = async {
-        let mut sent = 0_u64;
-        while let Some(event) = receiver.recv().await {
-            if let LoadEvent::Tick(stats) = event {
-                sent += stats.requests;
-                let line = progress_line(&stats, sent);
-                if live {
-                    eprint!("\r\x1b[2K{line}");
-                } else {
-                    eprintln!("{line}");
-                }
-            }
-        }
-        if live {
-            eprint!("\r\x1b[2K");
-        }
-    };
+    let consume = show_progress(&mut receiver, live);
     let stopper = {
         let cancel = cancel.clone();
         async move {
@@ -194,7 +213,8 @@ pub(crate) fn load(options: &LoadOptions) -> Result<bool, String> {
 
     let mut out = io::stdout().lock();
     print_summary(&mut out, &summary).map_err(|e| format!("cannot write the results: {e}"))?;
-    out.flush().map_err(|e| format!("cannot write the results: {e}"))?;
+    out.flush()
+        .map_err(|e| format!("cannot write the results: {e}"))?;
     write_reports(options, &title, &summary)?;
     Ok(summary.passed())
 }

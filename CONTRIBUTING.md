@@ -19,7 +19,7 @@ Thank you for helping make Rustman a better free, offline-first API client. Rust
 
 ## Set up
 
-You need Rust 1.88 or newer, a C compiler and CMake. On Linux, also install the system libraries listed in the [README](readme.md#linux-system-dependencies).
+You need Rust 1.91 or newer, a C compiler and CMake. On Linux, also install the system libraries listed in the [README](readme.md#linux-system-dependencies).
 
 ```sh
 git clone https://github.com/softcafeltd/rustman

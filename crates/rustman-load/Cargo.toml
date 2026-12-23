@@ -3,6 +3,7 @@ name = "rustman-load"
 description = "Rustman's load test executor"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true

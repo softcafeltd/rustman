@@ -321,139 +321,6 @@ fn html_row(page: &mut String, outcome: &Outcome) {
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use rustman_core::batch::TestOutcome;
-
-    use super::*;
-
-    fn outcome(name: &str, status: u16, passed: bool) -> Outcome {
-        Outcome {
-            name: name.to_owned(),
-            method: "GET",
-            url: "https://api.test/items?token=abc&page=2".to_owned(),
-            status,
-            duration_ms: 1234,
-            size: 10,
-            error: None,
-            tests: Vec::new(),
-            unresolved: Vec::new(),
-            iteration: None,
-            skipped: false,
-            attempts: 1,
-            passed,
-        }
-    }
-
-    fn entries<'a>(items: &'a [(&'a str, Outcome)]) -> Vec<Entry<'a>> {
-        items
-            .iter()
-            .map(|(suite, outcome)| Entry { suite, outcome })
-            .collect()
-    }
-
-    #[test]
-    fn secret_query_values_are_masked_and_the_rest_kept() {
-        assert_eq!(
-            masked_url("https://a.test/x?Token=abc&page=2&api_key=k#top"),
-            "https://a.test/x?Token=***&page=2&api_key=***#top"
-        );
-        assert_eq!(masked_url("https://a.test/x"), "https://a.test/x");
-        assert_eq!(
-            masked_url("https://ada:pw@a.test/x@y?key=1"),
-            "https://ada:***@a.test/x@y?key=***"
-        );
-        assert_eq!(
-            masked_url("https://a.test/?q=a:b@c"),
-            "https://a.test/?q=a:b@c"
-        );
-    }
-
-    #[test]
-    fn junit_counts_failures_errors_and_skips_per_suite() {
-        let mut broken = outcome("Broken", 500, false);
-        broken.tests.push(TestOutcome {
-            name: "body has id".to_owned(),
-            passed: false,
-        });
-        let mut down = outcome("Down", 0, false);
-        down.error = Some("connection refused".to_owned());
-        let mut skipped = outcome("Skipped", 0, true);
-        skipped.skipped = true;
-        let items = [
-            ("Shop", outcome("Fine", 200, true)),
-            ("Shop", broken),
-            ("Shop", down),
-            ("Admin", skipped),
-        ];
-
-        let xml = junit(&entries(&items));
-
-        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"Rustman\" tests=\"4\" failures=\"1\" errors=\"1\" time=\"4.936\">"), "{xml}");
-        assert!(xml.contains("<testsuite name=\"Shop\" tests=\"3\" failures=\"1\" errors=\"1\" skipped=\"0\" time=\"3.702\">"));
-        assert!(xml.contains("<testsuite name=\"Admin\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"1\" time=\"1.234\">"));
-        assert!(xml.contains("<failure message=\"status 500\" type=\"AssertionFailure\">status 500\nbody has id</failure>"));
-        assert!(xml.contains(
-            "<error message=\"connection refused\" type=\"RequestError\">connection refused</error>"
-        ));
-        assert!(xml.contains("<skipped/>"));
-        assert!(xml.contains(
-            "<system-out>GET https://api.test/items?token=***&amp;page=2 -&gt; 200</system-out>"
-        ));
-        assert!(!xml.contains("abc"));
-    }
-
-    #[test]
-    fn xml_drops_characters_it_cannot_hold_and_escapes_the_rest() {
-        assert_eq!(
-            xml_escape("a<b>&\"'\u{1}\u{b}c\n"),
-            "a&lt;b&gt;&amp;&quot;&apos;c\n"
-        );
-    }
-
-    #[test]
-    fn html_escapes_every_value_and_holds_no_script_or_outside_host() {
-        let mut hostile = outcome("<script>alert(1)</script>", 200, false);
-        hostile.url = "https://a.test/<img src=x onerror=1>".to_owned();
-        hostile.tests.push(TestOutcome {
-            name: "<b>bad</b>".to_owned(),
-            passed: false,
-        });
-        let items = [("<svg onload=1>", hostile)];
-
-        let page = html("Run <1>", &entries(&items));
-
-        assert!(!page.contains("<script"), "{page}");
-        assert!(!page.contains("<img"));
-        assert!(!page.contains("<svg"));
-        assert!(!page.contains("<b>bad"));
-        assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
-        assert!(page.contains("<title>Run &lt;1&gt;</title>"));
-        assert!(!page.contains("http://") && !page.contains("<link"));
-        assert!(page.contains("1 request, 1 failed"));
-    }
-
-    #[test]
-    fn json_report_masks_secret_query_values() {
-        let items = [("Shop", outcome("Fine", 200, true))];
-
-        let text = json(&entries(&items));
-
-        assert!(text.contains("token=***"));
-        assert!(!text.contains("abc"));
-        assert!(text.ends_with("}\n"));
-    }
-
-    #[test]
-    fn a_data_pass_is_numbered_in_the_name() {
-        let mut second = outcome("Fine", 200, true);
-        second.iteration = Some(2);
-        let items = [("Shop", second)];
-
-        assert!(junit(&entries(&items)).contains("name=\"#2 GET Fine\""));
-    }
-}
-
 fn micros_text(micros: u64) -> String {
     if micros < 1_000 {
         format!("{micros} µs")
@@ -605,4 +472,137 @@ pub fn load_junit(title: &str, summary: &rustman_core::load::LoadSummary) -> Str
     }
     xml.push_str("  </testsuite>\n</testsuites>\n");
     xml
+}
+
+#[cfg(test)]
+mod tests {
+    use rustman_core::batch::TestOutcome;
+
+    use super::*;
+
+    fn outcome(name: &str, status: u16, passed: bool) -> Outcome {
+        Outcome {
+            name: name.to_owned(),
+            method: "GET",
+            url: "https://api.test/items?token=abc&page=2".to_owned(),
+            status,
+            duration_ms: 1234,
+            size: 10,
+            error: None,
+            tests: Vec::new(),
+            unresolved: Vec::new(),
+            iteration: None,
+            skipped: false,
+            attempts: 1,
+            passed,
+        }
+    }
+
+    fn entries<'a>(items: &'a [(&'a str, Outcome)]) -> Vec<Entry<'a>> {
+        items
+            .iter()
+            .map(|(suite, outcome)| Entry { suite, outcome })
+            .collect()
+    }
+
+    #[test]
+    fn secret_query_values_are_masked_and_the_rest_kept() {
+        assert_eq!(
+            masked_url("https://a.test/x?Token=abc&page=2&api_key=k#top"),
+            "https://a.test/x?Token=***&page=2&api_key=***#top"
+        );
+        assert_eq!(masked_url("https://a.test/x"), "https://a.test/x");
+        assert_eq!(
+            masked_url("https://ada:pw@a.test/x@y?key=1"),
+            "https://ada:***@a.test/x@y?key=***"
+        );
+        assert_eq!(
+            masked_url("https://a.test/?q=a:b@c"),
+            "https://a.test/?q=a:b@c"
+        );
+    }
+
+    #[test]
+    fn junit_counts_failures_errors_and_skips_per_suite() {
+        let mut broken = outcome("Broken", 500, false);
+        broken.tests.push(TestOutcome {
+            name: "body has id".to_owned(),
+            passed: false,
+        });
+        let mut down = outcome("Down", 0, false);
+        down.error = Some("connection refused".to_owned());
+        let mut skipped = outcome("Skipped", 0, true);
+        skipped.skipped = true;
+        let items = [
+            ("Shop", outcome("Fine", 200, true)),
+            ("Shop", broken),
+            ("Shop", down),
+            ("Admin", skipped),
+        ];
+
+        let xml = junit(&entries(&items));
+
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"Rustman\" tests=\"4\" failures=\"1\" errors=\"1\" time=\"4.936\">"), "{xml}");
+        assert!(xml.contains("<testsuite name=\"Shop\" tests=\"3\" failures=\"1\" errors=\"1\" skipped=\"0\" time=\"3.702\">"));
+        assert!(xml.contains("<testsuite name=\"Admin\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"1\" time=\"1.234\">"));
+        assert!(xml.contains("<failure message=\"status 500\" type=\"AssertionFailure\">status 500\nbody has id</failure>"));
+        assert!(xml.contains(
+            "<error message=\"connection refused\" type=\"RequestError\">connection refused</error>"
+        ));
+        assert!(xml.contains("<skipped/>"));
+        assert!(xml.contains(
+            "<system-out>GET https://api.test/items?token=***&amp;page=2 -&gt; 200</system-out>"
+        ));
+        assert!(!xml.contains("abc"));
+    }
+
+    #[test]
+    fn xml_drops_characters_it_cannot_hold_and_escapes_the_rest() {
+        assert_eq!(
+            xml_escape("a<b>&\"'\u{1}\u{b}c\n"),
+            "a&lt;b&gt;&amp;&quot;&apos;c\n"
+        );
+    }
+
+    #[test]
+    fn html_escapes_every_value_and_holds_no_script_or_outside_host() {
+        let mut hostile = outcome("<script>alert(1)</script>", 200, false);
+        hostile.url = "https://a.test/<img src=x onerror=1>".to_owned();
+        hostile.tests.push(TestOutcome {
+            name: "<b>bad</b>".to_owned(),
+            passed: false,
+        });
+        let items = [("<svg onload=1>", hostile)];
+
+        let page = html("Run <1>", &entries(&items));
+
+        assert!(!page.contains("<script"), "{page}");
+        assert!(!page.contains("<img"));
+        assert!(!page.contains("<svg"));
+        assert!(!page.contains("<b>bad"));
+        assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(page.contains("<title>Run &lt;1&gt;</title>"));
+        assert!(!page.contains("http://") && !page.contains("<link"));
+        assert!(page.contains("1 request, 1 failed"));
+    }
+
+    #[test]
+    fn json_report_masks_secret_query_values() {
+        let items = [("Shop", outcome("Fine", 200, true))];
+
+        let text = json(&entries(&items));
+
+        assert!(text.contains("token=***"));
+        assert!(!text.contains("abc"));
+        assert!(text.ends_with("}\n"));
+    }
+
+    #[test]
+    fn a_data_pass_is_numbered_in_the_name() {
+        let mut second = outcome("Fine", 200, true);
+        second.iteration = Some(2);
+        let items = [("Shop", second)];
+
+        assert!(junit(&entries(&items)).contains("name=\"#2 GET Fine\""));
+    }
 }

@@ -3,6 +3,7 @@ name = "rustman-js"
 description = "Rustman's pre-request and test scripts in JavaScript, with the Postman pm API, run by boa"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true

@@ -424,7 +424,7 @@ pub fn write_flows(data_dir: &Path, flows: &[Flow], owned: &[String]) -> Result<
                 .and_then(|n| n.to_str())
                 .zip(std::fs::read(&path).ok())
                 .and_then(|(name, bytes)| flow_from(name, &bytes))
-                .is_some_and(|flow| owned.iter().any(|id| *id == flow.collection_id));
+                .is_some_and(|flow| owned.contains(&flow.collection_id));
         if stale {
             std::fs::remove_file(&path)?;
         }

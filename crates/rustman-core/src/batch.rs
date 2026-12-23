@@ -316,6 +316,7 @@ pub struct Outcome {
     pub passed: bool,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_single_attempt(attempts: &u32) -> bool {
     *attempts <= 1
 }

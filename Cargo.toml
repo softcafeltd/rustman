@@ -2,6 +2,7 @@
 name = "rustman"
 version = "0.5.0"
 edition = "2024"
+rust-version = "1.91"
 description = "Rustman — pure-Rust native API testing tool built with iced"
 authors = ["SoftCafe IT Solution Ltd"]
 license = "MIT"
@@ -19,6 +20,7 @@ exclude = ["vendor"]
 [workspace.package]
 version = "0.5.0"
 edition = "2024"
+rust-version = "1.91"
 authors = ["SoftCafe IT Solution Ltd"]
 license = "MIT"
 repository = "https://github.com/softcafeltd/rustman"

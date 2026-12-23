@@ -189,7 +189,7 @@ fn regex_replacement_expands_groups_and_literal_does_not() {
         regex: true,
         ..Query::default()
     };
-    let changes = replace(&ws, &regex, "/v2/$1", &[slot.clone()]).unwrap();
+    let changes = replace(&ws, &regex, "/v2/$1", std::slice::from_ref(&slot)).unwrap();
     let Change::PutRequest(edited) = &changes[0] else {
         unreachable!()
     };
@@ -208,7 +208,13 @@ fn renames_collections_and_folders_and_refuses_empty_names() {
         target: Target::Group(ws.groups[0].id.clone()),
         field: Field::Name,
     };
-    let changes = replace(&ws, &literal("Staging"), "Live", &[group_slot.clone()]).unwrap();
+    let changes = replace(
+        &ws,
+        &literal("Staging"),
+        "Live",
+        std::slice::from_ref(&group_slot),
+    )
+    .unwrap();
     assert!(matches!(
         &changes[0],
         Change::RenameGroup { name, .. } if name == "Live checkout"

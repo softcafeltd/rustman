@@ -20,7 +20,7 @@ pub struct Row {
 
 impl Row {
     pub fn has_missing(&self) -> bool {
-        self.cells.iter().any(|cell| *cell == Cell::Missing)
+        self.cells.contains(&Cell::Missing)
     }
 }
 

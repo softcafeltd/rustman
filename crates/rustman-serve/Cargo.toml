@@ -3,6 +3,7 @@ name = "rustman-serve"
 description = "Rustman's local listeners: the mock server and the capture proxy"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true

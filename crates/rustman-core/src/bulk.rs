@@ -31,15 +31,15 @@ pub fn set_header(requests: &[&SavedRequest], name: &str, value: &str) -> Vec<Ch
         {
             found = true;
             if row.value != value || !row.enabled {
-                row.value = value.to_owned();
+                value.clone_into(&mut row.value);
                 row.enabled = true;
                 touched = true;
             }
         }
         if !found {
             let mut row = KeyValue::new_empty();
-            row.key = name.to_owned();
-            row.value = value.to_owned();
+            name.clone_into(&mut row.key);
+            value.clone_into(&mut row.value);
             let blank = request.headers.iter().position(KeyValue::is_blank);
             match blank {
                 Some(index) => request.headers[index] = row,

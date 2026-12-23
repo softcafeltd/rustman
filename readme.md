@@ -201,7 +201,7 @@ The Linux archive holds the binary, its icon and desktop entry, and `install-des
 
 You need:
 
-- [Rust](https://www.rust-lang.org/tools/install) 1.88 or newer. Rustman uses edition 2024 and let chains, and some dependencies need 1.88. The latest stable Rust works.
+- [Rust](https://www.rust-lang.org/tools/install) 1.91 or newer, which the script engine needs. The latest stable Rust works.
 - A C compiler and CMake. git2 builds vendored libgit2 and OpenSSL, and rusqlite bundles SQLite, all from source.
 - On Linux, the system libraries listed below.
 

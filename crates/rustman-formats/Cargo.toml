@@ -3,6 +3,7 @@ name = "rustman-formats"
 description = "Rustman's import and export formats: cURL, HTTPie, Postman, OpenAPI and native"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true

@@ -61,6 +61,7 @@ pub struct Timings {
     pub download_us: u64,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_single_attempt(attempts: &u32) -> bool {
     *attempts <= 1
 }

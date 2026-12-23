@@ -726,6 +726,14 @@ fn remote_url_is_stored_and_updated_without_contacting_it() {
     );
 }
 
+/// `path` as a git config file can hold it: with forward slashes, since a
+/// backslash starts an escape there, and without Windows' `\\?\` prefix,
+/// which `gitdir:` never matches.
+fn config_path(path: &std::path::Path) -> String {
+    let shown = path.display().to_string().replace('\\', "/");
+    shown.strip_prefix("//?/").unwrap_or(&shown).to_owned()
+}
+
 /// Runs the test `name` again in a child process whose git reads `global`
 /// as the user's config and `system` as the machine's, and nothing else, so
 /// the identity of whoever runs the tests can't leak into it. Returns
@@ -739,7 +747,7 @@ fn with_only_these_git_configs(name: &str, global: &str, system: &str) -> bool {
     let (global_path, system_path) = (configs.path().join("global"), configs.path().join("system"));
     std::fs::write(
         &global_path,
-        global.replace("{dir}", &configs.path().display().to_string()),
+        global.replace("{dir}", &config_path(configs.path())),
     )
     .unwrap();
     std::fs::write(&system_path, system).unwrap();
@@ -796,8 +804,8 @@ fn the_identity_is_the_one_git_itself_would_commit_with() {
     let mut config = std::fs::read_to_string(&local).unwrap();
     config.push_str(&format!(
         "[user]\n\tname = Work Ada\n[includeIf \"gitdir:{}/\"]\n\tpath = {}\n",
-        workdir.display(),
-        included.display()
+        config_path(&workdir),
+        config_path(&included)
     ));
     std::fs::write(&local, config).unwrap();
     assert_eq!(
@@ -1015,7 +1023,7 @@ fn flows_round_trip_through_the_working_tree_and_a_commit() {
     write_flows(dir.path(), std::slice::from_ref(&one), &owned).unwrap();
     assert!(dir.path().join("flows/login.json").is_file());
     let loaded = load_collections_from(dir.path()).unwrap();
-    assert_eq!(loaded.flows, [one.clone()]);
+    assert_eq!(loaded.flows, std::slice::from_ref(&one));
     let id = commit(dir.path(), &me(), "with flow").unwrap();
     let committed = read_commit_collections(dir.path(), &id).unwrap();
     assert_eq!(committed.flows, [one]);

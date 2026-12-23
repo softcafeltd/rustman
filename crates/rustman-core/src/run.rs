@@ -76,7 +76,7 @@ pub struct BodySize {
 pub struct TransportError {
     message: String,
     /// What went on the wire before the failure, when anything did.
-    pub sent: Option<SentRequest>,
+    pub sent: Option<Box<SentRequest>>,
     /// Another attempt may succeed: the connection failed rather than the
     /// request being wrong.
     pub retryable: bool,
@@ -302,7 +302,7 @@ impl From<Execution> for HttpResponse {
             }) => {
                 return Self {
                     error: Some(message),
-                    sent,
+                    sent: sent.map(|sent| *sent),
                     attempts,
                     ..Self::default()
                 };

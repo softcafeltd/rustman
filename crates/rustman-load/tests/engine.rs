@@ -279,7 +279,15 @@ async fn a_plan_that_breaks_a_limit_fails_before_sending() {
         0,
     );
     let batch = Batch::new(load.env.clone());
-    let failure = run(load, batch, runner, DisabledHost, CancellationToken::new(), sender).await;
+    let failure = run(
+        load,
+        batch,
+        runner,
+        DisabledHost,
+        CancellationToken::new(),
+        sender,
+    )
+    .await;
     assert!(failure.unwrap_err().contains("2000"));
     assert!(matches!(receiver.try_recv(), Ok(LoadEvent::Failed(_))));
     assert_eq!(calls.load(Ordering::SeqCst), 0);

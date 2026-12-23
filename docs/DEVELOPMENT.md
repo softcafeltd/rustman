@@ -6,7 +6,7 @@ Where something is stubbed or half wired, this guide says so. If you find it out
 
 ## Toolchain
 
-You need Rust 1.88 or newer: the code is edition 2024 and uses let chains, and several dependencies (wgpu, image, zip, time) need 1.88. The latest stable Rust works. The editor fork is vendored in `vendor/iced-code-editor`, so there are no git dependencies. You also need a C compiler and CMake, because git2 builds vendored libgit2 and OpenSSL and rusqlite bundles SQLite, all from source. On Linux add the X, xkb and dbus dev packages: `libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential`.
+You need Rust 1.91 or newer: the script engine (`boa_engine`) needs it. The manifests declare it as `rust-version`, so clippy never suggests anything newer. The latest stable Rust works. The editor fork is vendored in `vendor/iced-code-editor`, so there are no git dependencies. You also need a C compiler and CMake, because git2 builds vendored libgit2 and OpenSSL and rusqlite bundles SQLite, all from source. On Linux add the X, xkb and dbus dev packages: `libxkbcommon-dev libxkbcommon-x11-dev libxi-dev libx11-dev libxcb1-dev libxcb-xkb-dev libdbus-1-dev pkg-config cmake build-essential`.
 
 - `cargo build --release` builds the app at `target/release/rustman`. A plain `cargo build` in the root builds only the app package.
 - `cargo build --release -p rustman-cli` builds the command line runner at `target/release/rustman-cli`.

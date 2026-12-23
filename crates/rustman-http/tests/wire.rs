@@ -557,8 +557,7 @@ async fn loopback_skips_the_environment_s_proxy_and_other_hosts_use_it() {
             "--exact",
             "--nocapture",
         ])
-        .env(CHILD, "1")
-        .env("HTTP_PROXY", &proxy);
+        .env(CHILD, "1");
     for name in [
         "NO_PROXY",
         "no_proxy",
@@ -569,6 +568,7 @@ async fn loopback_skips_the_environment_s_proxy_and_other_hosts_use_it() {
     ] {
         child.env_remove(name);
     }
+    child.env("HTTP_PROXY", &proxy);
     let output = child.output().unwrap();
     let report = String::from_utf8_lossy(&output.stdout);
     assert!(

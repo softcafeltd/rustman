@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use rustman_core::batch::BaselineMode;
-use rustman_core::mock::Latency;
 use rustman_core::load::{Profile, Stage, parse_duration, parse_stages};
+use rustman_core::mock::Latency;
 use std::time::Duration;
 
 pub(crate) const USAGE: &str = "\
@@ -219,6 +219,12 @@ fn settle_reporters(
     Ok(())
 }
 
+fn parse_timeout(text: &str) -> Result<Duration, String> {
+    text.parse()
+        .map(Duration::from_millis)
+        .map_err(|_| format!("--timeout takes milliseconds, not '{text}'"))
+}
+
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, String> {
     let mut source = None;
     let mut options = RunOptions {
@@ -271,13 +277,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<RunOptions, Strin
                     .ok_or_else(|| format!("--var takes KEY=VALUE, not '{var}'"))?;
                 options.vars.push((key.to_owned(), value.to_owned()));
             }
-            "--timeout" => {
-                let ms = value()?;
-                let ms: u64 = ms
-                    .parse()
-                    .map_err(|_| format!("--timeout takes milliseconds, not '{ms}'"))?;
-                options.timeout = Duration::from_millis(ms);
-            }
+            "--timeout" => options.timeout = parse_timeout(&value()?)?,
             "--data" => options.data = Some(PathBuf::from(value()?)),
             "-n" | "--iterations" => {
                 let count = value()?;
@@ -333,7 +333,13 @@ fn parse_flow(mut args: impl Iterator<Item = String>) -> Result<FlowArgs, String
             _ => (arg.as_str(), None),
         };
         match flag {
-            "--flow" => flow = Some(inline.or_else(|| args.next()).ok_or("--flow needs a value")?),
+            "--flow" => {
+                flow = Some(
+                    inline
+                        .or_else(|| args.next())
+                        .ok_or("--flow needs a value")?,
+                );
+            }
             "--request" | "--data" | "-n" | "--iterations" | "--baseline" | "--baseline-env" => {
                 return Err(format!("flow doesn't take the option '{flag}'"));
             }
@@ -420,7 +426,9 @@ fn parse_load(args: impl Iterator<Item = String>) -> Result<LoadOptions, String>
     let mut thresholds = Vec::new();
     while let Some(arg) = args.next() {
         let (flag, inline) = match arg.split_once('=') {
-            Some((flag, value)) if flag.starts_with("--") => (flag.to_owned(), Some(value.to_owned())),
+            Some((flag, value)) if flag.starts_with("--") => {
+                (flag.to_owned(), Some(value.to_owned()))
+            }
             _ => (arg.clone(), None),
         };
         if !matches!(
@@ -435,7 +443,9 @@ fn parse_load(args: impl Iterator<Item = String>) -> Result<LoadOptions, String>
             .ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--vus" => vus = Some(number(&flag, &text)?),
-            "--duration" => duration = Some(parse_duration(&text).map_err(|e| format!("--duration: {e}"))?),
+            "--duration" => {
+                duration = Some(parse_duration(&text).map_err(|e| format!("--duration: {e}"))?);
+            }
             "--stages" => stages = Some(parse_stages(&text).map_err(|e| format!("--stages: {e}"))?),
             "--rps" => rps = Some(number(&flag, &text)?),
             "--max-vus" => max_vus = Some(number(&flag, &text)?),
@@ -445,11 +455,16 @@ fn parse_load(args: impl Iterator<Item = String>) -> Result<LoadOptions, String>
     }
     let run = parse_run(rest.into_iter())?;
     let profile = pick_profile(vus, stages, rps, duration, max_vus)?;
-    profile.validate().map_err(|e| e.to_string())?;
+    profile.validate()?;
     for text in &thresholds {
         rustman_core::load::Threshold::parse(text).map_err(|e| format!("--threshold: {e}"))?;
     }
-    Ok(LoadOptions { run, profile, think, thresholds })
+    Ok(LoadOptions {
+        run,
+        profile,
+        think,
+        thresholds,
+    })
 }
 
 fn parse_duration_ms(text: &str) -> Result<Duration, String> {
@@ -466,20 +481,31 @@ fn pick_profile(
     duration: Option<Duration>,
     max_vus: Option<u32>,
 ) -> Result<Profile, String> {
-    let chosen = usize::from(vus.is_some()) + usize::from(stages.is_some()) + usize::from(rps.is_some());
+    let chosen =
+        usize::from(vus.is_some()) + usize::from(stages.is_some()) + usize::from(rps.is_some());
     if chosen != 1 {
         return Err("load takes exactly one of --vus, --stages or --rps".to_owned());
     }
-    let duration_ms = |d: Option<Duration>| u64::try_from(d.unwrap_or(DEFAULT_LOAD_DURATION).as_millis()).unwrap_or(u64::MAX);
+    let duration_ms = |d: Option<Duration>| {
+        u64::try_from(d.unwrap_or(DEFAULT_LOAD_DURATION).as_millis()).unwrap_or(u64::MAX)
+    };
     match (vus, stages, rps) {
-        (Some(vus), ..) if max_vus.is_none() => Ok(Profile::Constant { vus, duration_ms: duration_ms(duration) }),
-        (_, Some(stages), _) if duration.is_none() && max_vus.is_none() => Ok(Profile::Ramp { stages }),
+        (Some(vus), ..) if max_vus.is_none() => Ok(Profile::Constant {
+            vus,
+            duration_ms: duration_ms(duration),
+        }),
+        (_, Some(stages), _) if duration.is_none() && max_vus.is_none() => {
+            Ok(Profile::Ramp { stages })
+        }
         (_, _, Some(rps)) => Ok(Profile::Rate {
             rps,
             duration_ms: duration_ms(duration),
             max_vus: max_vus.unwrap_or(DEFAULT_MAX_VUS),
         }),
-        _ => Err("--duration goes with --vus or --rps, --max-vus with --rps, and --stages with neither".to_owned()),
+        _ => Err(
+            "--duration goes with --vus or --rps, --max-vus with --rps, and --stages with neither"
+                .to_owned(),
+        ),
     }
 }
 
@@ -620,11 +646,17 @@ mod tests {
             &["--flow=Checkout", "--env", "Local", "Shop"],
         ] {
             let args = flow(args).unwrap();
-            assert_eq!((args.run.source.as_str(), args.flow.as_str()), ("Shop", "Checkout"));
+            assert_eq!(
+                (args.run.source.as_str(), args.flow.as_str()),
+                ("Shop", "Checkout")
+            );
             assert_eq!(args.run.env.as_deref(), Some("Local"));
         }
         assert_eq!(flow(&["Shop"]).unwrap_err(), "flow needs --flow <NAME>");
-        assert_eq!(flow(&["Shop", "--flow"]).unwrap_err(), "--flow needs a value");
+        assert_eq!(
+            flow(&["Shop", "--flow"]).unwrap_err(),
+            "--flow needs a value"
+        );
         assert_eq!(
             flow(&["Shop", "--flow", "a", "--data=x.csv"]).unwrap_err(),
             "flow doesn't take the option '--data'"
@@ -643,8 +675,24 @@ mod tests {
 
     #[test]
     fn a_load_profile_comes_from_exactly_one_of_vus_stages_or_rps() {
-        let options = load(&["a", "--vus", "20", "--duration=2m", "--think", "250", "--threshold", "p95<500ms"]).unwrap();
-        assert_eq!(options.profile, Profile::Constant { vus: 20, duration_ms: 120_000 });
+        let options = load(&[
+            "a",
+            "--vus",
+            "20",
+            "--duration=2m",
+            "--think",
+            "250",
+            "--threshold",
+            "p95<500ms",
+        ])
+        .unwrap();
+        assert_eq!(
+            options.profile,
+            Profile::Constant {
+                vus: 20,
+                duration_ms: 120_000
+            }
+        );
         assert_eq!(options.think, Duration::from_millis(250));
         assert_eq!(options.thresholds, ["p95<500ms"]);
 
@@ -653,7 +701,14 @@ mod tests {
         assert_eq!(options.run.env.as_deref(), Some("Staging"));
 
         let options = load(&["a", "--rps", "40", "--max-vus", "8"]).unwrap();
-        assert_eq!(options.profile, Profile::Rate { rps: 40, duration_ms: 30_000, max_vus: 8 });
+        assert_eq!(
+            options.profile,
+            Profile::Rate {
+                rps: 40,
+                duration_ms: 30_000,
+                max_vus: 8
+            }
+        );
     }
 
     #[test]
@@ -661,10 +716,25 @@ mod tests {
         let both = "load takes exactly one of --vus, --stages or --rps";
         assert_eq!(load(&["a"]).unwrap_err(), both);
         assert_eq!(load(&["a", "--vus", "1", "--rps", "2"]).unwrap_err(), both);
-        assert_eq!(load(&["a", "--vus", "0"]).unwrap_err(), "--vus takes a number above 0, not '0'");
-        assert!(load(&["a", "--vus", "1", "--max-vus", "3"]).unwrap_err().contains("--max-vus"));
-        assert!(load(&["a", "--stages", "10:30s", "--duration", "5s"]).unwrap_err().contains("--duration"));
-        assert!(load(&["a", "--vus", "1", "--threshold", "fast"]).unwrap_err().starts_with("--threshold"));
+        assert_eq!(
+            load(&["a", "--vus", "0"]).unwrap_err(),
+            "--vus takes a number above 0, not '0'"
+        );
+        assert!(
+            load(&["a", "--vus", "1", "--max-vus", "3"])
+                .unwrap_err()
+                .contains("--max-vus")
+        );
+        assert!(
+            load(&["a", "--stages", "10:30s", "--duration", "5s"])
+                .unwrap_err()
+                .contains("--duration")
+        );
+        assert!(
+            load(&["a", "--vus", "1", "--threshold", "fast"])
+                .unwrap_err()
+                .starts_with("--threshold")
+        );
         assert!(load(&["a", "--vus", "99999"]).is_err());
         assert_eq!(load(&["--vus", "1"]).unwrap_err(), "missing SOURCE");
     }

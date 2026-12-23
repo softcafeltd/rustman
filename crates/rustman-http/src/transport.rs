@@ -115,7 +115,7 @@ impl ReqwestTransport {
                 } else {
                     TransportError::new(e.to_string())
                 };
-                error.sent = sent;
+                error.sent = sent.map(Box::new);
                 Err(error)
             }
         }

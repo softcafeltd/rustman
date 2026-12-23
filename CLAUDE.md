@@ -6,7 +6,7 @@ Rustman is a native API client (iced GUI, no webview) in a Cargo workspace: the 
 
 ## Commands
 
-Rust 1.88+ (edition 2024, let chains). A C compiler and CMake are required (vendored libgit2/OpenSSL, bundled SQLite). The editor fork lives in `vendor/iced-code-editor`; the script engine is `boa_engine` from crates.io. This is an offline-first fork of Rustman, see `docs/plan/offline-postman.md` and `docs/SECURITY_AUDIT.md`.
+Rust 1.91+ (edition 2024, let chains). A C compiler and CMake are required (vendored libgit2/OpenSSL, bundled SQLite). The editor fork lives in `vendor/iced-code-editor`; the script engine is `boa_engine` from crates.io. This is an offline-first fork of Rustman, see `docs/plan/offline-postman.md` and `docs/SECURITY_AUDIT.md`.
 
 - Run app: `cargo run`
 - Release build: `cargo build --release`
